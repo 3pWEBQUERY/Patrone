@@ -963,6 +963,12 @@
       "followers": "For followers from {date}.",
       "members": "For all members from {date}."
     },
+    "earlyNote": {
+      "followers": "Early access for members. From {date} for followers.",
+      "members": "Early access for higher tiers. From {date} for all members.",
+      "tiers": "Early access for higher tiers. From {date} for every tier of the post."
+    },
+    "earlyKept": "With early access for higher tiers, set under «Edit post» in the studio. If you change here who may read the post, it goes.",
     "lockedMedia": "Plus {count, plural, one {# locked file} other {# locked files}}.",
     "loadMore": "Load more",
     "votes": "{count, plural, one {# vote} other {# votes}}",
@@ -1035,10 +1041,10 @@
     "tagsHint": "Separated by commas, at most {max}. Fans find posts by their keywords.",
     "collections": "Collections",
     "collectionsNone": "No collection yet. You create them in the section «Posts» under «Collections».",
-    "email": "Send as email",
-    "emailText": "As soon as the post is out, your fans get it by email. Those without access only get the free part.",
-    "emailSending": "The email is being sent.",
-    "emailSent": "Sent as email on {date} to {count, plural, =0 {nobody} one {# fan} other {# fans}}.",
+    "email": "Broadcast to members",
+    "emailText": "As soon as the post is out, everyone who may read it finds it in their inbox and gets it by email. With early access, the early tiers get it first, the others once it is open to them. Those without access only get the free part by email.",
+    "emailSending": "The broadcast is on its way.",
+    "emailSent": "Sent as a broadcast on {date} to {count, plural, =0 {nobody} one {# fan} other {# fans}}.",
     "searchLabel": "Search posts",
     "searchPlaceholder": "Title, text, keyword",
     "search": "Search",
@@ -2111,6 +2117,18 @@
       "fromMembers": "All members",
       "fromChosen": "Choose tiers one by one",
       "fromTierHint": "The tier chosen and every dearer one.",
+      "early": "Early access for {tiers}",
+      "earlyMembers": "Early access for members",
+      "earlyNone": "No early access",
+      "earlyHours": {
+        "12": "12 hours",
+        "24": "24 hours",
+        "48": "48 hours",
+        "72": "72 hours",
+        "168": "7 days"
+      },
+      "earlyOff": "Every tier of the post reads it from its publication.",
+      "earlyOn": "Counted from the publication. Then everyone it is meant for reads it. Single purchases count at once.",
       "tiersLegend": "Tiers that open the post",
       "singlePrice": "Single price",
       "glassPreview": "Frosted glass preview",
@@ -2142,6 +2160,69 @@
       "leaveText": "What you changed since you last saved will be lost.",
       "leaveDiscard": "Discard changes",
       "leaveStay": "Keep editing"
+    },
+    "broadcasts": {
+      "write": "Write broadcast",
+      "history": "Broadcasts",
+      "todayLeft": "{left} of {perDay} left today",
+      "none": "No broadcasts yet",
+      "noneText": "Write to all members, some tiers or your followers. The message goes to the inbox and by email.",
+      "recipients": "{count, plural, one {# recipient} other {# recipients}}",
+      "sending": "Sending",
+      "kind": "{kind, select, image {Picture} other {File}}",
+      "more": "Load more",
+      "title": "Write broadcast",
+      "lede": "It goes to the inbox on Aera and by email, unless someone unsubscribed from broadcasts.",
+      "send": "Send broadcast",
+      "text": "Message",
+      "textHint": "{length} of {max} characters",
+      "to": "To whom?",
+      "group": {
+        "members": "All members",
+        "tiers": "Some tiers",
+        "followers": "Followers"
+      },
+      "groupText": {
+        "members": "Everyone with a paid tier.",
+        "tiers": "Only members of the tiers you choose.",
+        "followers": "Who follows you for free, without a paid tier."
+      },
+      "tiers": "Tiers",
+      "segmentLabel": "Member status",
+      "segmentAll": "All members",
+      "segment": {
+        "new": "New this week",
+        "past_due": "Payment failed",
+        "canceling": "Cancelled"
+      },
+      "monthsLabel": "Member for at least",
+      "monthsAny": "Any time",
+      "months": "{months, plural, one {# month} other {# months}}",
+      "bought": "Only who already bought something from you",
+      "reach": "{count, plural, =0 {Reaches nobody right now.} one {Reaches # person.} other {Reaches # people.}}",
+      "reachCounting": "Counting recipients …",
+      "reachNoTier": "Choose at least one tier.",
+      "attach": "Attach a picture or file",
+      "attachHint": "One picture or file, up to {size}. Only the recipients can see it.",
+      "attachment": "Attachment",
+      "attachRemove": "Remove attachment {name}",
+      "sent": "Broadcast sent.",
+      "audienceTiers": "Tiers {names}",
+      "tierGone": "Deleted tier",
+      "audienceMonths": "for at least {months, plural, one {# month} other {# months}}",
+      "audienceBought": "with a purchase",
+      "errors": {
+        "text_empty": "Write a message first.",
+        "text_too_long": "The message is too long (at most {max} characters).",
+        "tiers_missing": "Choose at least one tier.",
+        "attachmentChecking": "Wait until the attachment is checked.",
+        "attachmentUnavailable": "The attachment is not ready or already shown elsewhere. Upload the file again.",
+        "uploadTooLarge": "The file is too large (at most {size}).",
+        "uploadRejected": "This file does not work. Try another one.",
+        "limit": "You already sent {perDay, plural, one {# broadcast} other {# broadcasts}} today. Try again tomorrow.",
+        "nobody": "This choice reaches nobody. Change the recipients.",
+        "audience": "Check the recipients."
+      }
     }
   },
   "email": {
@@ -2173,6 +2254,15 @@
       "button": "View post",
       "footer": "You get this email because you are a member of {pageName} on Aera or follow the page.",
       "unsubscribe": "No more emails from {pageName}"
+    },
+    "broadcast": {
+      "subject": "Message from {pageName}",
+      "preview": "{pageName} sent you a message.",
+      "intro": "{pageName} sent you a message:",
+      "noReply": "You can't reply to this message. You'll also find it in your inbox on Aera.",
+      "button": "View in your inbox",
+      "footer": "You're receiving this email because you're a member of {pageName} on Aera or follow the page.",
+      "unsubscribe": "No more broadcasts from {pageName}"
     },
     "moderationNotice": {
       "subject": {
@@ -2678,7 +2768,7 @@
     "pageTitle": "Notifications",
     "title": "Notifications",
     "titleSecond": "by email.",
-    "lede": "Choose which pages send you new posts by email.",
+    "lede": "Choose which emails you get from which pages.",
     "loading": "Loading …",
     "choices": {
       "title": "New posts",
@@ -2687,6 +2777,13 @@
       "newPost": "New posts from {pageHost} by email",
       "on": "You get emails from {pageName}.",
       "off": "No more emails from {pageName}."
+    },
+    "broadcasts": {
+      "title": "Broadcasts",
+      "sub": "Messages a page sends to its members or followers. They always stay in your inbox.",
+      "broadcast": "Broadcasts from {pageHost} by email",
+      "on": "You get broadcasts from {pageName} by email again.",
+      "off": "No more broadcasts by email from {pageName}."
     },
     "answers": {
       "title": "Answers in the inbox",
@@ -2701,12 +2798,12 @@
       "titleOff": "No emails",
       "secondOn": "from {pageName}?",
       "secondOff": "from {pageName}.",
-      "ledeOn": "{kind, select, inbox_answer {You get an email when {pageName} ({pageHost}) answers you in the inbox. If you unsubscribe, nothing else changes: you still see the answers in your inbox.} inbox_paid {You get an email about every new paid message to {pageName} ({pageHost}) and a reminder before its deadline ends. If you unsubscribe, nothing else changes: you still see the messages and their deadlines in the studio.} inbox_free {You get an email about new free messages to {pageName} ({pageHost}). If you unsubscribe, nothing else changes: you still see the messages in the studio.} other {You get new posts from {pageName} ({pageHost}) by email. If you unsubscribe, nothing else changes: you still see the posts on the page.}}",
-      "ledeOff": "{kind, select, inbox_answer {You get no emails about answers from {pageName} ({pageHost}). You still see the answers in your inbox.} inbox_paid {You get no emails about paid messages to {pageName} ({pageHost}). You still see the messages and their deadlines in the studio.} inbox_free {You get no emails about free messages to {pageName} ({pageHost}). You still see the messages in the studio.} other {You get no emails about new posts from {pageName} ({pageHost}). You still see the posts on the page.}}",
+      "ledeOn": "{kind, select, inbox_answer {You get an email when {pageName} ({pageHost}) answers you in the inbox. If you unsubscribe, nothing else changes: you still see the answers in your inbox.} inbox_paid {You get an email about every new paid message to {pageName} ({pageHost}) and a reminder before its deadline ends. If you unsubscribe, nothing else changes: you still see the messages and their deadlines in the studio.} inbox_free {You get an email about new free messages to {pageName} ({pageHost}). If you unsubscribe, nothing else changes: you still see the messages in the studio.} broadcast {You get broadcasts from {pageName} ({pageHost}) by email. If you unsubscribe, nothing else changes: you still see the broadcasts in your inbox.} other {You get new posts from {pageName} ({pageHost}) by email. If you unsubscribe, nothing else changes: you still see the posts on the page.}}",
+      "ledeOff": "{kind, select, inbox_answer {You get no emails about answers from {pageName} ({pageHost}). You still see the answers in your inbox.} inbox_paid {You get no emails about paid messages to {pageName} ({pageHost}). You still see the messages and their deadlines in the studio.} inbox_free {You get no emails about free messages to {pageName} ({pageHost}). You still see the messages in the studio.} broadcast {You get no broadcasts from {pageName} ({pageHost}) by email. You still see them in your inbox.} other {You get no emails about new posts from {pageName} ({pageHost}). You still see the posts on the page.}}",
       "stop": "Unsubscribe from emails",
       "start": "Get emails again",
-      "done": "{kind, select, inbox_answer {Unsubscribed from emails about answers from {pageName}.} inbox_paid {Unsubscribed from emails about paid messages to {pageName}.} inbox_free {Unsubscribed from emails about free messages to {pageName}.} other {Unsubscribed from {pageName}.}}",
-      "resubscribed": "{kind, select, inbox_answer {You get an email again when {pageName} answers.} inbox_paid {You get emails about paid messages to {pageName} again.} inbox_free {You get emails about free messages to {pageName} again.} other {You get emails from {pageName} again.}}",
+      "done": "{kind, select, inbox_answer {Unsubscribed from emails about answers from {pageName}.} inbox_paid {Unsubscribed from emails about paid messages to {pageName}.} inbox_free {Unsubscribed from emails about free messages to {pageName}.} broadcast {Unsubscribed from broadcasts of {pageName} by email.} other {Unsubscribed from {pageName}.}}",
+      "resubscribed": "{kind, select, inbox_answer {You get an email again when {pageName} answers.} inbox_paid {You get emails about paid messages to {pageName} again.} inbox_free {You get emails about free messages to {pageName} again.} broadcast {You get broadcasts from {pageName} by email again.} other {You get emails from {pageName} again.}}",
       "manageAll": "Manage all emails",
       "manageStudio": "Manage emails in the studio",
       "manage": "Open notifications",
@@ -3092,6 +3189,33 @@
       "lede": "{pageName} took this post off their page. Because you bought it, it stays here in your library.",
       "back": "Back to the library",
       "publishedOn": "Published on {date}"
+    },
+    "pageMessages": {
+      "list": "From your pages",
+      "listSub": "Broadcasts and new posts that pages sent you.",
+      "none": "Nothing from your pages yet",
+      "noneText": "When a page sends you a broadcast or a new post, it appears here.",
+      "unread": "{count} new",
+      "new": "New",
+      "newPost": "New post",
+      "newPostTitled": "New post: {title}",
+      "open": "Open",
+      "openLabel": "Open messages from {page}",
+      "back": "All pages",
+      "toPage": "Open the page of {page}",
+      "from": "From {page}",
+      "noAnswer": "You cannot answer these messages.",
+      "loadFailed": "The messages could not be loaded.",
+      "retry": "Try again",
+      "older": "Load older messages",
+      "broadcast": "Broadcast",
+      "post": "New post",
+      "postClosed": "You can no longer read this post.",
+      "readPost": "Read the post",
+      "readPostLabel": "Read the post «{title}»",
+      "kind": "{kind, select, image {Picture} other {File}}",
+      "attachmentOpen": "Open",
+      "attachmentOpenLabel": "Open {kind}"
     }
   },
   "admin": {
@@ -3620,12 +3744,14 @@
       "name": {
         "creator_signup": "Create new creator pages",
         "uploads": "Uploads",
-        "post_mailings": "Send post emails"
+        "post_mailings": "Send post emails",
+        "broadcasts": "Send broadcasts"
       },
       "description": {
         "creator_signup": "Switched off, nobody can open a new page. Existing pages keep running.",
         "uploads": "Switched off, Aera takes no new files.",
-        "post_mailings": "Switched off, new post emails wait and go out once the switch is on again."
+        "post_mailings": "Switched off, new post emails wait and go out once the switch is on again.",
+        "broadcasts": "Switched off, new broadcasts wait and go out once the switch is on again."
       },
       "changedAt": "Changed on {date}",
       "turnOff": "Switch “{name}” off",

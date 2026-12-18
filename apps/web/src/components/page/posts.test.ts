@@ -9,7 +9,10 @@ import type {
 } from './model';
 import { fieldOf, ratesOf, typeMainAmount } from './offers';
 import {
+  accessForm,
   accessLabel,
+  earlyKept,
+  earlyNoteFor,
   bodyOf,
   changeKind,
   chooseFront,
@@ -83,7 +86,7 @@ function stored(overrides: Partial<PostEditView> = {}): PostEditView {
     publishAt: null,
     publishedAt: '2026-12-10T08:00:00.000Z',
     demotedWithTierId: null,
-    access: { audience: 'members', tierIds: [], single: true, later: null },
+    access: { audience: 'members', tierIds: [], single: true, later: null, early: null },
     priceKind: 'fixed',
     prices: [{ currency: 'CHF', amount: 400, suggestedAmount: null, converted: false }],
     media: [],
@@ -155,6 +158,7 @@ describe('who may read', () => {
         tierIds: [],
         single: true,
         later: { on: false, audience: 'public', at: '' },
+        early: null,
       },
     );
     // A tier gone from the defaults is left out; with none left, all members.
@@ -229,7 +233,7 @@ describe('the form', () => {
 
     const open = postForm(
       stored({
-        access: { audience: 'public', tierIds: [], single: false, later: null },
+        access: { audience: 'public', tierIds: [], single: false, later: null, early: null },
         prices: [],
       }),
       noTemplates,
@@ -251,6 +255,7 @@ describe('the form', () => {
           tierIds: [],
           single: false,
           later: { audience: 'public', from },
+          early: null,
         },
         poll: {
           options: [
@@ -399,7 +404,7 @@ describe('reading the form', () => {
         media: [],
         pollOptions: [],
         linkUrl: null,
-        access: { audience: 'public', tierIds: [], single: false, later: null },
+        access: { audience: 'public', tierIds: [], single: false, later: null, early: null },
         priceKind: 'fixed',
         prices: [],
         status: 'published',
@@ -551,7 +556,10 @@ describe('reading the form', () => {
       'publish',
       now,
     );
-    expect(noTiers).toMatchObject({ ok: false, errors: { access: 'no_tiers', later: null } });
+    expect(noTiers).toMatchObject({
+      ok: false,
+      errors: { access: 'no_tiers', later: null },
+    });
     if (!noTiers.ok) expect(firstPostProblem(noTiers.errors, 'CHF')).toBe('audience');
 
     expect(
@@ -587,7 +595,7 @@ describe('reading the form', () => {
     });
     expect(later(false, 'public', '')).toMatchObject({
       ok: true,
-      body: { access: { later: null } },
+      body: { access: { later: null, early: null } },
     });
     const narrow = later(true, 'members', soon);
     expect(narrow).toMatchObject({ ok: false, errors: { later: 'later_not_wider', access: null } });
@@ -605,7 +613,65 @@ describe('reading the form', () => {
         'publish',
         now,
       ),
-    ).toMatchObject({ ok: true, body: { access: { audience: 'public', later: null } } });
+    ).toMatchObject({
+      ok: true,
+      body: { access: { audience: 'public', later: null, early: null } },
+    });
+  });
+
+  it('sends early access with the post, but not for a post everyone reads (V-10)', () => {
+    const access = fresh().access;
+    const early = { tierIds: [gold], hours: 48 as const };
+    expect(
+      readPostForm(
+        fresh({ access: { ...access, audience: 'followers', early } }),
+        settings,
+        'publish',
+        now,
+      ),
+    ).toMatchObject({ ok: true, body: { access: { audience: 'followers', early } } });
+    expect(
+      readPostForm(
+        fresh({ access: { ...access, audience: 'public', early } }),
+        settings,
+        'publish',
+        now,
+      ),
+    ).toMatchObject({ ok: true, body: { access: { audience: 'public', early: null } } });
+    // Early access for every tier the post is for is no early access.
+    expect(
+      readPostForm(
+        fresh({
+          access: { ...access, audience: 'members', early: { ...early, tierIds: [gold, silver] } },
+        }),
+        settings,
+        'publish',
+        now,
+      ),
+    ).toMatchObject({ ok: false, errors: { access: 'early_not_narrower' } });
+    expect(
+      accessForm({ audience: 'followers', tierIds: [], single: false, later: null, early }).early,
+    ).toEqual(early);
+    expect(
+      accessForm({
+        audience: 'followers',
+        tierIds: [],
+        single: false,
+        later: null,
+        early: { tierIds: [gold], hours: 5 },
+      }).early,
+    ).toBeNull();
+    // The dialog keeps it while the audience stays, and drops it with a new one.
+    const kept = { ...access, audience: 'tiers' as const, tierIds: [gold, silver], early };
+    expect(earlyKept(kept, { ...kept, single: true }).early).toEqual(early);
+    expect(earlyKept(kept, { ...kept, tierIds: [silver, gold] }).early).toEqual(early);
+    expect(earlyKept(kept, { ...kept, tierIds: [gold] }).early).toBeNull();
+    expect(earlyKept(kept, { ...kept, audience: 'members', tierIds: [] }).early).toBeNull();
+    expect(earlyKept(kept, { ...kept, early: null }).early).toBeNull();
+    expect(earlyNoteFor('tiers')).toBe('tiers');
+    expect(earlyNoteFor('followers')).toBe('followers');
+    expect(earlyNoteFor('public')).toBeNull();
+    expect(earlyNoteFor('purchase')).toBeNull();
   });
 
   it('schedules a post for later, within a year', () => {
@@ -790,7 +856,7 @@ describe('the cards', () => {
   });
 
   it('names the cheapest way in over the glass', () => {
-    const unlock = { tierPrices: [], followers: false, single: null, later: null };
+    const unlock = { tierPrices: [], followers: false, single: null, later: null, early: null };
     expect(
       unlockOffer({ ...unlock, followers: true, tierPrices: [chf(500)] }, 'CHF', 'CHF'),
     ).toEqual({
@@ -1021,7 +1087,7 @@ describe('the frosted glass', () => {
     comments: null,
     hearts: null,
     series: null,
-    unlock: { tierPrices: [], followers: true, single: null, later: null },
+    unlock: { tierPrices: [], followers: true, single: null, later: null, early: null },
   };
 
   it('shows the glass only over what a closed post keeps back', () => {
@@ -1153,7 +1219,7 @@ describe('the cards on «Start» (F-91)', () => {
     description: null,
   };
   const sound = { ...picture, id: 'm0', purpose: 'audio' as const, contentType: 'audio/mpeg' };
-  const unlock = { tierPrices: [], followers: false, single: null, later: null };
+  const unlock = { tierPrices: [], followers: false, single: null, later: null, early: null };
   const chf = (amount: number) => ({ currency: 'CHF', amount });
 
   it('shows the first picture of an open post, and none without one', () => {

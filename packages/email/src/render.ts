@@ -276,6 +276,51 @@ function newPost(job: Extract<EmailJob, { kind: 'new_post' }>, t: Catalog): Rend
   };
 }
 
+/** A broadcast of a page (F-93 point 1): its text, no answer, the way to the inbox. */
+function broadcast(job: Extract<EmailJob, { kind: 'broadcast' }>, t: Catalog): RenderedEmail {
+  const texts = t.broadcast;
+  const values = { pageName: job.pageName };
+  const unsubscribe = format(job.locale, texts.unsubscribe, values);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px;color:${MUTED}">${escapeHtml(format(job.locale, texts.intro, values))}</p>`,
+      // The text is plain: every part is escaped, a line break stays one.
+      ...paragraphs(job.text).map(
+        (part) => `<p style="margin:0 0 16px">${escapeHtml(part).replaceAll('\n', '<br>')}</p>`,
+      ),
+      `<p style="margin:8px 0 24px;color:${MUTED}">${escapeHtml(texts.noReply)}</p>`,
+      button(job.inboxUrl, texts.button),
+    ].join('\n'),
+    format(job.locale, texts.footer, values),
+    ` <a href="${escapeHtml(job.unsubscribeUrl)}" style="color:${MUTED}">${escapeHtml(unsubscribe)}</a>`,
+  );
+  const text = [
+    format(job.locale, texts.intro, values),
+    '',
+    job.text,
+    '',
+    texts.noReply,
+    '',
+    `${texts.button}: ${job.inboxUrl}`,
+    '',
+    '—',
+    format(job.locale, texts.footer, values),
+    `${unsubscribe}: ${job.unsubscribeUrl}`,
+  ].join('\n');
+  return {
+    subject: format(job.locale, texts.subject, values),
+    text,
+    html,
+    // One click in the mail program ends these e-mails (RFC 8058).
+    headers: {
+      'List-Unsubscribe': `<${job.unsubscribeUrl}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  };
+}
+
 function moderationNotice(
   job: Extract<EmailJob, { kind: 'moderation_notice' }>,
   t: Catalog,
@@ -1133,6 +1178,8 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return payoutSetup(job, t);
     case 'new_post':
       return newPost(job, t);
+    case 'broadcast':
+      return broadcast(job, t);
     case 'moderation_notice':
       return moderationNotice(job, t);
     case 'appeal_rejected':

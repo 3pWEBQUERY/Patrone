@@ -103,9 +103,11 @@ test.describe('Studio', () => {
       navigation(page).getByRole('link', { name: 'Start', exact: true }),
     ).toHaveAttribute('aria-current', 'page');
 
-    // Music with a tier: no live, no community (SN-2).
+    // Music with a tier: no live (SN-2); «Community» for the broadcasts (F-93 point 4).
     await expect(navigation(page).getByRole('link', { name: 'Live' })).toHaveCount(0);
-    await expect(navigation(page).getByRole('link', { name: 'Community' })).toHaveCount(0);
+    if ((page.viewportSize()?.width ?? 1440) > 900) {
+      await expect(navigation(page).getByRole('link', { name: 'Community' })).toHaveCount(1);
+    }
 
     // The figures come from the ledger: nothing booked yet is CHF 0.00.
     await expect(page.getByText('Umsatz heute').locator('..')).toContainText('CHF 0.00');

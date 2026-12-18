@@ -338,6 +338,51 @@ describe('access rules kept with their time (V-1, V-7)', () => {
     );
   });
 
+  it('keeps early access as hours after the publication (V-10)', async () => {
+    const { creatorId, tenant } = await creator();
+    const studio = await tier(tenant, creatorId);
+    const atelier = await tier(tenant, creatorId);
+    const { id: postId } = await post(tenant, creatorId);
+    const delayed: PostRule = {
+      kind: 'tiers',
+      tierIds: [atelier.id, studio.id],
+      availableFrom: null,
+      afterHours: 48,
+    };
+    const early = rule('tiers', [studio.id]);
+    const purchase = rule('purchase');
+    const rules = [early, delayed, purchase];
+    expect(await setPostRules(tenant, creatorId, postId, rules, new Date())).toBe(true);
+    const loaded = (await loadPostRules(tenant, [postId])).get(postId) ?? [];
+    expect(loaded).toHaveLength(3);
+    expect(sameRules(loaded, rules)).toBe(true);
+    expect(loaded.find((each) => each.afterHours != null)?.afterHours).toBe(48);
+    // Other hours are another setting.
+    expect(sameRules(loaded, [early, { ...delayed, afterHours: 24 }, purchase])).toBe(false);
+    expect(sameRules([rule('members')], [{ ...rule('members'), afterHours: null }])).toBe(true);
+    // The hours of a rule never change.
+    const row = await tenant.postAccessRule.findFirstOrThrow({
+      where: { postId, afterHours: { not: null } },
+    });
+    await expectRule(
+      tenant.postAccessRule.update({ where: { id: row.id }, data: { afterHours: 24 } }),
+      'postRule',
+    );
+    // Only for followers, members and tiers, in bounds, never with a date.
+    for (const data of [
+      { kind: 'public' as const, afterHours: 48 },
+      { kind: 'purchase' as const, afterHours: 48 },
+      { kind: 'members' as const, afterHours: 0 },
+      { kind: 'members' as const, afterHours: 8761 },
+      { kind: 'members' as const, afterHours: 48, availableFrom: new Date() },
+    ]) {
+      await expectCheck(
+        tenant.postAccessRule.create({ data: { creatorId, postId, ...data } }),
+        'post_access_rules_after_hours',
+      );
+    }
+  });
+
   it('names paid tiers in rules of kind «tiers» only, and keeps them', async () => {
     const { creatorId, tenant } = await creator();
     const paid = await tier(tenant, creatorId);

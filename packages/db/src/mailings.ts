@@ -41,9 +41,9 @@ export interface DueMailing {
 }
 
 /**
- * Mailings whose post is live and that are still waiting, or that the
- * worker took on before `staleBefore` and never finished (it stopped
- * half-way). Runs across creators, so it goes through the audited platform
+ * Mailings whose post is live and that are still waiting (a next wave only
+ * once its time has come), or that the worker took on before `staleBefore`
+ * and never finished (it stopped half-way). Runs across creators, so it goes through the audited platform
  * access, with one audit entry per run.
  */
 export async function duePostMailings(
@@ -62,7 +62,11 @@ export async function duePostMailings(
     async (client) => {
       const rows = await client.postMailing.findMany({
         where: {
-          OR: [{ state: 'pending' }, { state: 'sending', startedAt: { lt: staleBefore } }],
+          OR: [
+            // A next wave (early access, F-93 point 3) waits for its time.
+            { state: 'pending', OR: [{ nextAt: null }, { nextAt: { lte: now } }] },
+            { state: 'sending', startedAt: { lt: staleBefore } },
+          ],
           post: {
             deletedAt: null,
             OR: [
@@ -76,6 +80,42 @@ export async function duePostMailings(
         select: { id: true, creatorId: true },
       });
       return rows.map((row) => ({ creatorId: row.creatorId, mailingId: row.id }));
+    },
+  );
+}
+
+export interface DueBroadcast {
+  readonly creatorId: string;
+  readonly broadcastId: string;
+}
+
+/**
+ * Broadcasts (F-93) still waiting, or taken on before `staleBefore` and never
+ * finished. Runs across creators, through the audited platform access.
+ */
+export async function dueBroadcasts(
+  db: Database,
+  options: { readonly now: Date; readonly staleBefore: Date; readonly limit: number },
+): Promise<DueBroadcast[]> {
+  const { now, staleBefore, limit } = options;
+  return db.withPlatformAccess(
+    {
+      actor: { kind: 'service', name: 'worker.post-mail' },
+      action: 'broadcasts.sweep',
+      target: { type: 'table', id: 'broadcasts' },
+      reason: `Liegengebliebene Rundnachrichten finden, Stand ${now.toISOString()}`,
+      metadata: { at: now.toISOString(), staleBefore: staleBefore.toISOString(), limit },
+    },
+    async (client) => {
+      const rows = await client.broadcast.findMany({
+        where: {
+          OR: [{ state: 'pending' }, { state: 'sending', startedAt: { lt: staleBefore } }],
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: limit,
+        select: { id: true, creatorId: true },
+      });
+      return rows.map((row) => ({ creatorId: row.creatorId, broadcastId: row.id }));
     },
   );
 }

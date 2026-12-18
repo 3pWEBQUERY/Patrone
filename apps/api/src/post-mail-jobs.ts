@@ -1,16 +1,25 @@
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { POST_MAIL_QUEUE, QUEUE_PREFIX, postMailJob, postMailJobId } from '@aera/email/jobs';
+import {
+  POST_MAIL_QUEUE,
+  QUEUE_PREFIX,
+  broadcastJobId,
+  postMailJob,
+  postMailJobId,
+} from '@aera/email/jobs';
 
 /**
  * Hands the e-mail of a post to the worker for the time the post goes live
- * (I-8). The worker asks the one access check who gets what; the API only
- * says when. A job that is lost (Redis down while saving) is found by the
- * worker's hourly sweep, so saving a post never fails for it.
+ * (I-8), and a page's broadcast at once (F-93). The worker asks the one
+ * access check who gets what; the API only says when. A job that is lost
+ * (Redis down while saving) is found by the worker's hourly sweep, so saving
+ * never fails for it.
  */
 export interface PostMailJobs {
   /** At `at`, or at once for a time already past. */
   schedule(mailing: { creatorId: string; mailingId: string }, at: Date): Promise<void>;
+  /** A broadcast the page just wrote, at once. */
+  broadcast(ref: { creatorId: string; broadcastId: string }): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -41,6 +50,10 @@ export function createQueuePostMailJobs(
         jobId: postMailJobId(mailing.mailingId, at),
         delay: Math.max(0, at.getTime() - now().getTime()),
       });
+    },
+    async broadcast(ref) {
+      const data = postMailJob.parse({ kind: 'broadcast', ...ref });
+      await queue.add('broadcast', data, { jobId: broadcastJobId(ref.broadcastId) });
     },
     close: () => queue.close(),
   };

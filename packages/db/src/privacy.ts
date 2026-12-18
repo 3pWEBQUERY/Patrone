@@ -123,13 +123,24 @@ export interface PersonalData {
     readonly postId: string;
     readonly createdAt: Date;
   }[];
-  /** Post e-mails (I-8): the whole post, or what its card shows. */
+  /** Post e-mails (I-8): the whole post, or what its card shows; read under «Von {Seite}». */
   readonly emails: readonly {
     readonly creatorId: string;
     readonly postId: string;
     readonly whole: boolean;
+    readonly mail: boolean;
     readonly createdAt: Date;
     readonly queuedAt: Date | null;
+    readonly readAt: Date | null;
+  }[];
+  /** Broadcasts the person was sent (F-93), with their text. */
+  readonly broadcasts: readonly {
+    readonly creatorId: string;
+    readonly body: string;
+    readonly mail: boolean;
+    readonly createdAt: Date;
+    readonly queuedAt: Date | null;
+    readonly readAt: Date | null;
   }[];
   readonly notifications: readonly {
     readonly creatorId: string;
@@ -347,6 +358,7 @@ export function createPrivacy(
         comments,
         hearts,
         emails,
+        broadcasts,
         notifications,
         reports,
         moderation,
@@ -446,11 +458,25 @@ export function createPrivacy(
           select: {
             creatorId: true,
             whole: true,
+            mail: true,
             createdAt: true,
             queuedAt: true,
+            readAt: true,
             mailing: { select: { postId: true } },
           },
           orderBy: [oldestFirst, { mailingId: 'asc' }],
+        }),
+        client.broadcastRecipient.findMany({
+          where: { userId },
+          select: {
+            creatorId: true,
+            mail: true,
+            createdAt: true,
+            queuedAt: true,
+            readAt: true,
+            broadcast: { select: { body: true } },
+          },
+          orderBy: [oldestFirst, { broadcastId: 'asc' }],
         }),
         client.notificationPref.findMany({
           where: { userId },
@@ -597,6 +623,7 @@ export function createPrivacy(
         ...comments.map((row) => row.creatorId),
         ...hearts.map((row) => row.creatorId),
         ...emails.map((row) => row.creatorId),
+        ...broadcasts.map((row) => row.creatorId),
         ...notifications.map((row) => row.creatorId),
         ...reports.map((row) => row.creatorId),
         ...activity.flatMap((row) => (row.creatorId === null ? [] : [row.creatorId])),
@@ -631,6 +658,7 @@ export function createPrivacy(
         comments,
         hearts,
         emails: emails.map(({ mailing, ...row }) => ({ ...row, postId: mailing.postId })),
+        broadcasts: broadcasts.map(({ broadcast, ...row }) => ({ ...row, body: broadcast.body })),
         notifications,
         reports,
         moderation: moderation.map((row) => ({

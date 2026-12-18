@@ -50,6 +50,7 @@ import {
   type OrderEvents,
 } from './order-events.js';
 import type { PaymentJobs } from './payment-jobs.js';
+import { broadcastRoutes } from './routes/broadcasts.js';
 import type { PostMailJobs } from './post-mail-jobs.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
 import { adminRoutes } from './routes/admin.js';
@@ -427,6 +428,7 @@ export async function buildApp({
   });
   await app.register(offerRoutes, { config, db, jobs: mediaJobs, paymentJobs, now });
   await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
+  await app.register(broadcastRoutes, { config, db, postMails, now });
   await app.register(commentRoutes, { config, db, limiter, now });
   await app.register(followRoutes, { config, db, sessions, limiter, emails, now });
   await app.register(collectionRoutes, { config, db, now });

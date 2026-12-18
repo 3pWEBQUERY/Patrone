@@ -2,14 +2,23 @@ import { Queue, UnrecoverableError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import type { AccessControl } from '@aera/access';
-import { GLASS_SELECT, duePostMailings, glassOfPage, glassOfPost, type Database } from '@aera/db';
 import {
+  GLASS_SELECT,
+  dueBroadcasts,
+  duePostMailings,
+  glassOfPage,
+  glassOfPost,
+  type Database,
+} from '@aera/db';
+import {
+  earlyAccessEnds,
   effectiveGlass,
   glassView,
   isLive,
   refusedBody,
   wholeBody,
   type GlassView,
+  type PostRule,
   postPath,
 } from '@aera/domain';
 import {
@@ -17,12 +26,14 @@ import {
   POST_MAIL_QUEUE,
   newPostMail,
   postMailJob,
+  postMailJobId,
   signUnsubscribe,
   type EmailJob,
   type NewPostMail,
   type PostMailJob,
 } from '@aera/email';
 import { defaultLocale, isLocale } from '@aera/i18n';
+import { sendBroadcast } from './broadcast-mail.js';
 
 /**
  * The e-mails of a post (PRD I-8, BAUPLAN section 10). The worker finds the
@@ -30,6 +41,13 @@ import { defaultLocale, isLocale } from '@aera/i18n';
  * one e-mail each: the whole post for a reader, only what its card shows for
  * anyone else, nothing where neither is allowed. The team gets none (it
  * wrote the post), nor does a fan who ended these e-mails (F-6).
+ *
+ * Since F-93 point 3 a mailing is the post's broadcast: every reader of the
+ * whole post also finds it in the inbox under «Von {Seite}», a fan who ended
+ * these e-mails only there. With early access (V-10) it goes out in two
+ * waves: at publication to those who may read it then, and when early access
+ * ends to everyone else; a fan who only sees the card hears of it in the
+ * last wave, since the first may still open the post to them.
  *
  * A mailing is taken on with a lease (`startedAt`) that each batch renews; a
  * worker that stops half-way leaves it to be taken on again after
@@ -51,6 +69,8 @@ const DAY_SECONDS = 24 * 60 * 60;
 export interface QueuedJob<T> {
   readonly id: string;
   readonly data: T;
+  /** Not before this moment (the next wave of a mailing). */
+  readonly at?: Date;
 }
 
 export interface PostMailDeps {
@@ -71,9 +91,12 @@ export interface PostMailDeps {
 
 export type SendOutcome =
   | {
-      readonly kind: 'gone' | 'sent_before' | 'not_live' | 'switched_off' | 'busy' | 'taken_over';
+      readonly kind:
+        'gone' | 'sent_before' | 'not_live' | 'not_due' | 'switched_off' | 'busy' | 'taken_over';
     }
-  | { readonly kind: 'sent'; readonly recipients: number };
+  | { readonly kind: 'sent'; readonly recipients: number }
+  /** The first wave is out; the rest follows at `nextAt`. */
+  | { readonly kind: 'wave'; readonly recipients: number; readonly nextAt: Date };
 
 /** The id of a fan's e-mail of a mailing; the queue holds it a day, against doubles. */
 export function postEmailJobId(mailingId: string, userId: string): string {
@@ -122,6 +145,7 @@ export async function sendMailing(
     where: { id: mailingId },
     select: {
       state: true,
+      nextAt: true,
       post: {
         select: {
           id: true,
@@ -130,9 +154,19 @@ export async function sendMailing(
           lockedBody: true,
           status: true,
           publishAt: true,
+          publishedAt: true,
           deletedAt: true,
           visibility: true,
           ...GLASS_SELECT,
+          accessRules: {
+            where: { supersededAt: null },
+            select: {
+              kind: true,
+              availableFrom: true,
+              afterHours: true,
+              tiers: { select: { tierId: true } },
+            },
+          },
         },
       },
     },
@@ -142,6 +176,10 @@ export async function sendMailing(
   const post = mailing.post;
   // Deleted, back to a draft or not due yet: a later job or sweep sends it.
   if (post.deletedAt !== null || !isLive(post, deps.now())) return { kind: 'not_live' };
+  // The next wave waits for the end of early access; its own job comes then.
+  if (mailing.nextAt !== null && mailing.nextAt.getTime() > deps.now().getTime()) {
+    return { kind: 'not_due' };
+  }
   // Switched off by the platform (A-9): it waits, and the sweep sends it once on again.
   if (!(await deps.db.featureFlags.isEnabled('post_mailings', true))) {
     return { kind: 'switched_off' };
@@ -159,11 +197,11 @@ export async function sendMailing(
     where: {
       id: mailingId,
       OR: [
-        { state: 'pending' },
+        { state: 'pending', OR: [{ nextAt: null }, { nextAt: { lte: claimedAt } }] },
         { state: 'sending', startedAt: { lt: new Date(claimedAt.getTime() - STALE_AFTER_MS) } },
       ],
     },
-    data: { state: 'sending', startedAt: claimedAt },
+    data: { state: 'sending', startedAt: claimedAt, nextAt: null },
   });
   if (claimed.count === 0) return { kind: 'busy' };
 
@@ -178,6 +216,14 @@ export async function sendMailing(
     lease = at;
   };
 
+  // While early access runs, only this wave's readers are written (V-10).
+  const rules: PostRule[] = post.accessRules.map((rule) => ({
+    kind: rule.kind,
+    tierIds: rule.tiers.map((tier) => tier.tierId),
+    availableFrom: rule.availableFrom,
+    afterHours: rule.afterHours,
+  }));
+  const nextWave = earlyAccessEnds(rules, post.publishedAt, claimedAt);
   const settings = effectiveGlass(glassOfPage(page), glassOfPost(post));
   const loaded: LoadedPost = {
     id: post.id,
@@ -189,11 +235,31 @@ export async function sendMailing(
       .free,
   };
   try {
-    await chooseRecipients(deps, creatorId, mailingId, loaded, renew);
+    await chooseRecipients(deps, creatorId, mailingId, loaded, nextWave === null, renew);
     await queueEmails(deps, creatorId, mailingId, loaded, page, renew);
     const recipients = await tenant.postMailingRecipient.count({
       where: { mailingId, queuedAt: { not: null } },
     });
+    if (nextWave !== null) {
+      const waiting = await tenant.postMailing.updateMany({
+        where: { id: mailingId, state: 'sending', startedAt: lease },
+        data: { state: 'pending', nextAt: nextWave },
+      });
+      if (waiting.count === 0) throw new LeaseLost();
+      // Lost, the sweep finds it once the wave is due.
+      await deps.mailings.queue([
+        {
+          id: postMailJobId(mailingId, nextWave),
+          data: { kind: 'send', creatorId, mailingId },
+          at: nextWave,
+        },
+      ]);
+      deps.logger.info(
+        { creatorId, mailingId, recipients, nextAt: nextWave.toISOString() },
+        'post e-mails of the first wave queued',
+      );
+      return { kind: 'wave', recipients, nextAt: nextWave };
+    }
     const done = await tenant.postMailing.updateMany({
       where: { id: mailingId, state: 'sending', startedAt: lease },
       data: { state: 'sent', sentAt: deps.now(), recipients },
@@ -219,12 +285,17 @@ export async function sendMailing(
   }
 }
 
-/** Writes who gets the post whole and who its card, a page of fans at a time. */
+/**
+ * Writes who gets the post whole and who its card, a page of fans at a time;
+ * in a wave before the last, only who may read it whole. A fan who ended
+ * these e-mails gets the whole post in the inbox only, and no card.
+ */
 async function chooseRecipients(
   deps: PostMailDeps,
   creatorId: string,
   mailingId: string,
   post: LoadedPost,
+  lastWave: boolean,
   renew: () => Promise<void>,
 ): Promise<void> {
   const tenant = deps.db.forCreator(creatorId);
@@ -244,10 +315,11 @@ async function chooseRecipients(
     const rows = fans.flatMap((userId) => {
       const seen = readers.get(userId);
       // The team wrote the post; a public post opens to them as to anyone.
-      if (seen === undefined || seen.role !== null || ended.has(userId)) return [];
-      if (seen.whole.allowed) return [{ mailingId, creatorId, userId, whole: true }];
-      return seen.card.allowed && post.glass.listed
-        ? [{ mailingId, creatorId, userId, whole: false }]
+      if (seen === undefined || seen.role !== null) return [];
+      const mail = !ended.has(userId);
+      if (seen.whole.allowed) return [{ mailingId, creatorId, userId, whole: true, mail }];
+      return lastWave && mail && seen.card.allowed && post.glass.listed
+        ? [{ mailingId, creatorId, userId, whole: false, mail }]
         : [];
     });
     if (rows.length > 0) {
@@ -259,7 +331,7 @@ async function chooseRecipients(
   }
 }
 
-/** Queues the e-mail of every recipient not yet queued. */
+/** Queues the e-mail of every recipient not yet queued who still gets e-mails. */
 async function queueEmails(
   deps: PostMailDeps,
   creatorId: string,
@@ -275,6 +347,7 @@ async function queueEmails(
     const batch: { userId: string; whole: boolean }[] = await tenant.postMailingRecipient.findMany({
       where: {
         mailingId,
+        mail: true,
         queuedAt: null,
         ...(after === null ? {} : { userId: { gt: after } }),
       },
@@ -335,24 +408,38 @@ async function queueEmails(
   }
 }
 
-/** Queues every mailing that is due and was lost or stopped half-way. */
+/**
+ * Queues every mailing and broadcast that is due and was lost or stopped
+ * half-way; returns how many.
+ */
 export async function sweepPostMailings(deps: PostMailDeps): Promise<number> {
   const at = deps.now();
-  const due = await duePostMailings(deps.db, {
+  const window = {
     now: at,
     staleBefore: new Date(at.getTime() - STALE_AFTER_MS),
     limit: SWEEP_LIMIT,
-  });
-  if (due.length > 0) {
-    await deps.mailings.queue(
-      due.map((mailing) => ({
-        id: `sweep_${mailing.mailingId}_${at.getTime()}`,
-        data: { kind: 'send', creatorId: mailing.creatorId, mailingId: mailing.mailingId },
-      })),
-    );
-  }
-  deps.logger.info({ due: due.length }, 'post mailings swept');
-  return due.length;
+  };
+  const [due, broadcasts] = await Promise.all([
+    duePostMailings(deps.db, window),
+    dueBroadcasts(deps.db, window),
+  ]);
+  const jobs: QueuedJob<PostMailJob>[] = [
+    ...due.map((mailing) => ({
+      id: `sweep_${mailing.mailingId}_${at.getTime()}`,
+      data: { kind: 'send' as const, creatorId: mailing.creatorId, mailingId: mailing.mailingId },
+    })),
+    ...broadcasts.map((broadcast) => ({
+      id: `sweep_${broadcast.broadcastId}_${at.getTime()}`,
+      data: {
+        kind: 'broadcast' as const,
+        creatorId: broadcast.creatorId,
+        broadcastId: broadcast.broadcastId,
+      },
+    })),
+  ];
+  if (jobs.length > 0) await deps.mailings.queue(jobs);
+  deps.logger.info({ due: due.length, broadcasts: broadcasts.length }, 'post mailings swept');
+  return jobs.length;
 }
 
 export function postMailProcessor(deps: PostMailDeps): (job: Job) => Promise<unknown> {
@@ -363,6 +450,7 @@ export function postMailProcessor(deps: PostMailDeps): (job: Job) => Promise<unk
       throw new UnrecoverableError('invalid post mail job');
     }
     if (parsed.data.kind === 'sweep') return { due: await sweepPostMailings(deps) };
+    if (parsed.data.kind === 'broadcast') return sendBroadcast(deps, parsed.data);
     return sendMailing(deps, parsed.data);
   };
 }
@@ -414,8 +502,16 @@ export async function startPostMailWorker(deps: PostMailWorkerDeps): Promise<Pos
     },
     mailings: {
       async queue(jobs) {
+        const at = deps.now().getTime();
         await mailingQueue.addBulk(
-          jobs.map((job) => ({ name: job.data.kind, data: job.data, opts: { jobId: job.id } })),
+          jobs.map((job) => ({
+            name: job.data.kind,
+            data: job.data,
+            opts: {
+              jobId: job.id,
+              ...(job.at === undefined ? {} : { delay: Math.max(0, job.at.getTime() - at) }),
+            },
+          })),
         );
       },
     },

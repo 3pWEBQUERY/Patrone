@@ -1,4 +1,6 @@
 import {
+  EARLY_AUDIENCES,
+  isEarlyHours,
   normalizeImageDescription,
   glassTextProblem,
   joinBody,
@@ -19,6 +21,7 @@ import {
   wholeBody,
   type AccessProblem,
   type BodyProblem,
+  type EarlyAccess,
   type GlassTextProblem,
   type LaterAudience,
   type LinkProblem,
@@ -124,6 +127,12 @@ export interface AccessForm {
   readonly tierIds: readonly string[];
   readonly single: boolean;
   readonly later: LaterForm;
+  /**
+   * V-10: early access for these tiers, for some hours after the post went
+   * live. Set in «Beitrag bearbeiten» in the studio, which keeps the tiers in
+   * step with «Ab Stufe»; the dialog keeps it as it is.
+   */
+  readonly early: EarlyAccess | null;
 }
 
 export interface SaleForm {
@@ -192,6 +201,10 @@ export function accessForm(access: PostAccess): AccessForm {
       access.later === null
         ? LATER_OFF
         : { on: true, audience: access.later.audience, at: toLocalInput(access.later.from) },
+    early:
+      access.early !== null && isEarlyHours(access.early.hours)
+        ? { tierIds: access.early.tierIds, hours: access.early.hours }
+        : null,
   };
 }
 
@@ -213,6 +226,7 @@ export function defaultAccess(defaults: PostDefaults, offers: PostOffers): Acces
     tierIds: audience === 'tiers' ? tierIds : [],
     single,
     later: LATER_OFF,
+    early: null,
   };
 }
 
@@ -314,6 +328,31 @@ export function purposeOf(kind: PostKind): PostMediaPurpose | null {
     : null;
 }
 
+/** Whether a post for this audience can give some tiers early access (V-10). */
+export function hasEarlyAccess(audience: PostAudience): boolean {
+  return (EARLY_AUDIENCES as readonly string[]).includes(audience);
+}
+
+/**
+ * Who may read, changed in the dialog, which has no field for early access
+ * (V-10): it stays while the audience and its tiers stay, and goes with them.
+ */
+export function earlyKept(before: AccessForm, next: AccessForm): AccessForm {
+  if (next.early === null) return next;
+  const same =
+    before.audience === next.audience &&
+    before.tierIds.length === next.tierIds.length &&
+    before.tierIds.every((id) => next.tierIds.includes(id));
+  return same ? next : { ...next, early: null };
+}
+
+/** Which note a locked card shows while early access runs (V-10); none where there is none. */
+export function earlyNoteFor(audience: PostAudience): 'followers' | 'members' | 'tiers' | null {
+  return audience === 'followers' || audience === 'members' || audience === 'tiers'
+    ? audience
+    : null;
+}
+
 /** «Mitglieder» keeps which members it was; otherwise paid tiers first, else followers. */
 export function chooseFront(
   access: AccessForm,
@@ -376,6 +415,7 @@ export interface AccessBody {
   readonly tierIds: readonly string[];
   readonly single: boolean;
   readonly later: { readonly audience: LaterAudience; readonly from: string } | null;
+  readonly early: { readonly tierIds: readonly string[]; readonly hours: number } | null;
 }
 
 export interface PostBodyToSave {
@@ -445,6 +485,8 @@ export function readAccess(
     tierIds,
     single,
     later: laterOn && at !== null ? { audience: access.later.audience, from: at } : null,
+    // Public posts and single sales have no early access.
+    early: hasEarlyAccess(audience) ? access.early : null,
   };
   const problem = postAccessProblem(choice, settings.offers, from);
   let later: LaterProblem | null = null;
@@ -467,6 +509,7 @@ export function readAccess(
         single,
         later:
           choice.later === null ? null : { ...choice.later, from: choice.later.from.toISOString() },
+        early: choice.early,
       },
       priceKind: sells ? sale.priceKind : 'fixed',
       prices: read.prices,

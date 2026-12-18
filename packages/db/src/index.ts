@@ -523,8 +523,26 @@ export {
   type RunningMembership,
 } from './members.js';
 export {
+  createBroadcastAudiences,
+  createBroadcasts,
+  createPageMessages,
+  type AudienceQuery,
+  type BroadcastAudiences,
+  type BroadcastAttachment,
+  type BroadcastRow,
+  type Broadcasts,
+  type NewBroadcast,
+  type PageMessage,
+  type PageMessageCursor,
+  type PageMessages,
+  type PageMessageSender,
+  type WriteBroadcastResult,
+} from './broadcasts.js';
+export {
   createMailDirectory,
+  dueBroadcasts,
   duePostMailings,
+  type DueBroadcast,
   type DueMailing,
   type MailAddress,
   type MailDirectory,

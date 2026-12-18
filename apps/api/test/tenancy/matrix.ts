@@ -1596,6 +1596,67 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       },
     ],
   },
+  ...['GET', 'HEAD'].reduce<Record<string, MatrixEntry>>((all, method) => {
+    all[`${method} /v1/creators/:creatorId/broadcasts`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        { method: method as 'GET', url: `/v1/creators/${world.a.creatorId}/broadcasts` },
+      ],
+    };
+    all[`${method} /v1/me/page-messages`] = {
+      tenancy: 'self',
+      auth: 'signed_in',
+      probes: () => [{ method: method as 'GET', url: '/v1/me/page-messages' }],
+    };
+    all[`${method} /v1/me/page-messages/:creatorId`] = {
+      tenancy: 'self',
+      auth: 'signed_in',
+      // A page that sent the outsider nothing is not in their inbox.
+      probes: (world) => [
+        { method: method as 'GET', url: `/v1/me/page-messages/${world.a.creatorId}` },
+      ],
+    };
+    return all;
+  }, {}),
+  'POST /v1/creators/:creatorId/broadcasts': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/broadcasts`,
+        payload: { text: 'Fremd', audience: { group: 'members' } },
+      },
+      // B names A's tier for its own broadcast.
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.b.creatorId}/broadcasts`,
+        payload: { text: 'Fremd', audience: { group: 'tiers', tierIds: [world.a.tierId] } },
+      },
+    ],
+  },
+  'POST /v1/creators/:creatorId/broadcasts/audience': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/broadcasts/audience`,
+        payload: { group: 'members' },
+      },
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.b.creatorId}/broadcasts/audience`,
+        payload: { group: 'tiers', tierIds: [world.a.tierId] },
+      },
+    ],
+  },
+  'POST /v1/me/page-messages/:creatorId/read': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'POST', url: `/v1/me/page-messages/${world.a.creatorId}/read` }],
+  },
   'GET /v1/creators/:creatorId/promo-codes': {
     tenancy: 'creator',
     auth: 'signed_in',

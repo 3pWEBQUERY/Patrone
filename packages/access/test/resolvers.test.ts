@@ -354,6 +354,57 @@ describe('posts on a live page', () => {
     });
   });
 
+  it('opens a post with early access to the dearer tier first, to the others after the hours (V-10)', async () => {
+    await live(async () => {
+      const tenant = db.forCreator(scene.creatorId);
+      const premium = await tenant.tier.create({
+        data: { creatorId: scene.creatorId, name: 'Atelier', position: 2, kind: 'paid' },
+      });
+      const early = await client.user.create({ data: { email: 'early@example.test' } });
+      await tenant.entitlement.create({
+        data: {
+          userId: early.id,
+          creatorId: scene.creatorId,
+          resourceType: 'tier',
+          resourceId: premium.id,
+          sourceType: 'manual',
+          startsAt: new Date(now.getTime() - 24 * HOUR),
+        },
+      });
+      const rules: PostRule[] = [
+        { kind: 'tiers', tierIds: [premium.id], availableFrom: null },
+        {
+          kind: 'tiers',
+          tierIds: [scene.paidTier, premium.id],
+          availableFrom: null,
+          afterHours: 48,
+        },
+      ];
+      const published = (hoursAgo: number) => ({
+        status: 'published',
+        publishedAt: new Date(now.getTime() - hoursAgo * HOUR),
+      });
+      const fresh = await post(scene.creatorId, published(1), rules);
+      const opened = await post(scene.creatorId, published(48), rules);
+      const due = await post(
+        scene.creatorId,
+        {
+          status: 'scheduled',
+          publishAt: new Date(now.getTime() - HOUR),
+          publishedAt: new Date(now.getTime() - HOUR),
+        },
+        rules,
+      );
+      const ids = [fresh, opened, due];
+      const fan = await access.canAccessMany(user(scene.fan), scene.creatorId, 'post', ids);
+      expect(fan.get(fresh)).toMatchObject({ allowed: false });
+      expect(fan.get(due)).toMatchObject({ allowed: false });
+      expect(fan.get(opened)).toMatchObject({ allowed: true });
+      const first = await access.canAccessMany(user(early.id), scene.creatorId, 'post', ids);
+      for (const id of ids) expect(first.get(id)).toMatchObject({ allowed: true });
+    });
+  });
+
   it('shows everyone the card behind the glass, and the locked part to members only', async () => {
     await live(async () => {
       const file = (mediaId: string, variant: string) => ({

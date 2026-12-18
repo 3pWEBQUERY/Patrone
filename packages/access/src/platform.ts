@@ -5,6 +5,11 @@ import {
   type MediaHolders,
   type ResourceResolvers,
 } from './access-control.js';
+import {
+  broadcastBatchResolvers,
+  broadcastMediaHolders,
+  broadcastResolvers,
+} from './broadcasts.js';
 import { attachmentMediaHolders, inboxBatchResolvers, inboxResolvers } from './inbox.js';
 import {
   offerResolvers,
@@ -41,17 +46,26 @@ export function createPlatformAccess({
 }: PlatformAccessDeps): AccessControl {
   return createAccessControl({
     db,
-    resolvers: { ...offerResolvers, ...postResolvers, ...inboxResolvers, ...resolvers },
+    resolvers: {
+      ...offerResolvers,
+      ...postResolvers,
+      ...inboxResolvers,
+      ...broadcastResolvers,
+      ...resolvers,
+    },
     batchResolvers: Object.fromEntries(
-      Object.entries({ ...postBatchResolvers, ...inboxBatchResolvers }).filter(
-        ([type]) => !(type in resolvers),
-      ),
+      Object.entries({
+        ...postBatchResolvers,
+        ...inboxBatchResolvers,
+        ...broadcastBatchResolvers,
+      }).filter(([type]) => !(type in resolvers)),
     ),
     mediaHolders: [
       productFileHolders,
       productPictureHolders,
       postMediaHolders,
       attachmentMediaHolders,
+      broadcastMediaHolders,
       ...mediaHolders,
     ],
     ...(now === undefined ? {} : { now }),

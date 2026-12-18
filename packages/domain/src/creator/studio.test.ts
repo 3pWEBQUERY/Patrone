@@ -26,7 +26,7 @@ describe('the navigation of the studio (SN-1, SN-2)', () => {
     },
     {
       on: ['posts', 'membership', 'tips'],
-      nav: ['start', 'content', 'offers', 'members', 'income', 'insights', 'settings'],
+      nav: ['start', 'content', 'offers', 'community', 'members', 'income', 'insights', 'settings'],
       dock: ['start', 'content', 'members', 'income'],
     },
     {

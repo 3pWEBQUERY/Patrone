@@ -8,6 +8,12 @@ import { createPages, type Pages } from './pages.js';
 import { createExchangeRateStore, type ExchangeRateStore } from './offers.js';
 import { createPostSearch, type PostSearchIndex } from './search.js';
 import { createFans, type Fans } from './fans.js';
+import {
+  createBroadcastAudiences,
+  createBroadcasts,
+  type BroadcastAudiences,
+  type Broadcasts,
+} from './broadcasts.js';
 import { createMembers, type Members } from './members.js';
 import { createMailDirectory, type MailDirectory } from './mailings.js';
 import { createModeration, type Moderation } from './moderation.js';
@@ -81,6 +87,10 @@ export interface Database {
   readonly fans: Fans;
   /** The members of a creator for the studio; for the one access check only. */
   readonly members: Members;
+  /** Who a broadcast reaches (F-93 point 2); for the one access check only. */
+  readonly broadcastAudience: BroadcastAudiences;
+  /** Broadcasts of the pages and «Von {Seite}» in the fans' inboxes (F-93). */
+  readonly broadcasts: Broadcasts;
   /** Where to write to fans about a post (I-8); for the worker. */
   readonly mail: MailDirectory;
   /** Reports, locks, system messages and the audit log (A-2 to A-10). */
@@ -162,6 +172,8 @@ export function databaseFromClient(client: PrismaClient): Database {
     search: createPostSearch(client),
     fans: createFans(client),
     members: createMembers(client),
+    broadcastAudience: createBroadcastAudiences(client),
+    broadcasts: createBroadcasts(client),
     mail: createMailDirectory(client),
     moderation: createModeration(client),
     playback: createPlayback(client),

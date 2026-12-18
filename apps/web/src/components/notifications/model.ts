@@ -4,10 +4,12 @@
  */
 
 /**
- * The kinds of e-mail one can turn off: new posts (section 10), and in the
- * inbox (section 24) answers to a fan and new messages to the team.
+ * The kinds of e-mail one can turn off: new posts (section 10), a page's
+ * broadcasts (F-93), and in the inbox (section 24) answers to a fan and new
+ * messages to the team.
  */
-export type NotificationKind = 'new_post' | 'inbox_answer' | 'inbox_paid' | 'inbox_free';
+export type NotificationKind =
+  'new_post' | 'broadcast' | 'inbox_answer' | 'inbox_paid' | 'inbox_free';
 
 /** GET /v1/notifications/link: the creator and the choice an e-mail's link is about. */
 export interface NotificationLinkView {
@@ -28,6 +30,8 @@ export interface CreatorChoice {
   readonly pageHost: string;
   /** Null where the fan is no fan of the creator. */
   readonly newPost: { readonly email: boolean } | null;
+  /** The page's broadcasts (F-93); null where the fan is no fan of the creator. */
+  readonly broadcast: { readonly email: boolean } | null;
   /** Null where the fan never wrote to the creator (the inbox, section 24). */
   readonly inboxAnswer: { readonly email: boolean } | null;
 }

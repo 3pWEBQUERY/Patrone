@@ -668,3 +668,89 @@ export function followInbox(deps: InboxFollowDeps): () => void {
   connect();
   return stop;
 }
+
+// ── «Von {Seite}»: what pages sent the fan (§31 part 5b, F-93 points 1 and 3) ─
+
+/** A picture or file sent with a broadcast; its id only where the fan may open it. */
+export interface BroadcastAttachmentView {
+  readonly purpose: 'image' | 'file';
+  readonly byteSize: number;
+  readonly open: boolean;
+  readonly mediaId: string | null;
+}
+
+export type PageMessageView =
+  | {
+      readonly kind: 'broadcast';
+      readonly id: string;
+      readonly text: string;
+      readonly attachment: BroadcastAttachmentView | null;
+      readonly at: string;
+      readonly read: boolean;
+    }
+  | {
+      readonly kind: 'post';
+      readonly id: string;
+      /** Null where the fan may no longer read the post. */
+      readonly title: string | null;
+      /** Where the post is on the page, e.g. /beitraege#beitrag-…. */
+      readonly path: string;
+      readonly at: string;
+      readonly read: boolean;
+    };
+
+export interface PageSenderView {
+  readonly creatorId: string;
+  readonly pageName: string;
+  readonly pageHost: string;
+  readonly unread: number;
+  readonly last: PageMessageView;
+}
+
+export interface PageSendersView {
+  readonly pages: readonly PageSenderView[];
+}
+
+export interface PageMessagesView {
+  readonly creatorId: string;
+  readonly pageName: string;
+  readonly pageHost: string;
+  /** Newest first. */
+  readonly messages: readonly PageMessageView[];
+  readonly next: string | null;
+}
+
+export const pageMessagePaths = {
+  senders: '/v1/me/page-messages',
+  from: (creatorId: string, cursor: string | null = null) =>
+    withQuery(`/v1/me/page-messages/${encodeURIComponent(creatorId)}`, { cursor }),
+  read: (creatorId: string) => `/v1/me/page-messages/${encodeURIComponent(creatorId)}/read`,
+};
+
+/** The fan's inbox with what one page sent open (`?von=`), as the broadcast e-mails link it. */
+export function pageMessagesHref(creatorId: string | null): string {
+  return creatorId === null
+    ? INBOX_ACCOUNT_PATH
+    : `${INBOX_ACCOUNT_PATH}?${new URLSearchParams({ von: creatorId }).toString()}`;
+}
+
+/** Older messages after those shown, none twice. */
+export function withOlderPageMessages(
+  shown: readonly PageMessageView[],
+  older: readonly PageMessageView[],
+): PageMessageView[] {
+  const known = new Set(shown.map((message) => `${message.kind}:${message.id}`));
+  return [...shown, ...older.filter((message) => !known.has(`${message.kind}:${message.id}`))];
+}
+
+/** The list with one page read: nothing of it is new any more. */
+export function withPageRead(
+  pages: readonly PageSenderView[],
+  creatorId: string,
+): PageSenderView[] {
+  return pages.map((page) =>
+    page.creatorId === creatorId
+      ? { ...page, unread: 0, last: { ...page.last, read: true } }
+      : page,
+  );
+}

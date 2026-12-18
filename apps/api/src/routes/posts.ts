@@ -137,7 +137,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
     const ids = post.media.map((media) => media.mediaId);
     const purpose = purposeFor(post.kind);
     if (ids.length === 0 || purpose === null) return;
-    const [uploads, inPosts, inProducts, inMessages] = await Promise.all([
+    const [uploads, inPosts, inProducts, inMessages, inBroadcasts] = await Promise.all([
       tenant.media.findMany({
         where: { id: { in: ids }, purpose, status: { in: [...ACCEPTED] } },
         select: { id: true },
@@ -149,12 +149,15 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
       tenant.productFile.findMany({ where: { mediaId: { in: ids } }, select: { mediaId: true } }),
       // An attachment's file is seen only through its message (F-73 point 6).
       tenant.messageAttachment.count({ where: { mediaId: { in: ids } } }),
+      // So is that of a broadcast, for its recipients (F-93 point 1).
+      tenant.broadcast.count({ where: { mediaId: { in: ids } } }),
     ]);
     if (
       uploads.length !== ids.length ||
       inPosts.length > 0 ||
       inProducts.length > 0 ||
-      inMessages > 0
+      inMessages > 0 ||
+      inBroadcasts > 0
     ) {
       throw unprocessable('media_unavailable', 'An upload is not available for this post');
     }
@@ -218,7 +221,8 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
 
   /**
    * The post goes out as an e-mail, or no longer does. One waiting for the
-   * post to go live can be taken back; one going out or sent stays.
+   * post to go live can be taken back; one going out or sent stays, and so
+   * does one between its waves (F-93 point 3): its first fans have it.
    */
   async function writeMailing(
     tx: TenantModels,
@@ -233,7 +237,9 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
         update: {},
       });
     } else {
-      await tx.postMailing.deleteMany({ where: { postId, state: 'pending' } });
+      await tx.postMailing.deleteMany({
+        where: { postId, state: 'pending', deliveries: { none: {} } },
+      });
     }
   }
 
@@ -604,6 +610,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
         tierIds: body.tierIds,
         single: body.single,
         later: null,
+        early: null,
       };
       const at = now();
       const problem = postAccessProblem(choice, await postOffersOf(tenant), at);

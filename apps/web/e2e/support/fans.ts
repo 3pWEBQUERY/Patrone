@@ -17,8 +17,15 @@ function env(name: string): string {
   return value;
 }
 
-/** Makes the user a member of the creator's page, from a minute ago on. */
-export async function makeFan(userId: string, creatorId: string): Promise<void> {
+/**
+ * Makes the user a member of the creator's page, from a minute ago on: of
+ * the tier given, else of a tier the page does not show.
+ */
+export async function makeFan(
+  userId: string,
+  creatorId: string,
+  tierId: string = randomUUID(),
+): Promise<void> {
   const db = createPrismaClient(env('DATABASE_URL'), { maxConnections: 1 });
   try {
     await db.entitlement.create({
@@ -26,7 +33,7 @@ export async function makeFan(userId: string, creatorId: string): Promise<void> 
         userId,
         creatorId,
         resourceType: 'tier',
-        resourceId: randomUUID(),
+        resourceId: tierId,
         sourceType: 'manual',
         startsAt: new Date(Date.now() - 60_000),
       },

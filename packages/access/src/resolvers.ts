@@ -137,6 +137,9 @@ export const postBatchResolvers: BatchResolvers = {
             id: true,
             status: true,
             publishAt: true,
+            // A scheduled post carries its time here too (check constraint);
+            // early access counts its hours from it (V-10).
+            publishedAt: true,
             visibility: true,
             lockedAt: true,
             deletedAt: true,
@@ -172,7 +175,9 @@ export const postBatchResolvers: BatchResolvers = {
         return [
           post.id,
           {
-            rules: live ? rulesInForce(rules.get(post.id) ?? [], offers.paidTierIds, now) : [],
+            rules: live
+              ? rulesInForce(rules.get(post.id) ?? [], offers.paidTierIds, now, post.publishedAt)
+              : [],
             card: cardRules(post, open, now),
             locked: post.lockedAt !== null,
           },

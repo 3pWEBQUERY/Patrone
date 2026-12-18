@@ -1,9 +1,11 @@
 import {
+  earlyAccessEnds,
   effectiveGlass,
   glassView,
   postRules,
   refusedBody,
   rulesInForce,
+  type EarlyHours,
   type GlassSettings,
   type PostAccessChoice,
 } from '@aera/domain';
@@ -13,6 +15,7 @@ import {
   bodyOf,
   chooseFront,
   fromLocalInput,
+  hasEarlyAccess,
   purposeOf,
   type AccessForm,
   type PostForm,
@@ -117,6 +120,49 @@ export function withFromTier(
   return { ...access, audience: 'tiers', tierIds: stepsFrom(steps, from.slice('tier:'.length)) };
 }
 
+// ── «Früher Zugang für …» (V-10) ───────────────────────────────────────
+
+/**
+ * The tiers early access is for (image 6: «Ab Stufe Atelier», «Früher
+ * Zugang für Studio-Pass»): the paid tiers the post is for, but the
+ * cheapest, which waits; for followers, every paid tier. None for posts
+ * everyone reads or that are sold on their own.
+ */
+export function earlyStepsOf(
+  access: Pick<AccessForm, 'audience' | 'tierIds'>,
+  steps: readonly TierStep[],
+): TierStep[] {
+  switch (access.audience) {
+    case 'followers':
+      return [...steps];
+    case 'members':
+      return steps.slice(1);
+    case 'tiers':
+      return steps.filter((step) => access.tierIds.includes(step.id)).slice(1);
+    default:
+      return [];
+  }
+}
+
+/** Early access for these hours, or none; its tiers follow who may read. */
+export function withEarlyHours(
+  access: AccessForm,
+  hours: EarlyHours | null,
+  steps: readonly TierStep[],
+): AccessForm {
+  const tiers = earlyStepsOf(access, steps);
+  if (hours === null || tiers.length === 0) return { ...access, early: null };
+  return { ...access, early: { tierIds: tiers.map((step) => step.id), hours } };
+}
+
+/**
+ * Who may read changed: early access keeps its hours and takes the tiers
+ * that now come first, or goes where no tier can come first.
+ */
+export function withEarlyInStep(access: AccessForm, steps: readonly TierStep[]): AccessForm {
+  return access.early === null ? access : withEarlyHours(access, access.early.hours, steps);
+}
+
 // ── The glass of this post ─────────────────────────────────────────────
 
 /** The glass the post shows with: its own, else the page's (M-7). */
@@ -164,9 +210,13 @@ export function guestPreview(
     tierIds: audience === 'tiers' ? form.access.tierIds : [],
     single: form.access.single && audience !== 'public' && audience !== 'purchase',
     later: laterAt === null ? null : { audience: form.access.later.audience, from: laterAt },
+    early: hasEarlyAccess(audience) ? form.access.early : null,
   };
   const { paidTierIds, freeTier } = settings.offers;
-  const inForce = rulesInForce(postRules(choice), paidTierIds, at);
+  // As fans see it right after it went live, early access included.
+  const rules = postRules(choice);
+  const inForce = rulesInForce(rules, paidTierIds, at, at);
+  const earlyUntil = earlyAccessEnds(rules, at, at);
   const open = inForce.some((rule) => rule.kind === 'public');
   const glassSettings = shownGlass(form, view.glass);
   const glass = open ? null : glassView(form.visibility, glassSettings);
@@ -282,6 +332,7 @@ export function guestPreview(
               choice.later !== null && choice.later.from.getTime() > at.getTime()
                 ? { audience: choice.later.audience, from: choice.later.from.toISOString() }
                 : null,
+            early: earlyUntil === null ? null : { until: earlyUntil.toISOString() },
           },
     },
   };

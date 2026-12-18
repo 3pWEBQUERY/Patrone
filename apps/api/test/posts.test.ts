@@ -68,6 +68,7 @@ interface PostView {
     tierIds: string[];
     single: boolean;
     later: { audience: string; from: string } | null;
+    early: { tierIds: string[]; hours: number } | null;
   };
   priceKind: string;
   prices: { currency: string; amount: number; suggestedAmount: number | null }[];
@@ -786,6 +787,7 @@ describe('who may read (V-1, V-2, V-4), through the one access check', () => {
         ],
       },
       later: null,
+      early: null,
     });
   });
 
@@ -1111,6 +1113,83 @@ describe('drafts, scheduling and earlier access (I-4)', () => {
       'access_later_not_wider',
     );
   });
+
+  it('gives dearer tiers early access for some hours after the publication (V-10)', async () => {
+    const { who, creatorId, address } = await creator();
+    const atelier = await paidTier(who, creatorId, 500);
+    const studio = await paidTier(who, creatorId, 1200);
+    const access = {
+      audience: 'tiers',
+      tierIds: [atelier, studio],
+      single: true,
+      later: null,
+      early: { tierIds: [studio], hours: 48 },
+    };
+    const start = clock;
+    const { id, saved } = await createPost(
+      who,
+      creatorId,
+      post({ title: 'Studio-Tagebuch 12', access, prices: [chf(900)] }),
+    );
+    expect(saved.access).toEqual(access);
+    const seen = async (as: string) =>
+      (await fanPosts(who, address, as)).find((entry) => entry.id === id);
+    expect(await seen(studio)).toMatchObject({ open: true, unlock: null });
+    const until = new Date(start.getTime() + 48 * HOUR).toISOString();
+    // The cheaper tier waits; joining the dearer one, or buying it, opens it now.
+    expect(await seen(atelier)).toMatchObject({
+      open: false,
+      audience: 'tiers',
+      tierIds: [atelier, studio],
+      unlock: {
+        tierPrices: [{ currency: 'CHF', amount: 1200 }],
+        single: { prices: [{ currency: 'CHF', amount: 900 }] },
+        early: { until },
+      },
+    });
+    expect(await seen('guest')).toMatchObject({ open: false, unlock: { early: { until } } });
+
+    clock = new Date(start.getTime() + 48 * HOUR);
+    expect(await seen(atelier)).toMatchObject({ open: true, unlock: null });
+    expect(await seen('guest')).toMatchObject({
+      open: false,
+      unlock: { tierPrices: [{ currency: 'CHF', amount: 500 }], early: null },
+    });
+    clock = start;
+
+    // Saved again without early access: everyone the post is for reads it at once.
+    const page = await ok<Editor>(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/posts/${id}`,
+      post({ title: 'Studio-Tagebuch 12', access: { ...access, early: null }, prices: [chf(900)] }),
+    );
+    expect(page.posts.posts.find((entry) => entry.id === id)?.access.early).toBeNull();
+    expect(await seen(atelier)).toMatchObject({ open: true });
+
+    for (const [early, code] of [
+      [{ tierIds: [studio], hours: 47 }, 'access_early_hours'],
+      [{ tierIds: [atelier, studio], hours: 48 }, 'access_early_not_narrower'],
+      [{ tierIds: [], hours: 48 }, 'access_early_no_tiers'],
+    ] as const) {
+      await refused(
+        who,
+        'POST',
+        `/v1/creators/${creatorId}/posts`,
+        post({ access: { ...access, early }, prices: [chf(900)] }),
+        422,
+        code,
+      );
+    }
+    await refused(
+      who,
+      'POST',
+      `/v1/creators/${creatorId}/posts`,
+      post({ access: { ...publicAccess, early: { tierIds: [studio], hours: 48 } } }),
+      422,
+      'access_early_not_allowed',
+    );
+  });
 });
 
 describe('the last tier goes (template rule)', () => {
@@ -1336,7 +1415,7 @@ describe('defaults, price templates and changes to many posts (V-6)', () => {
     const url = `/v1/creators/${creatorId}/posts/bulk`;
     const change = {
       postIds: [one, two],
-      access: { audience: 'members', tierIds: [], single: true, later: null },
+      access: { audience: 'members', tierIds: [], single: true, later: null, early: null },
       priceKind: 'fixed',
       prices: [chf(250)],
     };

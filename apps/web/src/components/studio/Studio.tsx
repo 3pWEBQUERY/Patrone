@@ -117,6 +117,12 @@ import {
 import { changePercent, type IncomeFilter } from './income';
 import { InsightsArea, MrrCard } from './Insights';
 import { MemberDialog, MembersArea } from './Members';
+import {
+  BroadcastDialog,
+  BroadcastHistory,
+  historyWithSent,
+  useBroadcastHistory,
+} from './Broadcasts';
 import { PromosCard } from './Promos';
 import { ExportLink, Head, Kpi, NO_FIGURE, None, ReadTable } from './parts';
 import styles from './Studio.module.css';
@@ -1516,15 +1522,37 @@ function CommunityArea({
   conversation,
 }: PanelProps & { conversation: string | null }) {
   const t = useTranslations('studio');
+  const [writing, setWriting] = useState(false);
+  const [history, setHistory] = useBroadcastHistory(view.creatorId);
   return (
     <>
-      <Head heading={heading} title={t('nav.community')} sub={t('subtitle.community')} />
+      <Head
+        heading={heading}
+        title={t('nav.community')}
+        sub={t('subtitle.community')}
+        action={
+          <Button variant="line" size="small" onClick={() => setWriting(true)}>
+            <Icon name="pen" />
+            {t('broadcasts.write')}
+          </Button>
+        }
+      />
       {studio.areasOn.includes('inbox') && (
         <StudioInbox
           view={view}
           csrfToken={csrfToken}
           initialOpenId={conversation}
           onOpen={(open) => setStudio(withInbox(studio, open))}
+        />
+      )}
+      <BroadcastHistory view={view} history={history} onHistory={setHistory} />
+      {writing && (
+        <BroadcastDialog
+          view={view}
+          csrfToken={csrfToken}
+          today={history?.today ?? null}
+          onClose={() => setWriting(false)}
+          onSent={(broadcast, today) => setHistory(historyWithSent(history, broadcast, today))}
         />
       )}
     </>

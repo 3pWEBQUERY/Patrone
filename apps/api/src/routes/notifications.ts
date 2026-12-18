@@ -74,6 +74,8 @@ const creatorChoices = z.object({
   pageHost: z.string(),
   /** E-mails of new posts; null where the viewer is no fan of the creator. */
   newPost: choice.nullable(),
+  /** E-mails of the page's broadcasts (F-93); null where the viewer is no fan of the creator. */
+  broadcast: choice.nullable(),
   /** E-mails of answers in the inbox; null where the viewer never wrote to the creator. */
   inboxAnswer: choice.nullable(),
 });
@@ -298,8 +300,9 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
       [...new Set([...fanOf, ...wroteTo])].map(async (creatorId) => {
         const page = await pageOf(creatorId);
         if (page === null) return [];
-        const [newPost, inboxAnswer] = await Promise.all([
+        const [newPost, broadcast, inboxAnswer] = await Promise.all([
           fanOf.has(creatorId) ? emailOn(userId, creatorId, 'new_post') : null,
+          fanOf.has(creatorId) ? emailOn(userId, creatorId, 'broadcast') : null,
           wroteTo.has(creatorId) ? emailOn(userId, creatorId, 'inbox_answer') : null,
         ]);
         return [
@@ -307,6 +310,7 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
             creatorId,
             ...page,
             newPost: newPost === null ? null : { email: newPost },
+            broadcast: broadcast === null ? null : { email: broadcast },
             inboxAnswer: inboxAnswer === null ? null : { email: inboxAnswer },
           },
         ];
@@ -352,9 +356,9 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
       const { creatorId } = request.params;
       const { kind, email } = request.body;
       const { fanOf, wroteTo } = await creatorsOf(userId);
-      // New posts only where the viewer is a fan, answers only where they
-      // wrote; any other creator is not there.
-      if (!(kind === 'new_post' ? fanOf : wroteTo).has(creatorId)) throw notFound();
+      // New posts and broadcasts only where the viewer is a fan, answers
+      // only where they wrote; any other creator is not there.
+      if (!(kind === 'inbox_answer' ? wroteTo : fanOf).has(creatorId)) throw notFound();
       await choose(userId, creatorId, kind, email);
       return choicesOf(userId);
     },

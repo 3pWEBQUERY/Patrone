@@ -11,6 +11,7 @@ import {
   newMembersSince,
   staffMay,
   writeTermsOf,
+  type BroadcastAudience,
   type MemberSegment,
   type AccessDecision,
   type AccessRule,
@@ -61,6 +62,12 @@ export interface ResolveContext {
    * the team.
    */
   readonly preview: boolean;
+  /**
+   * The signed-in person asking, for resources that are for named people
+   * only, such as a broadcast (F-93); null for guests, the team's preview
+   * and when the readers of a resource are asked.
+   */
+  readonly viewerId: string | null;
 }
 
 /**
@@ -267,6 +274,25 @@ export interface AccessControl {
    * in force, in all and by tier, and those who joined since a moment.
    */
   memberSummary(requester: Viewer, creatorId: string, joinedSince: Date): Promise<MemberSummary>;
+  /**
+   * How many people a broadcast with these conditions reaches now (F-93
+   * point 2), for the team before it sends; zero for anyone else.
+   */
+  countBroadcastAudience(
+    requester: Viewer,
+    creatorId: string,
+    audience: BroadcastAudience,
+  ): Promise<number>;
+  /**
+   * Who a broadcast with these conditions reaches now, ordered by id, a page
+   * at a time after `after`; for the worker that sends it (F-93 point 2).
+   * Never the page's team, nor a deleted account.
+   */
+  broadcastRecipients(
+    creatorId: string,
+    audience: BroadcastAudience,
+    page: { readonly after: string | null; readonly limit: number },
+  ): Promise<readonly string[]>;
   /**
    * How often each of these posts or products was bought (by order or as a
    * gift); for the team, nothing for anyone else.
@@ -507,6 +533,12 @@ function decideFound(
   return seen.allowed ? seen : NOT_FOUND;
 }
 
+/** Everyone on the creator's team, whatever their role. */
+async function teamIdsOf(tenant: TenantDb): Promise<string[]> {
+  const team = await tenant.creatorMember.findMany({ select: { userId: true } });
+  return team.map((member) => member.userId);
+}
+
 async function roleIn(tenant: TenantDb, userId: string): Promise<CreatorRole | null> {
   const membership = await tenant.creatorMember.findUnique({
     where: { creatorId_userId: { creatorId: tenant.creatorId, userId } },
@@ -516,6 +548,11 @@ async function roleIn(tenant: TenantDb, userId: string): Promise<CreatorRole | n
 }
 
 /** Whether the viewer can be asked about at all: ids and keys in their form. */
+/** The signed-in person behind a viewer; null for guests and the anonymous. */
+function userIdOf(viewer: Viewer): string | null {
+  return viewer.kind === 'user' ? viewer.userId : null;
+}
+
 function wellFormed(viewer: Viewer): boolean {
   switch (viewer.kind) {
     case 'anonymous':
@@ -682,7 +719,7 @@ export function createAccessControl({
     const tenant = db.forCreator(ref.creatorId);
     const at = now();
     const [found, gate] = await Promise.all([
-      resolve(tenant, ref.id, { now: at, preview: false }),
+      resolve(tenant, ref.id, { now: at, preview: false, viewerId: userIdOf(viewer) }),
       pageGate(tenant),
     ]);
     if (!found) return NOT_FOUND;
@@ -744,7 +781,7 @@ export function createAccessControl({
       const tenant = db.forCreator(creatorId);
       const at = now();
       const [found, gate] = await Promise.all([
-        resolveAll(tenant, type, ids, { now: at, preview: false }),
+        resolveAll(tenant, type, ids, { now: at, preview: false, viewerId: userIdOf(viewer) }),
         pageGate(tenant),
       ]);
       if (found.size === 0) return answers;
@@ -775,7 +812,7 @@ export function createAccessControl({
       const tenant = db.forCreator(creatorId);
       const at = now();
       const [found, gate] = await Promise.all([
-        resolveAll(tenant, type, ids, { now: at, preview: true }),
+        resolveAll(tenant, type, ids, { now: at, preview: true, viewerId: null }),
         pageGate(tenant),
       ]);
       // A member of the chosen tier, and nothing else: no role in the team.
@@ -919,7 +956,7 @@ export function createAccessControl({
       const tenant = db.forCreator(creatorId);
       const at = now();
       const [found, gate] = await Promise.all([
-        resolve(tenant, id, { now: at, preview: false }),
+        resolve(tenant, id, { now: at, preview: false, viewerId: null }),
         pageGate(tenant),
       ]);
       if (found === null) return answers;
@@ -983,6 +1020,34 @@ export function createAccessControl({
     async memberOf(requester, creatorId, userId) {
       if (!(await isTeam(requester, creatorId))) return null;
       return db.members.one(creatorId, userId, now());
+    },
+
+    async countBroadcastAudience(requester, creatorId, audience) {
+      if (!(await isTeam(requester, creatorId))) return 0;
+      const at = now();
+      return db.broadcastAudience.count({
+        creatorId,
+        now: at,
+        newSince: newMembersSince(at),
+        audience,
+        without: await teamIdsOf(db.forCreator(creatorId)),
+      });
+    },
+
+    async broadcastRecipients(creatorId, audience, page) {
+      if (!isUuid(creatorId)) return [];
+      const at = now();
+      return db.broadcastAudience.recipients(
+        {
+          creatorId,
+          now: at,
+          newSince: newMembersSince(at),
+          audience,
+          // The team writes the broadcasts and gets none.
+          without: await teamIdsOf(db.forCreator(creatorId)),
+        },
+        page,
+      );
     },
 
     async memberSummary(requester, creatorId, joinedSince) {

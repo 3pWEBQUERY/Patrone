@@ -77,14 +77,20 @@ export function recordingMediaJobs(): RecordingMediaJobs {
 /** Keeps the post e-mails the app would hand to the worker, with their time. */
 export interface RecordingPostMailJobs extends PostMailJobs {
   readonly scheduled: { creatorId: string; mailingId: string; at: Date }[];
+  readonly broadcasts: { creatorId: string; broadcastId: string }[];
 }
 
 export function recordingPostMailJobs(): RecordingPostMailJobs {
   const scheduled: { creatorId: string; mailingId: string; at: Date }[] = [];
+  const broadcasts: { creatorId: string; broadcastId: string }[] = [];
   return {
     scheduled,
+    broadcasts,
     schedule: async (mailing, at) => {
       scheduled.push({ ...mailing, at });
+    },
+    broadcast: async (ref) => {
+      broadcasts.push({ ...ref });
     },
     close: async () => {},
   };

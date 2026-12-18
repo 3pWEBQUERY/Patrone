@@ -2,6 +2,8 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   choiceFromRules,
+  earlyAccessEnds,
+  isEarlyHours,
   isLive,
   isPostKind,
   joinBody,
@@ -36,6 +38,7 @@ const choice = (partial: Partial<PostAccessChoice>): PostAccessChoice => ({
   tierIds: [],
   single: false,
   later: null,
+  early: null,
   ...partial,
 });
 
@@ -256,19 +259,21 @@ describe('who may read', () => {
       { kind: 'purchase', tierIds: [], availableFrom: null },
       { kind: 'members', tierIds: [], availableFrom: at('2026-12-18T00:00:00Z') },
     ];
-    expect(rulesInForce(rules, [A, B], at('2026-12-12T00:00:00Z'))).toEqual([
+    expect(rulesInForce(rules, [A, B], at('2026-12-12T00:00:00Z'), null)).toEqual([
       { kind: 'tiers', tierIds: [B] },
       { kind: 'purchase' },
     ]);
-    expect(rulesInForce(rules, [A, B], at('2026-12-18T00:00:00Z'))).toEqual([
+    expect(rulesInForce(rules, [A, B], at('2026-12-18T00:00:00Z'), null)).toEqual([
       { kind: 'tiers', tierIds: [B] },
       { kind: 'purchase' },
       { kind: 'tiers', tierIds: [A, B] },
     ]);
     // A deleted tier opens nothing.
-    expect(rulesInForce(rules, [A], at('2026-12-12T00:00:00Z'))).toEqual([{ kind: 'purchase' }]);
+    expect(rulesInForce(rules, [A], at('2026-12-12T00:00:00Z'), null)).toEqual([
+      { kind: 'purchase' },
+    ]);
     expect(
-      rulesInForce([{ kind: 'members', tierIds: [], availableFrom: null }], [], at('2026')),
+      rulesInForce([{ kind: 'members', tierIds: [], availableFrom: null }], [], at('2026'), null),
     ).toEqual([]);
     expect(
       rulesInForce(
@@ -278,8 +283,123 @@ describe('who may read', () => {
         ],
         [],
         at('2026'),
+        null,
       ),
     ).toEqual([{ kind: 'public' }, { kind: 'followers' }]);
+  });
+
+  describe('early access (V-10, image 6 of 16.12.2026)', () => {
+    const C = '0190a6b0-0000-7000-8000-00000000000c';
+    const three = { paidTierIds: [A, B, C], freeTier: true };
+
+    it('is for a part of the tiers the post is for, for a time on the list', () => {
+      const early = (hours: number, tierIds: string[]) => ({
+        tierIds,
+        hours: hours as 48,
+      });
+      // «Ab Stufe A» with early access for B and C.
+      const fromA = (tierIds: string[], hours = 48) =>
+        choice({ audience: 'tiers', tierIds: [A, B, C], early: early(hours, tierIds) });
+      expect(postAccessProblem(fromA([B, C]), three, publishAt)).toBeNull();
+      expect(postAccessProblem(fromA([B, C], 5), three, publishAt)).toBe('early_hours');
+      expect(postAccessProblem(fromA([]), three, publishAt)).toBe('early_no_tiers');
+      expect(postAccessProblem(fromA([B, B]), three, publishAt)).toBe('early_no_tiers');
+      expect(
+        postAccessProblem(fromA(['0190a6b0-0000-7000-8000-0000000000ff']), three, publishAt),
+      ).toBe('early_no_tiers');
+      expect(postAccessProblem(fromA([A, B, C]), three, publishAt)).toBe('early_not_narrower');
+      expect(
+        postAccessProblem(
+          choice({ audience: 'tiers', tierIds: [B, C], early: early(48, [A]) }),
+          three,
+          publishAt,
+        ),
+      ).toBe('early_not_narrower');
+      // Every paid tier for members: early access for fewer of them.
+      expect(
+        postAccessProblem(choice({ audience: 'members', early: early(24, [C]) }), three, publishAt),
+      ).toBeNull();
+      expect(
+        postAccessProblem(
+          choice({ audience: 'members', early: early(24, [A, B, C]) }),
+          three,
+          publishAt,
+        ),
+      ).toBe('early_not_narrower');
+      // Followers: early access for members.
+      expect(
+        postAccessProblem(
+          choice({ audience: 'followers', early: early(168, [A, B, C]) }),
+          three,
+          publishAt,
+        ),
+      ).toBeNull();
+      for (const audience of ['public', 'purchase'] as const) {
+        expect(
+          postAccessProblem(choice({ audience, early: early(48, [C]) }), three, publishAt),
+        ).toBe('early_not_allowed');
+      }
+      expect(isEarlyHours(48)).toBe(true);
+      expect(isEarlyHours(47)).toBe(false);
+    });
+
+    it('stores the early tiers now and the audience some hours later', () => {
+      const withEarly = choice({
+        audience: 'tiers',
+        tierIds: [A, B, C],
+        single: true,
+        early: { tierIds: [B, C], hours: 48 },
+      });
+      const rules = postRules(withEarly);
+      expect(rules).toEqual([
+        { kind: 'tiers', tierIds: [B, C], availableFrom: null },
+        { kind: 'tiers', tierIds: [A, B, C], availableFrom: null, afterHours: 48 },
+        { kind: 'purchase', tierIds: [], availableFrom: null },
+      ]);
+      expect(choiceFromRules(rules)).toEqual(withEarly);
+      const both = choice({
+        audience: 'followers',
+        early: { tierIds: [A], hours: 24 },
+        later: { audience: 'public', from: at('2026-12-30T00:00:00Z') },
+      });
+      expect(choiceFromRules(postRules(both))).toEqual(both);
+      const members = choice({ audience: 'members', early: { tierIds: [C], hours: 12 } });
+      expect(choiceFromRules(postRules(members))).toEqual(members);
+    });
+
+    it('opens to the audience once the hours after the publication are over', () => {
+      const rules = postRules(
+        choice({ audience: 'tiers', tierIds: [A, B], early: { tierIds: [B], hours: 48 } }),
+      );
+      const published = at('2026-12-18T10:00:00Z');
+      expect(rulesInForce(rules, [A, B], at('2026-12-19T10:00:00Z'), published)).toEqual([
+        { kind: 'tiers', tierIds: [B] },
+      ]);
+      expect(rulesInForce(rules, [A, B], at('2026-12-20T10:00:00Z'), published)).toEqual([
+        { kind: 'tiers', tierIds: [B] },
+        { kind: 'tiers', tierIds: [A, B] },
+      ]);
+      // Not live yet: the delayed rule waits.
+      expect(rulesInForce(rules, [A, B], at('2027-01-01'), null)).toEqual([
+        { kind: 'tiers', tierIds: [B] },
+      ]);
+      expect(earlyAccessEnds(rules, published, at('2026-12-19T10:00:00Z'))).toEqual(
+        at('2026-12-20T10:00:00Z'),
+      );
+      expect(earlyAccessEnds(rules, published, at('2026-12-20T10:00:00Z'))).toBeNull();
+      expect(earlyAccessEnds(rules, null, at('2026-12-19'))).toBeNull();
+      expect(
+        earlyAccessEnds(postRules(choice({ audience: 'members' })), published, published),
+      ).toBeNull();
+    });
+
+    it('keeps a post with early access among the posts that need tiers', () => {
+      const rules = postRules(
+        choice({ audience: 'followers', early: { tierIds: [A], hours: 24 } }),
+      );
+      expect(needsTiers(rules, { paidTierIds: [], freeTier: true })).toBe(false);
+      expect(needsTiers(rules, { paidTierIds: [], freeTier: false })).toBe(true);
+    });
   });
 
   it('knows which posts lose their readers with the last tier, as the template', () => {

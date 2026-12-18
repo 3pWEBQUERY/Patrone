@@ -18,7 +18,13 @@ import {
 } from '../components/library/model';
 import type { MyMembershipsView } from '../components/memberships/model';
 import type { NotificationChoicesView } from '../components/notifications/model';
-import { inboxPaths, type InboxTermsView, type MyInboxView } from '../components/inbox/model';
+import {
+  inboxPaths,
+  pageMessagePaths,
+  type InboxTermsView,
+  type MyInboxView,
+  type PageSendersView,
+} from '../components/inbox/model';
 import type { OnboardingState } from '../components/onboarding/model';
 import type { PageEditorView, PublicPageView } from '../components/page/model';
 import {
@@ -96,6 +102,11 @@ export function getOrders(): Promise<OrdersView> {
 /** The first page of the signed-in fan's conversations with pages (GET /v1/me/inbox). */
 export function getMyInbox(): Promise<MyInboxView> {
   return fromApi<MyInboxView>(inboxPaths.mine());
+}
+
+/** The pages that sent the signed-in fan broadcasts or posts (GET /v1/me/page-messages). */
+export function getMyPageMessages(): Promise<PageSendersView> {
+  return fromApi<PageSendersView>(pageMessagePaths.senders);
 }
 
 /** The signed-in person's memberships at all creators (GET /v1/me/subscriptions). */

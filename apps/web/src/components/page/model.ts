@@ -135,6 +135,8 @@ export interface PostAccess {
   readonly single: boolean;
   /** Opens to more fans from a moment on (ISO time). */
   readonly later: { readonly audience: LaterAudience; readonly from: string } | null;
+  /** V-10: these tiers read it first, for this many hours after it went live. */
+  readonly early: { readonly tierIds: readonly string[]; readonly hours: number } | null;
 }
 
 export interface SalePrice extends Price {
@@ -333,6 +335,8 @@ export interface PostUnlock {
     readonly prices: readonly (Price & { readonly suggestedAmount: number | null })[];
   } | null;
   readonly later: { readonly audience: LaterAudience; readonly from: string } | null;
+  /** Still in early access (V-10): opens to whom it is for at this ISO time. */
+  readonly early: { readonly until: string } | null;
 }
 
 export interface PostFanView {

@@ -689,3 +689,132 @@ Regeln aus F-92, Punkt 4 (Antwort von Alexander vom 17.12.2026): «Zahlung versc
   - 2 von 2.
 - Ganzer Browser-Lauf (Chromium, 1440 und 390 px): 324 von 324 grün (21.3 min).
 - Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 5a: Früher Zugang (18.12.2026)
+
+PRD V-10 und Bild 6 vom 16.12.2026: «Früher Zugang für Studio-Pass, 48 Stunden». Ein Beitrag geht zuerst an die teureren Stufen. Nach der gewählten Zeit lesen ihn alle, für die er gedacht ist. Teil 5 ist geteilt: 5a ist der frühe Zugang, 5b die Rundnachricht. 5b wartet auf F-93, weil weder PRD noch Bilder sagen, wie sie verschickt wird, wer sie bekommt und was der Schalter im Editor tut. Fotos:
+- `bilder/31-studio/beitrag-bearbeiten-1440-aera.jpg`, `-1440-bild-aera.jpg` und `-390-aera.jpg` (erneuert: die Seite hat jetzt eine zweite Stufe «Studio-Pass», und der Editor zeigt «Früher Zugang für Studio-Pass» mit «48 Stunden» wie auf Bild 6).
+
+### Was gebaut ist
+
+- **Regeln (`domain`):**
+  - Zur Wahl im Editor gehört `early: { tierIds, hours }` oder `null`. Erlaubt sind 12, 24, 48 und 72 Stunden sowie 7 Tage (`EARLY_HOURS`).
+  - Früher Zugang geht nur bei Beiträgen für Follower, für Mitglieder und für bestimmte Stufen. Die frühen Stufen müssen bezahlt sein und dürfen sich nicht wiederholen. Sie müssen echt weniger sein als die Stufen des Beitrags (bei «Alle Mitglieder»: weniger als alle bezahlten Stufen). Bei Beiträgen für Follower darf es jede bezahlte Stufe sein. Gründe für eine Ablehnung: `early_not_allowed`, `early_no_tiers`, `early_not_narrower`, `early_hours`.
+  - Gespeichert wird das als Regeln: eine Regel für die frühen Stufen, die sofort gilt; die Regel für alle anderen mit `afterHours`; ein Einzelkauf und «später für alle» wie bisher.
+  - `rulesInForce` lässt eine Regel mit `afterHours` aus, bis die Stunden seit der Veröffentlichung vorbei sind. Ein Entwurf hat keine Veröffentlichung, die Regel gilt dann noch nicht. `earlyAccessEnds` nennt das Ende des frühen Zugangs.
+- **Daten (Migration `20261218120000_frueher_zugang`):**
+  - `post_access_rules.after_hours` (Stunden nach `posts.published_at`). Die Prüfung erlaubt nur 1 bis 8760 Stunden, nur bei Follower-, Mitglieder- und Stufen-Regeln und nie zusammen mit einem festen Tag (`available_from`).
+  - Der Trigger, der Regeln unveränderlich hält, schliesst `after_hours` ein. Eine andere Zeit ist eine neue Regel, die alte wird abgelöst.
+  - Bei einem geplanten Beitrag ist `published_at` der geplante Zeitpunkt. Der frühe Zugang zählt also ab dann.
+- **Zugriff (`access`):** Die eine Zugriffsprüfung liest `published_at` mit und gibt die Regeln weiter, die gerade gelten. Gesperrte Teile liefert der Server während des frühen Zugangs nicht aus.
+- **API:**
+  - `access.early` beim Anlegen und Ändern eines Beitrags. Fehlt das Feld, gilt `null`. Eine Zeit ausserhalb der Liste lehnt sie mit `access_early_hours` ab.
+  - Die Ansicht eines Beitrags im Studio gibt `access.early` zurück. Für Fans gibt sie `unlock.early: { until }`, solange der frühe Zugang läuft.
+  - Während des frühen Zugangs nennt `unlock` die Preise der frühen Stufen, weil nur diese den Beitrag gerade öffnen.
+- **Studio («Beitrag bearbeiten», Bild 6):**
+  - Unter dem Einzelpreis steht «Früher Zugang für {Stufen}» mit «Kein früher Zugang», «12 Stunden» bis «7 Tage». Frühe Stufen sind die Stufen des Beitrags ohne die günstigste. Bei einem Beitrag für Follower heisst das Feld «Früher Zugang für Mitglieder».
+  - Gibt es keine teurere Stufe, fehlt das Feld. Wechselt die Stufe so, dass keine teurere bleibt, geht auch die Einstellung weg.
+  - Darunter steht «Alle Stufen des Beitrags lesen ihn ab der Veröffentlichung.» oder «Ab der Veröffentlichung gezählt. Danach lesen ihn alle, für die er gedacht ist. Einzelkäufe gelten sofort.»
+  - Die Vorschau «So sehen es Nicht-Mitglieder» zeigt den Satz, den Fans sehen.
+- **Seite und Fan-Ansicht:** Die gesperrte Karte sagt zum Beispiel «Früher Zugang für höhere Stufen. Ab 22. Dezember um 08:38 für alle Mitglieder.» (für Follower: «Früher Zugang für Mitglieder. Ab … für Follower.»). Mit «Ansehen als» lässt sich das je Stufe prüfen.
+- **Dialog in «Mein Bereich»:** Der Dialog zum Beitrag hat kein eigenes Feld für den frühen Zugang. Er behält ihn, solange Zielgruppe und Stufen gleich bleiben, und sagt das: «Mit frühem Zugang für höhere Stufen, einstellbar unter «Beitrag bearbeiten» im Studio. Änderst du hier, wer den Beitrag lesen darf, fällt er weg.»
+
+### Entscheide in diesem Teil
+
+- **Welche Stufen früh sind:** Der Editor wählt die Stufen des Beitrags ohne die günstigste, wie auf Bild 6 («ab Atelier», früh «Studio-Pass»). Eine freie Auswahl einzelner Stufen bietet die Oberfläche nicht an, die API nimmt sie aber an.
+- **Die Zeiten** 12, 24, 48 und 72 Stunden sowie 7 Tage sind eine Auswahl im Editor. Bild 6 zeigt nur «48 Stunden», die PRD nennt keine Werte.
+- **Erneut veröffentlichen** startet den frühen Zugang neu, weil er ab `published_at` zählt.
+- **Einzelkäufe** öffnen den Beitrag sofort. Wer ihn kauft, wartet nicht.
+- **Ohne das Feld** in der API gilt kein früher Zugang. So bleiben bestehende Aufrufe gültig.
+
+### Abweichungen vom Bild
+
+- Bild 6 zeigt «Ab Stufe: Atelier». Auf dem Foto steht «Alle Mitglieder», weil der Beitrag im Foto-Ablauf für alle Mitglieder angelegt ist. Für Atelier als günstigste Stufe ist das dasselbe.
+- Unter dem Feld steht ein erklärender Satz, und die Vorschau nennt den frühen Zugang. Bild 6 hat beides nicht. Ohne den Satz wäre unklar, ab wann gezählt wird und was für Einzelkäufe gilt.
+- «Im Forum ankündigen» und «Rundnachricht an Mitglieder» unter dem Feld fehlen noch. Die Rundnachricht kommt mit 5b (F-93), das Forum mit Teil 6.
+
+### Tests
+
+- `domain`: Prüfung der Wahl (nicht erlaubt, ohne Stufen, nicht weniger, falsche Zeit), Regeln hin und zurück, `rulesInForce` vor und nach Ablauf und ohne Veröffentlichung, `earlyAccessEnds` (672 Tests, Zweige 97.48 %).
+- `db`: `after_hours` gespeichert und geladen, andere Stunden sind eine andere Regel, Stunden einer Regel ändern sich nie (Trigger) (676, Zweige 91.16 %).
+- `access`: Ein Beitrag mit frühem Zugang öffnet sich zuerst für die teurere Stufe und nach Ablauf für die günstigere (102, Zweige 97.87 %).
+- `api`: frühe Stufen für einige Stunden nach der Veröffentlichung, `unlock.early`, Preise der frühen Stufe, Ablehnung falscher Zeiten (1175, Zweige 92.83 %).
+- `web`: `readAccess` und `accessForm` mit `early`, `earlyKept`, `earlyNoteFor`, `earlyStepsOf`, `withEarlyInStep`, Vorschau im Editor (530).
+- `pnpm turbo run lint typecheck test`: 42 von 42 Aufgaben grün (nach der Behebung eines Lint-Fehlers im neuen db-Test). `pnpm format:check`: grün.
+- Browser `e2e/frueher-zugang.spec.ts` (neu) bei 1440 und 390 px mit axe:
+  - Seite mit «Atelier» (CHF 5) und «Studio-Pass» (CHF 12). Neuer Beitrag «Mitglieder oder Einzelkauf» ab Atelier, Einzelpreis 9.
+  - «Früher Zugang für Studio-Pass» steht auf «Kein früher Zugang». Mit «48 Stunden» wechselt der Satz, und die Vorschau zeigt den frühen Zugang.
+  - Ab Stufe «Studio-Pass» verschwindet das Feld mit der Einstellung. Zurück auf Atelier und «48 Stunden».
+  - Veröffentlichen, wieder öffnen: «48 Stunden» ist gespeichert.
+  - «Als Fan ansehen», «Ansehen als» «Mitglied, Atelier»: Der Beitrag ist gesperrt, mit «Früher Zugang für höhere Stufen. Ab … für alle Stufen des Beitrags.». «Mitglied, Studio-Pass»: offen.
+  - 2 von 2.
+- Nachgeprüft, weil sich die Zugangsdaten der Beiträge geändert haben: `beitrag-editor`, `beitraege`, `milchglas`, `studio`, `mein-bereich`, `kauf`, `reiter`, `veroeffentlichen`, `stufe-loeschen` bei 1440 und 390 px: 84 von 84 grün (6.1 min). Den ganzen Browser-Lauf übernimmt die CI.
+- Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 5b: Rundnachricht (18.12.2026)
+
+PRD D-5, Bild 3 vom 16.12.2026 («Rundnachricht schreiben» oben rechts in «Community») und Bild 6 («Rundnachricht an Mitglieder» im Editor). Die Regeln stehen in F-93 (beantwortet am 18.12.2026): Postfach und E-Mail, alle Filter, der Schalter im Editor ersetzt den bisherigen E-Mail-Versand, höchstens 3 am Tag und einstellbar. Fotos:
+- `bilder/31-studio/rundnachricht-1440-aera.jpg` und `-390-aera.jpg`: der Dialog «Rundnachricht schreiben» mit Text, an alle Mitglieder, mit der Zahl der Empfänger.
+- `bilder/31-studio/rundnachrichten-1440-aera.jpg` und `-390-aera.jpg`: «Community» mit dem Verlauf (Empfänger, Zahl, Zeit, Text, «Heute noch 2 von 3»).
+- `bilder/31-studio/postfach-rundnachricht-1440-aera.jpg` und `-390-aera.jpg`: das Mitglied liest sie unter Konto › Postfach, «Von Mira Vale».
+- Erneuert: alle Fotos der Bereiche (der Knopf «Rundnachricht schreiben» steht jetzt in «Community», und «Community» erscheint auch ohne Postfach, siehe Entscheide).
+
+### Was gebaut ist
+
+- **Regeln (`domain`, `inbox/broadcasts.ts`):**
+  - Text bis 2000 Zeichen, gezählt wie im Postfach (getrimmt, ohne Steuerzeichen).
+  - Empfänger: eine Grundgruppe (alle Mitglieder, einzelne bezahlte Stufen oder die Follower), dazu wahlweise ein Status aus «Mitglieder» (neu diese Woche, Zahlung fehlgeschlagen, gekündigt), «Mitglied seit mindestens» 1, 3, 6 oder 12 Monaten und «Nur wer schon etwas gekauft hat». Alle Bedingungen gelten zusammen. Status und Mitgliedsdauer gehen nicht mit Followern (`segment_for_followers`, `months_for_followers`).
+  - Höchstens `BROADCASTS_PER_DAY` am Tag (Standard 3), gezählt nach dem Kalendertag in Zürich. Ein Beitrag, der als Rundnachricht geht, zählt nicht mit.
+- **Daten (Migration `20261218150000_rundnachricht`):**
+  - `broadcasts` (Text, Empfängerregeln, Anhang, Stand, Zeitpunkte) und `broadcast_recipients` (eine Zeile je Empfänger, mit `read_at`). Was einmal gesendet ist, bleibt unveränderlich (Trigger).
+  - Ein Anhang (`media_id`) ist ein fertig geprüftes Bild oder eine Datei der eigenen Seite (Trigger) und gehört zu genau einer Rundnachricht (eindeutiger Index). Der Ressourcentyp `broadcast` kommt in die eine Zugriffsprüfung.
+  - `post_mailings.next_at` und `post_mailing_recipients.mail` / `read_at` für die Wellen der Beiträge und das Postfach der Fans.
+  - Der Plattform-Schalter `broadcasts` (an) für die Moderation (A-9).
+- **Zugriff (`access`):** Wen die Bedingungen gerade erreichen, zählt die eine Zugriffsprüfung (`countBroadcastAudience`, `readersOf`). Ein Anhang ist nur für die Empfänger und das Team sichtbar. Das Team bekommt nie eine Rundnachricht, von der Seite gesperrte Fans schon (siehe Entscheide).
+- **Worker:** `broadcast-mail.ts` schreibt die Empfänger und reiht eine E-Mail je Person ein, ausser für Fans, die Rundnachrichten dieser Seite per E-Mail abbestellt haben. Wie beim Beitrag mit Lease; ein zweiter Lauf schickt niemandem eine zweite E-Mail.
+- **Beitrag als Rundnachricht (F-93 Punkt 3):** Der Schalter heisst jetzt «Rundnachricht an Mitglieder». Wer den ganzen Beitrag lesen darf, findet ihn auch im Postfach. Mit frühem Zugang (5a) geht er in zwei Wellen: bei der Veröffentlichung an die frühen Stufen, nach Ablauf an alle übrigen. Wer nur die Karte sieht, bekommt die E-Mail mit dem freien Teil in der letzten Welle.
+- **E-Mail:** «Nachricht von {Seite}» mit Text, Hinweis «Auf diese Nachricht kannst du nicht antworten» und Knopf «Im Postfach ansehen» (`/konto/postfach?von=…`). Der Abmeldelink endet nur die Rundnachrichten dieser Seite.
+- **API:**
+  - `POST /v1/creators/:id/broadcasts/audience`: wie viele die Bedingungen gerade erreichen.
+  - `POST /v1/creators/:id/broadcasts`: senden, mit Prüfung von Text, Empfängern, Anhang und Tageslimit (`broadcast_limit`, `broadcast_nobody`, `broadcast_attachment_unavailable`, …).
+  - `GET /v1/creators/:id/broadcasts`: Verlauf mit Empfängern, Zahl und `today: { left, perDay }`.
+  - `GET /v1/me/page-messages`, `GET /v1/me/page-messages/:creatorId`, `POST …/read`: das Postfach der Fans «Von deinen Seiten».
+  - Benachrichtigungen: Wahl `broadcast` je Seite.
+- **Studio «Community» (Bild 3):**
+  - Oben rechts «Rundnachricht schreiben» mit Stift.
+  - Der Dialog: Nachricht mit Zähler, «An wen?» (alle Mitglieder, einzelne Stufen, Follower), «Status der Mitglieder», «Mitglied seit mindestens», «Nur wer bei dir schon etwas gekauft hat». Darunter «Erreicht N Personen.», neu gezählt bei jeder Änderung. Ein Bild oder eine Datei als Anhang. Ist das Tageslimit erreicht, sagt der Dialog das, und Senden geht nicht.
+  - Unter dem Postfach die Karte «Rundnachrichten»: Empfänger, Zahl, Zeit, Text und Anhang, mit «Heute noch N von 3» und «Mehr laden».
+- **Fan (Konto › Postfach):** Die Karte «Von deinen Seiten» listet die Seiten mit neuen Nachrichten. Geöffnet stehen Rundnachrichten (mit Anhang «Öffnen») und neue Beiträge («Beitrag lesen») untereinander. Beim Öffnen gelten sie als gelesen.
+- **Fan (Konto › Benachrichtigungen):** Neue Karte «Rundnachrichten» mit einem Schalter je Seite. Die Seite «E-Mails abbestellen» hat eigene Texte für Rundnachrichten.
+
+### Entscheide in diesem Teil
+
+- **«Community» erscheint auch mit Mitgliedschaften,** nicht mehr nur mit Postfach oder Forum. Sonst gäbe es für Seiten ohne Postfach keinen Ort, an dem Rundnachrichten geschrieben und gelistet werden (F-93 Punkt 4). `e2e/studio.spec.ts` prüft das jetzt umgekehrt.
+- **Gesperrte Fans** bekommen Rundnachrichten weiter. Die Sperre gilt dem Schreiben an die Seite, nicht dem Lesen. Gesperrte Seiten erscheinen im Postfach der Fans nicht.
+- **Niemanden erreichen** wird abgelehnt (`broadcast_nobody`), damit keine leere Rundnachricht das Tageslimit braucht.
+- **Der Anhang** ist ein Bild oder eine Datei, nie ein Video oder Audio (F-93 Punkt 1). Er lässt sich nicht anderswo wiederverwenden. Liegt das Medium im Papierkorb, zeigt das Postfach den Anhang ohne «Öffnen».
+- **In der E-Mail** steht kein Anhang; der Knopf führt ins Postfach, wo die Zugriffsprüfung ihn freigibt.
+- **Behoben in den Wellen:** Wurde der E-Mail-Versand eines Beitrags zwischen zwei Wellen ausgeschaltet, löschte das den Versand mitsamt den Postfach-Einträgen der ersten Welle. Jetzt bleibt ein Versand mit Empfängern bestehen und zeigt «Die Rundnachricht ist unterwegs.» (Test in `apps/api/test/notifications.test.ts`).
+
+### Abweichungen vom Bild
+
+- Bild 3 zeigt die Reiter «Forum» und «Kanäle». Sie kommen mit Teil 6. Der Verlauf der Rundnachrichten ist eine eigene Karte unter dem Postfach; Bild 3 zeigt dafür keinen Ort.
+- Der Dialog selbst ist auf keinem Bild. Er ist aus den Bauteilen der übrigen Dialoge gebaut (Auswahlkarten wie «Wer darf dir schreiben?», Auswahlfelder wie bei den Codes).
+
+### Tests
+
+- `domain`: Text, Empfängerregeln, Tageslimit nach Zürcher Tag, Mitgliedsdauer; Navigation mit «Community» bei Mitgliedschaften (681, Zweige 97.51 %).
+- `db`: Rundnachricht schreiben und lesen, Empfänger, Unveränderlichkeit, Anhang (bereit, eigene Seite, nur einmal), Postfach der Fans mit Gelesen-Stand (8 neu; 684, Zweige 90.96 %).
+- `access`: wer eine Rundnachricht und ihren Anhang sieht (106, Zweige 97.68 %).
+- `worker`: Rundnachricht an die Empfänger, ohne Abbestellte, ohne Team; Wellen bei frühem Zugang (330, Zweige 90.09 %).
+- `api`: `broadcasts.test.ts` (13 neu: Zahl, Senden, Tageslimit, Filter, Anhang für Empfänger, Team und andere, Ablehnungen, Verlauf, Postfach der Fans), Benachrichtigungen mit `broadcast` und dem Versand zwischen den Wellen (1198, Zweige 92.75 %).
+- `web`: `broadcasts.test.ts` (9 neu: Empfängergruppe und Stufen, Text, Verlauf, Pfade), `inbox/model.test.ts` (3 neu; 542).
+- `pnpm turbo run lint typecheck test`: 42 von 42 Aufgaben grün. `pnpm format:check`: grün.
+- Browser `e2e/rundnachricht.spec.ts` (neu) bei 1440 und 390 px mit axe:
+  - Seite mit «Atelier», ein Mitglied, das sich anmeldet, und zwei weitere. «Community» zeigt «Noch keine Rundnachrichten» und «Heute noch 3 von 3».
+  - Der Dialog zählt 3 Personen, Follower niemanden, «Einzelne Stufen» verlangt eine Stufe. Ohne Text: «Schreib zuerst eine Nachricht.»
+  - Text und ein Bild als Anhang, senden. Der Verlauf zeigt «Alle Mitglieder», «Bild», «Heute noch 2 von 3» und nach dem Worker «3 Empfänger».
+  - Das Mitglied bekommt die E-Mail «Nachricht von …», findet sie unter «Von deinen Seiten» mit «1 neu», öffnet sie (`?von=`), darf das Bild öffnen, danach ist sie gelesen.
+  - Unter «Benachrichtigungen» lassen sich die Rundnachrichten dieser Seite per E-Mail abbestellen.
+- Nachgeprüft: `studio`, `postfach`, `sammlungen` bei 1440 und 390 px (der Schalter im Editor und die Benachrichtigungen haben neue Namen).
+- Foto-Ablauf `report/studio-31`: 2 von 2.

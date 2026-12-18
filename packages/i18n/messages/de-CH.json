@@ -963,6 +963,12 @@
       "followers": "Ab {date} für Follower.",
       "members": "Ab {date} für alle Mitglieder."
     },
+    "earlyNote": {
+      "followers": "Früher Zugang für Mitglieder. Ab {date} für Follower.",
+      "members": "Früher Zugang für höhere Stufen. Ab {date} für alle Mitglieder.",
+      "tiers": "Früher Zugang für höhere Stufen. Ab {date} für alle Stufen des Beitrags."
+    },
+    "earlyKept": "Mit frühem Zugang für höhere Stufen, einstellbar unter «Beitrag bearbeiten» im Studio. Änderst du hier, wer den Beitrag lesen darf, fällt er weg.",
     "lockedMedia": "Dazu {count, plural, one {# gesperrte Datei} other {# gesperrte Dateien}}.",
     "loadMore": "Mehr laden",
     "votes": "{count, plural, one {# Stimme} other {# Stimmen}}",
@@ -1035,10 +1041,10 @@
     "tagsHint": "Mit Komma getrennt, höchstens {max}. Fans finden Beiträge über ihre Schlagworte.",
     "collections": "Sammlungen",
     "collectionsNone": "Noch keine Sammlung. Du legst sie im Abschnitt «Beiträge» unter «Sammlungen» an.",
-    "email": "Als E-Mail senden",
-    "emailText": "Sobald der Beitrag erscheint, bekommen ihn deine Fans per E-Mail. Wer keinen Zugang hat, bekommt nur den freien Teil.",
-    "emailSending": "Die E-Mail wird gerade verschickt.",
-    "emailSent": "Als E-Mail verschickt am {date} an {count, plural, =0 {niemanden} one {# Fan} other {# Fans}}.",
+    "email": "Rundnachricht an Mitglieder",
+    "emailText": "Sobald der Beitrag erscheint, steht er bei allen, die ihn lesen dürfen, im Postfach und kommt per E-Mail. Mit frühem Zugang zuerst bei den frühen Stufen, bei den übrigen, sobald er für sie frei ist. Wer keinen Zugang hat, bekommt per E-Mail nur den freien Teil.",
+    "emailSending": "Die Rundnachricht ist unterwegs.",
+    "emailSent": "Als Rundnachricht verschickt am {date} an {count, plural, =0 {niemanden} one {# Fan} other {# Fans}}.",
     "searchLabel": "Beiträge durchsuchen",
     "searchPlaceholder": "Titel, Text, Schlagwort",
     "search": "Suchen",
@@ -2111,6 +2117,18 @@
       "fromMembers": "Alle Mitglieder",
       "fromChosen": "Stufen einzeln wählen",
       "fromTierHint": "Die gewählte Stufe und jede teurere.",
+      "early": "Früher Zugang für {tiers}",
+      "earlyMembers": "Früher Zugang für Mitglieder",
+      "earlyNone": "Kein früher Zugang",
+      "earlyHours": {
+        "12": "12 Stunden",
+        "24": "24 Stunden",
+        "48": "48 Stunden",
+        "72": "72 Stunden",
+        "168": "7 Tage"
+      },
+      "earlyOff": "Alle Stufen des Beitrags lesen ihn ab der Veröffentlichung.",
+      "earlyOn": "Ab der Veröffentlichung gezählt. Danach lesen ihn alle, für die er gedacht ist. Einzelkäufe gelten sofort.",
       "tiersLegend": "Stufen, die den Beitrag öffnen",
       "singlePrice": "Einzelpreis",
       "glassPreview": "Milchglas-Vorschau",
@@ -2142,6 +2160,69 @@
       "leaveText": "Was du seit dem letzten Speichern geändert hast, geht verloren.",
       "leaveDiscard": "Änderungen verwerfen",
       "leaveStay": "Weiter bearbeiten"
+    },
+    "broadcasts": {
+      "write": "Rundnachricht schreiben",
+      "history": "Rundnachrichten",
+      "todayLeft": "Heute noch {left} von {perDay}",
+      "none": "Noch keine Rundnachrichten",
+      "noneText": "Schreib allen Mitgliedern, einzelnen Stufen oder deinen Followern. Die Nachricht kommt ins Postfach und per E-Mail.",
+      "recipients": "{count, plural, one {# Empfänger} other {# Empfänger}}",
+      "sending": "Unterwegs",
+      "kind": "{kind, select, image {Bild} other {Datei}}",
+      "more": "Mehr laden",
+      "title": "Rundnachricht schreiben",
+      "lede": "Sie kommt ins Postfach auf Aera und per E-Mail, ausser jemand hat Rundnachrichten abbestellt.",
+      "send": "Rundnachricht senden",
+      "text": "Nachricht",
+      "textHint": "{length} von {max} Zeichen",
+      "to": "An wen?",
+      "group": {
+        "members": "Alle Mitglieder",
+        "tiers": "Einzelne Stufen",
+        "followers": "Follower"
+      },
+      "groupText": {
+        "members": "Alle mit einer bezahlten Stufe.",
+        "tiers": "Nur Mitglieder der Stufen, die du wählst.",
+        "followers": "Wer dir kostenlos folgt, ohne bezahlte Stufe."
+      },
+      "tiers": "Stufen",
+      "segmentLabel": "Status der Mitglieder",
+      "segmentAll": "Alle Mitglieder",
+      "segment": {
+        "new": "Neu diese Woche",
+        "past_due": "Zahlung fehlgeschlagen",
+        "canceling": "Gekündigt"
+      },
+      "monthsLabel": "Mitglied seit mindestens",
+      "monthsAny": "Egal wie lange",
+      "months": "{months, plural, one {# Monat} other {# Monaten}}",
+      "bought": "Nur wer bei dir schon etwas gekauft hat",
+      "reach": "{count, plural, =0 {Erreicht gerade niemanden.} one {Erreicht # Person.} other {Erreicht # Personen.}}",
+      "reachCounting": "Empfänger werden gezählt …",
+      "reachNoTier": "Wähle mindestens eine Stufe.",
+      "attach": "Bild oder Datei anhängen",
+      "attachHint": "Ein Bild oder eine Datei, bis {size}. Sehen können sie nur die Empfänger.",
+      "attachment": "Anhang",
+      "attachRemove": "Anhang {name} entfernen",
+      "sent": "Rundnachricht gesendet.",
+      "audienceTiers": "Stufen {names}",
+      "tierGone": "Gelöschte Stufe",
+      "audienceMonths": "seit mindestens {months, plural, one {# Monat} other {# Monaten}}",
+      "audienceBought": "mit Kauf",
+      "errors": {
+        "text_empty": "Schreib zuerst eine Nachricht.",
+        "text_too_long": "Die Nachricht ist zu lang (höchstens {max} Zeichen).",
+        "tiers_missing": "Wähle mindestens eine Stufe.",
+        "attachmentChecking": "Warte, bis der Anhang geprüft ist.",
+        "attachmentUnavailable": "Der Anhang ist nicht bereit oder wird schon anderswo gezeigt. Lade die Datei neu hoch.",
+        "uploadTooLarge": "Die Datei ist zu gross (höchstens {size}).",
+        "uploadRejected": "Diese Datei geht nicht. Versuch es mit einer anderen.",
+        "limit": "Du hast heute schon {perDay, plural, one {# Rundnachricht} other {# Rundnachrichten}} gesendet. Morgen geht es wieder.",
+        "nobody": "Diese Auswahl erreicht niemanden. Ändere die Empfänger.",
+        "audience": "Prüfe die Empfänger."
+      }
     }
   },
   "email": {
@@ -2173,6 +2254,15 @@
       "button": "Beitrag ansehen",
       "footer": "Du bekommst diese E-Mail, weil du bei {pageName} auf Aera Mitglied bist oder der Seite folgst.",
       "unsubscribe": "Keine E-Mails mehr von {pageName}"
+    },
+    "broadcast": {
+      "subject": "Nachricht von {pageName}",
+      "preview": "{pageName} hat dir eine Nachricht geschickt.",
+      "intro": "{pageName} hat dir eine Nachricht geschickt:",
+      "noReply": "Auf diese Nachricht kannst du nicht antworten. Du findest sie auch in deinem Postfach bei Aera.",
+      "button": "Im Postfach ansehen",
+      "footer": "Du bekommst diese E-Mail, weil du bei {pageName} auf Aera Mitglied bist oder der Seite folgst.",
+      "unsubscribe": "Keine Rundnachrichten mehr von {pageName}"
     },
     "moderationNotice": {
       "subject": {
@@ -2678,7 +2768,7 @@
     "pageTitle": "Benachrichtigungen",
     "title": "Benachrichtigungen",
     "titleSecond": "per E-Mail.",
-    "lede": "Wähle, von welchen Seiten du neue Beiträge per E-Mail bekommst.",
+    "lede": "Wähle, welche E-Mails du von welchen Seiten bekommst.",
     "loading": "Lädt …",
     "choices": {
       "title": "Neue Beiträge",
@@ -2687,6 +2777,13 @@
       "newPost": "Neue Beiträge von {pageHost} per E-Mail",
       "on": "Du bekommst E-Mails von {pageName}.",
       "off": "Keine E-Mails mehr von {pageName}."
+    },
+    "broadcasts": {
+      "title": "Rundnachrichten",
+      "sub": "Nachrichten, die eine Seite an ihre Mitglieder oder Follower schickt. Im Postfach stehen sie immer.",
+      "broadcast": "Rundnachrichten von {pageHost} per E-Mail",
+      "on": "Du bekommst Rundnachrichten von {pageName} wieder per E-Mail.",
+      "off": "Keine Rundnachrichten mehr per E-Mail von {pageName}."
     },
     "answers": {
       "title": "Antworten im Postfach",
@@ -2701,12 +2798,12 @@
       "titleOff": "Keine E-Mails",
       "secondOn": "von {pageName}?",
       "secondOff": "von {pageName}.",
-      "ledeOn": "{kind, select, inbox_answer {Du bekommst eine E-Mail, wenn {pageName} ({pageHost}) dir im Postfach antwortet. Bestellst du sie ab, ändert sich sonst nichts: Die Antworten siehst du weiterhin in deinem Postfach.} inbox_paid {Du bekommst eine E-Mail zu jeder neuen bezahlten Nachricht an {pageName} ({pageHost}) und eine Erinnerung vor Ablauf der Frist. Bestellst du sie ab, ändert sich sonst nichts: Die Nachrichten und ihre Fristen siehst du weiterhin im Studio.} inbox_free {Du bekommst eine E-Mail zu neuen kostenlosen Nachrichten an {pageName} ({pageHost}). Bestellst du sie ab, ändert sich sonst nichts: Die Nachrichten siehst du weiterhin im Studio.} other {Du bekommst neue Beiträge von {pageName} ({pageHost}) per E-Mail. Bestellst du sie ab, ändert sich sonst nichts: Die Beiträge siehst du weiterhin auf der Seite.}}",
-      "ledeOff": "{kind, select, inbox_answer {Du bekommst keine E-Mails zu Antworten von {pageName} ({pageHost}). Die Antworten siehst du weiterhin in deinem Postfach.} inbox_paid {Du bekommst keine E-Mails zu bezahlten Nachrichten an {pageName} ({pageHost}). Die Nachrichten und ihre Fristen siehst du weiterhin im Studio.} inbox_free {Du bekommst keine E-Mails zu kostenlosen Nachrichten an {pageName} ({pageHost}). Die Nachrichten siehst du weiterhin im Studio.} other {Du bekommst keine E-Mails zu neuen Beiträgen von {pageName} ({pageHost}). Die Beiträge siehst du weiterhin auf der Seite.}}",
+      "ledeOn": "{kind, select, inbox_answer {Du bekommst eine E-Mail, wenn {pageName} ({pageHost}) dir im Postfach antwortet. Bestellst du sie ab, ändert sich sonst nichts: Die Antworten siehst du weiterhin in deinem Postfach.} inbox_paid {Du bekommst eine E-Mail zu jeder neuen bezahlten Nachricht an {pageName} ({pageHost}) und eine Erinnerung vor Ablauf der Frist. Bestellst du sie ab, ändert sich sonst nichts: Die Nachrichten und ihre Fristen siehst du weiterhin im Studio.} inbox_free {Du bekommst eine E-Mail zu neuen kostenlosen Nachrichten an {pageName} ({pageHost}). Bestellst du sie ab, ändert sich sonst nichts: Die Nachrichten siehst du weiterhin im Studio.} broadcast {Du bekommst Rundnachrichten von {pageName} ({pageHost}) per E-Mail. Bestellst du sie ab, ändert sich sonst nichts: Die Rundnachrichten siehst du weiterhin in deinem Postfach.} other {Du bekommst neue Beiträge von {pageName} ({pageHost}) per E-Mail. Bestellst du sie ab, ändert sich sonst nichts: Die Beiträge siehst du weiterhin auf der Seite.}}",
+      "ledeOff": "{kind, select, inbox_answer {Du bekommst keine E-Mails zu Antworten von {pageName} ({pageHost}). Die Antworten siehst du weiterhin in deinem Postfach.} inbox_paid {Du bekommst keine E-Mails zu bezahlten Nachrichten an {pageName} ({pageHost}). Die Nachrichten und ihre Fristen siehst du weiterhin im Studio.} inbox_free {Du bekommst keine E-Mails zu kostenlosen Nachrichten an {pageName} ({pageHost}). Die Nachrichten siehst du weiterhin im Studio.} broadcast {Du bekommst keine Rundnachrichten von {pageName} ({pageHost}) per E-Mail. Du siehst sie weiterhin in deinem Postfach.} other {Du bekommst keine E-Mails zu neuen Beiträgen von {pageName} ({pageHost}). Die Beiträge siehst du weiterhin auf der Seite.}}",
       "stop": "E-Mails abbestellen",
       "start": "E-Mails wieder bekommen",
-      "done": "{kind, select, inbox_answer {E-Mails zu Antworten von {pageName} abbestellt.} inbox_paid {E-Mails zu bezahlten Nachrichten an {pageName} abbestellt.} inbox_free {E-Mails zu kostenlosen Nachrichten an {pageName} abbestellt.} other {E-Mails von {pageName} abbestellt.}}",
-      "resubscribed": "{kind, select, inbox_answer {Du bekommst wieder eine E-Mail, wenn {pageName} antwortet.} inbox_paid {Du bekommst wieder E-Mails zu bezahlten Nachrichten an {pageName}.} inbox_free {Du bekommst wieder E-Mails zu kostenlosen Nachrichten an {pageName}.} other {Du bekommst wieder E-Mails von {pageName}.}}",
+      "done": "{kind, select, inbox_answer {E-Mails zu Antworten von {pageName} abbestellt.} inbox_paid {E-Mails zu bezahlten Nachrichten an {pageName} abbestellt.} inbox_free {E-Mails zu kostenlosen Nachrichten an {pageName} abbestellt.} broadcast {Rundnachrichten von {pageName} per E-Mail abbestellt.} other {E-Mails von {pageName} abbestellt.}}",
+      "resubscribed": "{kind, select, inbox_answer {Du bekommst wieder eine E-Mail, wenn {pageName} antwortet.} inbox_paid {Du bekommst wieder E-Mails zu bezahlten Nachrichten an {pageName}.} inbox_free {Du bekommst wieder E-Mails zu kostenlosen Nachrichten an {pageName}.} broadcast {Du bekommst wieder Rundnachrichten von {pageName} per E-Mail.} other {Du bekommst wieder E-Mails von {pageName}.}}",
       "manageAll": "Alle E-Mails verwalten",
       "manageStudio": "E-Mails im Studio verwalten",
       "manage": "Benachrichtigungen öffnen",
@@ -3092,6 +3189,33 @@
       "lede": "{pageName} hat diesen Beitrag von der Seite genommen. Weil du ihn gekauft hast, bleibt er hier in deiner Bibliothek.",
       "back": "Zurück zur Bibliothek",
       "publishedOn": "Veröffentlicht am {date}"
+    },
+    "pageMessages": {
+      "list": "Von deinen Seiten",
+      "listSub": "Rundnachrichten und neue Beiträge, die dir Seiten geschickt haben.",
+      "none": "Noch nichts von deinen Seiten",
+      "noneText": "Schickt dir eine Seite eine Rundnachricht oder einen neuen Beitrag, steht er hier.",
+      "unread": "{count} neu",
+      "new": "Neu",
+      "newPost": "Neuer Beitrag",
+      "newPostTitled": "Neuer Beitrag: {title}",
+      "open": "Öffnen",
+      "openLabel": "Nachrichten von {page} öffnen",
+      "back": "Alle Seiten",
+      "toPage": "Seite von {page} öffnen",
+      "from": "Von {page}",
+      "noAnswer": "Auf diese Nachrichten kannst du nicht antworten.",
+      "loadFailed": "Die Nachrichten liessen sich nicht laden.",
+      "retry": "Erneut versuchen",
+      "older": "Ältere Nachrichten laden",
+      "broadcast": "Rundnachricht",
+      "post": "Neuer Beitrag",
+      "postClosed": "Diesen Beitrag kannst du nicht mehr lesen.",
+      "readPost": "Beitrag lesen",
+      "readPostLabel": "Beitrag «{title}» lesen",
+      "kind": "{kind, select, image {Bild} other {Datei}}",
+      "attachmentOpen": "Öffnen",
+      "attachmentOpenLabel": "{kind} öffnen"
     }
   },
   "admin": {
@@ -3620,12 +3744,14 @@
       "name": {
         "creator_signup": "Neue Creator-Seiten anlegen",
         "uploads": "Uploads",
-        "post_mailings": "Beitrags-E-Mails versenden"
+        "post_mailings": "Beitrags-E-Mails versenden",
+        "broadcasts": "Rundnachrichten versenden"
       },
       "description": {
         "creator_signup": "Ausgeschaltet kann niemand eine neue Seite eröffnen. Bestehende Seiten laufen weiter.",
         "uploads": "Ausgeschaltet nimmt Aera keine neuen Dateien an.",
-        "post_mailings": "Ausgeschaltet warten neue Beitrags-E-Mails und gehen raus, sobald der Schalter wieder an ist."
+        "post_mailings": "Ausgeschaltet warten neue Beitrags-E-Mails und gehen raus, sobald der Schalter wieder an ist.",
+        "broadcasts": "Ausgeschaltet warten neue Rundnachrichten und gehen raus, sobald der Schalter wieder an ist."
       },
       "changedAt": "Geändert am {date}",
       "turnOff": "«{name}» ausschalten",

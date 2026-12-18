@@ -77,6 +77,7 @@ import {
   changeKind,
   chooseFront,
   defaultAccess,
+  earlyKept,
   emailSwitchable,
   firstPostProblem,
   frontAudience,
@@ -698,6 +699,9 @@ export function PostDialog({
     setAccessSale,
     primary,
   } = editing;
+  // Early access is set in the studio; a new audience here drops it (V-10).
+  const setAccessSaleHere = (next: AccessSale) =>
+    setAccessSale({ ...next, access: earlyKept(form.access, next.access) });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -760,7 +764,7 @@ export function PostDialog({
 
         <AudienceFields
           value={form}
-          onChange={setAccessSale}
+          onChange={setAccessSaleHere}
           errors={shownErrors}
           settings={settings}
           ids={ids}
@@ -770,7 +774,7 @@ export function PostDialog({
           <PostKindSelect editing={editing} />
           <AccessMore
             value={form}
-            onChange={setAccessSale}
+            onChange={setAccessSaleHere}
             errors={shownErrors}
             settings={settings}
             view={view}
@@ -1516,7 +1520,7 @@ function CollectionChoice({
 }
 
 /**
- * «Als E-Mail senden» (I-8): off for a new post. Once the e-mail is going
+ * «Rundnachricht an Mitglieder» (I-8, F-93 point 3): off for a new post. Once the e-mail is going
  * out or sent, the dialog says so instead; it cannot be taken back.
  */
 function EmailChoice({
@@ -1724,6 +1728,7 @@ function AudienceFields({
           )}
         </div>
       )}
+      {access.early !== null && <p className={offerStyles.hint}>{t('earlyKept')}</p>}
       {accessError && (
         <p className={offerStyles.error} id={ids('audience-error')} role="alert">
           {errors?.access === 'no_tiers' ? t('errors.noTiers') : null}
