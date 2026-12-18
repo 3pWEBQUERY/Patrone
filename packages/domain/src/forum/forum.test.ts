@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  filterHits,
+  filterWordsProblem,
+  FORUM_FILTER_WORD_MAX_LENGTH,
+  FORUM_FILTER_WORDS_MAX,
+  forumHoldReason,
+  forumMuteUntil,
+  forumRestraintOf,
+  FORUM_MUTE_DAYS,
+  isForumMuteDays,
+  normalizeFilterWords,
+  isForumReportGround,
   FORUM_DESCRIPTION_MAX_LENGTH,
   FORUM_LABEL_MAX_LENGTH,
   FORUM_NAME_MAX_LENGTH,
@@ -307,5 +318,104 @@ describe('labels, rules and answers (FO-7, FO-8; F-94, F-95)', () => {
     expect(mayChooseAnswer({ team: false, isAuthor: true })).toBe(true);
     expect(mayChooseAnswer({ team: true, isAuthor: false })).toBe(true);
     expect(mayChooseAnswer({ team: false, isAuthor: false })).toBe(false);
+  });
+});
+
+describe('reports in the forum (F-95 point 1)', () => {
+  it('knows the two grounds: the rules of the page and illegal content', () => {
+    expect(isForumReportGround('rules')).toBe(true);
+    expect(isForumReportGround('illegal')).toBe(true);
+    expect(isForumReportGround('harassment')).toBe(false);
+  });
+});
+
+describe('held back for the team (F-95 points 2 and 3)', () => {
+  it('keeps the word list as typed, one line each, without empties and repeats', () => {
+    expect(normalizeFilterWords(['  Werbung ', '', 'werbung', 'Gratis\n Geld', 'WERBUNG'])).toEqual(
+      ['Werbung', 'Gratis Geld'],
+    );
+    expect(normalizeFilterWords(['Straße', 'strasse'])).toEqual(['Straße']);
+  });
+
+  it('refuses too many, too long and entries without letters or digits', () => {
+    expect(filterWordsProblem([])).toBeNull();
+    expect(filterWordsProblem(['Werbung', 'f*ck'])).toBeNull();
+    const many = Array.from({ length: FORUM_FILTER_WORDS_MAX }, (_, index) => `wort${index}`);
+    expect(filterWordsProblem(many)).toBeNull();
+    expect(filterWordsProblem([...many, 'noch eins'])).toBe('too_many');
+    expect(filterWordsProblem(['a'.repeat(FORUM_FILTER_WORD_MAX_LENGTH)])).toBeNull();
+    expect(filterWordsProblem(['a'.repeat(FORUM_FILTER_WORD_MAX_LENGTH + 1)])).toBe('too_long');
+    expect(filterWordsProblem(['!!!'])).toBe('not_a_word');
+  });
+
+  it('finds whole words whatever the case, and several words in a row', () => {
+    const words = ['Werbung', 'gratis Geld', 'Straße', 'f*ck'];
+    expect(filterHits(['Keine WERBUNG!'], words)).toEqual(['Werbung']);
+    expect(filterHits(['Werbungen sind ok'], words)).toEqual([]);
+    expect(filterHits(['Hier gibt es Gratis   Geld.'], words)).toEqual(['gratis Geld']);
+    expect(filterHits(['Gratis, viel Geld'], words)).toEqual([]);
+    expect(filterHits(['Titel', 'in der STRASSE'], words)).toEqual(['Straße']);
+    expect(filterHits(['so ein F-CK'], words)).toEqual(['f*ck']);
+    expect(filterHits(['Ｗｅｒｂｕｎｇ'], words)).toEqual(['Werbung']);
+    expect(filterHits(['Werbung'], ['', '?'])).toEqual([]);
+    expect(filterHits([], words)).toEqual([]);
+  });
+
+  it('holds what has a word of the filter, or the first post of a person', () => {
+    const base = {
+      team: false,
+      filter: true,
+      words: ['Werbung'],
+      texts: ['Hallo'],
+      firstPostReview: true,
+      shownBefore: true,
+    };
+    expect(forumHoldReason(base)).toBeNull();
+    expect(forumHoldReason({ ...base, texts: ['Werbung hier'] })).toBe('filter');
+    expect(forumHoldReason({ ...base, filter: false, texts: ['Werbung hier'] })).toBeNull();
+    expect(forumHoldReason({ ...base, shownBefore: false })).toBe('first_post');
+    expect(forumHoldReason({ ...base, shownBefore: false, firstPostReview: false })).toBeNull();
+    // The filter comes first, as it names the words.
+    expect(forumHoldReason({ ...base, shownBefore: false, texts: ['Werbung'] })).toBe('filter');
+    // What the team writes never waits.
+    expect(
+      forumHoldReason({ ...base, team: true, shownBefore: false, texts: ['Werbung'] }),
+    ).toBeNull();
+  });
+});
+
+describe('kept out of the forum (F-95 point 4)', () => {
+  const now = new Date('2026-12-18T12:00:00.000Z');
+
+  it('mutes for 1, 7 or 30 days of 24 hours, and no other number', () => {
+    expect(FORUM_MUTE_DAYS).toEqual([1, 7, 30]);
+    expect([1, 7, 30, 0, 2, 31, -1, 1.5].map(isForumMuteDays)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(forumMuteUntil(now, 1).toISOString()).toBe('2026-12-19T12:00:00.000Z');
+    expect(forumMuteUntil(now, 7).toISOString()).toBe('2026-12-25T12:00:00.000Z');
+    expect(forumMuteUntil(now, 30).toISOString()).toBe('2027-01-17T12:00:00.000Z');
+  });
+
+  it('keeps out by the block first, by a mute only until its end', () => {
+    const later = new Date('2026-12-19T12:00:00.000Z');
+    expect(forumRestraintOf({ blocked: false, mutedUntil: null }, now)).toBeNull();
+    expect(forumRestraintOf({ blocked: true, mutedUntil: later }, now)).toEqual({
+      kind: 'blocked',
+    });
+    expect(forumRestraintOf({ blocked: false, mutedUntil: later }, now)).toEqual({
+      kind: 'muted',
+      until: later,
+    });
+    // Over at its very end.
+    expect(forumRestraintOf({ blocked: false, mutedUntil: now }, now)).toBeNull();
+    expect(forumRestraintOf({ blocked: false, mutedUntil: later }, later)).toBeNull();
   });
 });

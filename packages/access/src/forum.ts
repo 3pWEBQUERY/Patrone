@@ -124,10 +124,10 @@ export const forumBatchResolvers: BatchResolvers = {
     );
   },
   async forum_topic(tenant, ids, { preview }) {
-    // A deleted topic is shown to nobody.
+    // A deleted topic is shown to nobody, nor one the moderation locked (F-95).
     const topics = await tenant.forumTopic.findMany({
-      where: { id: { in: [...ids] }, removedAt: null },
-      select: { id: true, forumId: true },
+      where: { id: { in: [...ids] }, removedAt: null, lockedAt: null },
+      select: { id: true, forumId: true, authorId: true, heldAt: true },
     });
     const gates = await forumGatesOf(
       tenant,
@@ -138,6 +138,13 @@ export const forumBatchResolvers: BatchResolvers = {
       topics.flatMap((topic) => {
         const gate = gates.get(topic.forumId);
         if (gate === undefined) return [];
+        // One that waits for the team is its author's alone until released
+        // (F-95); the team sees it as it sees everything of the page.
+        if (topic.heldAt !== null) {
+          return [
+            [topic.id, { rules: [{ kind: 'person', userId: topic.authorId }], card: [] }] as const,
+          ];
+        }
         return [
           [topic.id, { rules: gate.read, card: gate.read.length === 0 ? [] : TITLES }] as const,
         ];

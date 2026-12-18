@@ -660,6 +660,7 @@ export {
   type PayoutSetupLinkRow,
   type PayoutSetupLinkView,
 } from './payout-setup.js';
+export { liftForumMute, muteInForum } from './forum-mutes.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
 export {
   IN_TRASH,

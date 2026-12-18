@@ -28,6 +28,13 @@ import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import { ForumBoard } from './Forum';
 import {
+  HeldQueue,
+  ModerationCard,
+  ReportQueue,
+  RestrainedList,
+  WordsDialog,
+} from './ForumModeration';
+import {
   accessBody,
   forumPaths,
   isForumError,
@@ -42,9 +49,9 @@ import styles from './Forum.module.css';
 /**
  * «Community», tab «Forum» in the studio (image 7 of 16.12.2026): the
  * board as the team sees it, with «Bereich anlegen», each area's dialog
- * and its place in the list, and on the right the cards «Regeln» and
- * «Kennzeichen» (part 6b-1, F-95). The card «Moderation» follows with
- * part 6b-2.
+ * and its place in the list, and on the right the cards «Moderation» with
+ * the queue of reports, what waits for release and the word filter (part
+ * 6b-2), «Regeln» and «Kennzeichen» (part 6b-1, F-95).
  */
 export function StudioForumPanel({
   creatorId,
@@ -68,6 +75,10 @@ export function StudioForumPanel({
     readonly label: ForumLabel | null;
     readonly others: readonly ForumLabel[];
   } | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewingHeld, setReviewingHeld] = useState(false);
+  const [reviewingPeople, setReviewingPeople] = useState(false);
+  const [editingWords, setEditingWords] = useState<readonly string[] | null>(null);
   const [note, setNote] = useState('');
 
   useEffect(() => {
@@ -124,6 +135,16 @@ export function StudioForumPanel({
         }}
         aside={(forums) => (
           <>
+            <ModerationCard
+              creatorId={creatorId}
+              csrfToken={csrfToken}
+              forums={forums}
+              onReview={() => setReviewing(true)}
+              onReviewHeld={() => setReviewingHeld(true)}
+              onReviewPeople={() => setReviewingPeople(true)}
+              onEditWords={() => setEditingWords(forums.moderation?.words ?? [])}
+              onChanged={changed}
+            />
             <RulesCard forums={forums} onEdit={() => setEditingRules(forums.rules)} />
             <LabelsCard
               forums={forums}
@@ -150,6 +171,42 @@ export function StudioForumPanel({
           onClose={() => setEditing(null)}
           onDone={(text) => {
             setEditing(null);
+            changed(text);
+          }}
+        />
+      )}
+      {reviewing && (
+        <ReportQueue
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          onClose={() => setReviewing(false)}
+          onDone={changed}
+        />
+      )}
+      {reviewingHeld && (
+        <HeldQueue
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          onClose={() => setReviewingHeld(false)}
+          onDone={changed}
+        />
+      )}
+      {reviewingPeople && (
+        <RestrainedList
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          onClose={() => setReviewingPeople(false)}
+          onDone={changed}
+        />
+      )}
+      {editingWords !== null && (
+        <WordsDialog
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          words={editingWords}
+          onClose={() => setEditingWords(null)}
+          onDone={(text) => {
+            setEditingWords(null);
             changed(text);
           }}
         />

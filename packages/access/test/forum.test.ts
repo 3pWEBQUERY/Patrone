@@ -1,6 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ANONYMOUS, type ForumAudience, type Viewer } from '@aera/domain';
-import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
+import {
+  blockFan,
+  createPrismaClient,
+  databaseFromClient,
+  liftForumMute,
+  muteInForum,
+  unblockFan,
+  type Database,
+  type PrismaClient,
+} from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { createPlatformAccess, type AccessControl } from '../src/index.js';
 
@@ -341,6 +350,35 @@ describe('topics and their titles (M-13)', () => {
     expect((await access.canAccessMedia(ANONYMOUS, file)).allowed).toBe(false);
   });
 
+  it('keeps a topic that waits for the team to its author and the team (F-95)', async () => {
+    const page = await forumPage();
+    const open = await page.area({ read: 'public' });
+    const waiting = await page.tenant.forumTopic.create({
+      data: {
+        creatorId: page.creatorId,
+        forumId: open,
+        authorId: page.follower,
+        asCreator: false,
+        kind: 'text',
+        title: 'Wartet',
+        body: 'Auf das Team.',
+        heldAt: new Date(),
+        heldReason: 'first_post',
+      },
+    });
+    const ref = { creatorId: page.creatorId, type: 'forum_topic' as const, id: waiting.id };
+    expect((await access.canAccess(user(page.follower), ref)).allowed).toBe(true);
+    expect((await access.canAccess(user(page.owner), ref)).allowed).toBe(true);
+    expect((await access.canAccess(user(page.atelierMember), ref)).allowed).toBe(false);
+    expect((await access.canAccess(ANONYMOUS, ref)).allowed).toBe(false);
+    // Released, it is the area's like any other.
+    await page.tenant.forumTopic.update({
+      where: { id: waiting.id },
+      data: { heldAt: null, heldReason: null },
+    });
+    expect((await access.canAccess(ANONYMOUS, ref)).allowed).toBe(true);
+  });
+
   it('previews an area as a guest or a member of a tier for the team only', async () => {
     const page = await forumPage({ publish: false });
     const locked = await page.area({ read: 'tiers' }, [page.tiers.atelier]);
@@ -360,5 +398,66 @@ describe('topics and their titles (M-13)', () => {
       [locked],
     );
     expect(asGuest.get(locked)?.allowed).toBe(false);
+  });
+});
+
+describe('kept out of the forum (F-95 point 4)', () => {
+  it('lets a muted or blocked fan read on, but no longer write, and never keeps out the team', async () => {
+    const page = await forumPage();
+    const forumId = await page.area({ read: 'public', start: 'public', reply: 'public' });
+    const at = new Date();
+    const fan = user(page.passMember);
+    const answer = async (viewer: Viewer) => {
+      const found = (await access.forumRights(viewer, page.creatorId, [forumId])).get(forumId);
+      if (found === undefined) throw new Error('Every area asked is answered');
+      return found;
+    };
+    expect((await answer(fan)).restraint).toBeNull();
+
+    const until = new Date(at.getTime() + 24 * HOUR);
+    await muteInForum(page.tenant, { userId: page.passMember, mutedBy: page.owner, until, at });
+    const muted = await answer(fan);
+    expect(muted.restraint).toEqual({ kind: 'muted', until });
+    expect(muted.read.allowed).toBe(true);
+    expect(muted.start).toEqual({ allowed: false, reason: 'no_entitlement' });
+    expect(muted.reply).toEqual({ allowed: false, reason: 'no_entitlement' });
+    // Only this page's forum: the others write on.
+    expect((await rights(page, user(page.follower), forumId)).reply).toBe(true);
+
+    // The page's block holds in the forum too, and before a mute.
+    await blockFan(page.tenant, { userId: page.passMember, blockedBy: page.owner, at });
+    expect((await answer(fan)).restraint).toEqual({ kind: 'blocked' });
+    expect(await rights(page, fan, forumId)).toEqual({ read: true, start: false, reply: false });
+    await unblockFan(page.tenant, page.passMember);
+    await liftForumMute(page.tenant, page.passMember);
+    expect(await rights(page, fan, forumId)).toEqual({ read: true, start: true, reply: true });
+
+    // A mute that ended keeps no one out.
+    await page.tenant.forumMute.create({
+      data: {
+        creatorId: page.creatorId,
+        userId: page.follower,
+        mutedBy: page.owner,
+        createdAt: new Date(at.getTime() - 48 * HOUR),
+        mutedUntil: new Date(at.getTime() - HOUR),
+      },
+    });
+    expect((await answer(user(page.follower))).restraint).toBeNull();
+
+    // The team is never kept out: its own forum stays open to it.
+    expect((await answer(user(page.owner))).restraint).toBeNull();
+    expect((await rights(page, user(page.owner), forumId)).start).toBe(true);
+  });
+
+  it('says nothing of a restraint where the fan may not read', async () => {
+    const page = await forumPage();
+    const forumId = await page.area({ read: 'tiers' }, [page.tiers.atelier]);
+    const at = new Date();
+    await blockFan(page.tenant, { userId: page.passMember, blockedBy: page.owner, at });
+    const found = (await access.forumRights(user(page.passMember), page.creatorId, [forumId])).get(
+      forumId,
+    );
+    expect(found?.read.allowed).toBe(false);
+    expect(found?.restraint).toBeNull();
   });
 });

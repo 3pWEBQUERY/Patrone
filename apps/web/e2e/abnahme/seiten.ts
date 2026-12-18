@@ -467,6 +467,24 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'forum.spec.ts',
         test: 'labels, rules, pins, closing and the chosen answer (Teil 6b-1, F-95)',
       },
+      {
+        state:
+          '«Forum»: «Melden» on a topic and an answer, the sign-in for visitors, a report sent twice (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'fans report to the team, which removes or dismisses (Teil 6b-2a, F-95)',
+      },
+      {
+        state:
+          '«Forum»: «Wird geprüft» on a waiting topic and answer, seen by their author alone (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'the filter and the first post wait for the team, which releases or declines (Teil 6b-2b, F-95)',
+      },
+      {
+        state:
+          '«Forum»: a muted fan and a blocked fan read on, with the note why they write no more (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'the team mutes a fan for days or blocks them; they read on (Teil 6b-2c, F-95)',
+      },
     ],
   },
   {
@@ -627,6 +645,24 @@ export const PAGES: readonly PageEntry[] = [
           '«Community» › «Forum»: «Regeln» and «Kennzeichen» with their dialogs, an announcement, «Thema verwalten» (F-95)',
         spec: 'forum.spec.ts',
         test: 'labels, rules, pins, closing and the chosen answer (Teil 6b-1, F-95)',
+      },
+      {
+        state:
+          '«Community» › «Forum»: «Moderation» with open reports, «Gemeldet», the queue, «Entfernen» with a reason (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'fans report to the team, which removes or dismisses (Teil 6b-2a, F-95)',
+      },
+      {
+        state:
+          '«Community» › «Forum»: the two switches, «Wörter bearbeiten», «Beiträge freigeben» with «Freigeben» and «Ablehnen» (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'the filter and the first post wait for the team, which releases or declines (Teil 6b-2b, F-95)',
+      },
+      {
+        state:
+          '«Community» › «Forum»: «Stummschalten» with 1, 7 or 30 days or «Sperren», the list with «Aufheben» (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'the team mutes a fan for days or blocks them; they read on (Teil 6b-2c, F-95)',
       },
       {
         state: 'a failed payment of a member',

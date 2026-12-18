@@ -323,6 +323,25 @@
   height: 14px;
   color: var(--good);
 }
+/* «Wird geprüft»: waits for the team's release (F-95). */
+.chipHeld {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--sky);
+  font-size: 14px;
+}
+.chipReported {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  font-size: 14px;
+}
 .topicTitle {
   margin: 0;
   font-size: 19px;
@@ -872,4 +891,117 @@ button.pollOption:hover {
   font-size: 14.5px;
   font-weight: 600;
   text-decoration: none;
+}
+
+/* ── Moderation (F-95) ─────────────────────────────────────────────── */
+
+.sideRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+}
+/* The card «Moderation»: rows parted by hairlines, as in image 7. */
+.moderationRows {
+  display: grid;
+  margin: 0;
+}
+.moderationRows > * {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.moderationRows > :first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.moderationSwitch {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 14px;
+}
+.moderationSwitch > label {
+  line-height: 1.35;
+  cursor: pointer;
+}
+.moderationSwitch > .note,
+.moderationSwitch > .addArea {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin: 0;
+}
+.heldPictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.heldPictures img {
+  width: 120px;
+  height: 90px;
+  object-fit: cover;
+  border-radius: var(--corner-s);
+  background: var(--paper-2);
+}
+.wordHits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+.reportForm {
+  display: grid;
+  gap: 18px;
+}
+.reportForm .note {
+  margin-top: 8px;
+}
+.reportSubject {
+  margin: 0 0 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.queue {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.queueItem {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-m);
+  background: var(--surface);
+}
+.queueWhat {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.queueExcerpt {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--line);
+  color: var(--body-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.queueReport {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.queueLabel {
+  color: var(--muted);
+}
+.queueActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0;
 }

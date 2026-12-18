@@ -33,10 +33,19 @@ export interface FanForum {
   readonly reply: ForumRefusal;
 }
 
+/**
+ * What keeps a fan from writing in the forum (F-95 point 4): the page's
+ * block, or a mute in the forum until a time. They read on.
+ */
+export type ForumRestraint =
+  { readonly kind: 'blocked' } | { readonly kind: 'muted'; readonly until: string };
+
 export interface ForumMe {
   readonly signedIn: boolean;
   /** Writes under the page's name. */
   readonly team: boolean;
+  /** Null for the free and for the team. */
+  readonly restraint: ForumRestraint | null;
   /** Chosen before a fan's first topic or answer; null until then. */
   readonly displayName: string | null;
 }
@@ -54,6 +63,8 @@ export interface ForumLimits {
   readonly rulesMax: number;
   readonly ruleMaxLength: number;
   readonly pinnedMax: number;
+  readonly filterWordsMax: number;
+  readonly filterWordMaxLength: number;
 }
 
 /** A label the team made for topics (FO-7). */
@@ -69,9 +80,28 @@ export interface ForumsView {
   readonly rules: readonly string[];
   readonly me: ForumMe;
   readonly limits: ForumLimits;
+  /** For the team only: its queues and switches (F-95). */
+  readonly moderation: ForumModeration | null;
+}
+
+/** The card «Moderation» of the studio (F-95). */
+export interface ForumModeration {
+  /** Reports in the team's queue. */
+  readonly openReports: number;
+  /** Topics and answers waiting for release. */
+  readonly held: number;
+  /** «Automatischer Filter» and its word list. */
+  readonly filter: boolean;
+  readonly words: readonly string[];
+  /** «Neue Mitglieder: erster Beitrag wird geprüft». */
+  readonly firstPostReview: boolean;
+  /** Fans blocked or muted now (F-95 point 4). */
+  readonly restrained: number;
 }
 
 export interface ForumAuthor {
+  /** The fan, for the team alone: whom it mutes or blocks; null otherwise. */
+  readonly person: string | null;
   /** The display name, or the page's name for the team; null once the account is gone. */
   readonly name: string | null;
   readonly creator: boolean;
@@ -107,6 +137,10 @@ export interface TopicSummary {
   readonly closed: boolean;
   /** An answer was chosen: «Beantwortet». */
   readonly answered: boolean;
+  /** For the team: an open report names it, «Gemeldet» (F-95). */
+  readonly reported: boolean;
+  /** «Wird geprüft»: waits for the team; seen by its author and the team alone. */
+  readonly held: boolean;
 }
 
 export interface TopicsView {
@@ -142,6 +176,8 @@ export interface TopicView extends TopicSummary {
   readonly canModerate: boolean;
   /** Its author and the team: choose the answer. */
   readonly canChooseAnswer: boolean;
+  /** Anyone but its author and the team: «Melden» (F-95). */
+  readonly canReport: boolean;
   readonly answerReplyId: string | null;
   readonly forum: { readonly id: string; readonly name: string };
 }
@@ -160,6 +196,12 @@ export interface ReplyView {
   readonly myVote: Vote;
   readonly mine: boolean;
   readonly canDelete: boolean;
+  /** Anyone but its author and the team: «Melden» (F-95). */
+  readonly canReport: boolean;
+  /** For the team: an open report names it, «Gemeldet». */
+  readonly reported: boolean;
+  /** «Wird geprüft»: waits for the team; seen by its author and the team alone. */
+  readonly held: boolean;
   /** Answers below that are not shown: «Weitere Antworten» opens them. */
   readonly more: boolean;
 }
@@ -177,6 +219,98 @@ export interface StudioForum {
   readonly access: ForumAccess;
   readonly locked: boolean;
   readonly topics: number;
+}
+
+/** Where a report goes (F-95): the page's team, or the moderation of Aera. */
+export type ReportGround = 'rules' | 'illegal';
+
+/** A report in the team's queue; who reported it is not told. */
+export interface QueuedReport {
+  readonly id: string;
+  readonly target: {
+    readonly type: 'topic' | 'reply';
+    readonly topicId: string;
+    readonly replyId: string | null;
+    readonly topicTitle: string | null;
+    readonly excerpt: string | null;
+    readonly authorName: string | null;
+    /** Gone since: only dismissing is left. */
+    readonly removed: boolean;
+  };
+  readonly description: string;
+  readonly createdAt: string;
+}
+
+export interface ReportsView {
+  readonly reports: readonly QueuedReport[];
+  readonly total: number;
+}
+
+/** Why something waits for the team (F-95 points 2 and 3). */
+export type HoldReason = 'filter' | 'first_post';
+
+/** What waits for the team's release, whole. */
+export interface HeldItem {
+  readonly kind: 'topic' | 'reply';
+  readonly id: string;
+  readonly topicId: string;
+  readonly topicTitle: string;
+  readonly text: string;
+  readonly linkUrl: string | null;
+  readonly pollOptions: readonly string[];
+  /** The pictures of a picture topic: media ids. */
+  readonly pictures: readonly string[];
+  readonly authorName: string | null;
+  readonly reason: HoldReason;
+  /** The words of the list found in it. */
+  readonly words: readonly string[];
+  readonly createdAt: string;
+}
+
+export interface HeldView {
+  readonly items: readonly HeldItem[];
+  readonly total: number;
+}
+
+export interface ModerationSettings {
+  readonly filter: boolean;
+  readonly words: readonly string[];
+  readonly firstPostReview: boolean;
+}
+
+/** The word list as typed: one word or a few words per line. */
+export function wordsFromText(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+}
+
+/** A fan the team keeps out of writing, or could (F-95 point 4). */
+export interface ForumPerson {
+  readonly id: string;
+  /** The display name, else the e-mail address. */
+  readonly name: string;
+  readonly restraint: ForumRestraint | null;
+}
+
+export interface ForumPeopleView {
+  /** Those blocked or muted now, the newest first. */
+  readonly people: readonly ForumPerson[];
+  readonly total: number;
+}
+
+/** What the team chooses in «Stummschalten»: a mute of so many days, or the page's block. */
+export type RestraintChoice = '1' | '7' | '30' | 'blocked';
+
+export const RESTRAINT_CHOICES: readonly RestraintChoice[] = ['1', '7', '30', 'blocked'];
+
+export function restraintBody(
+  choice: RestraintChoice,
+): { kind: 'blocked' } | { kind: 'muted'; days: 1 | 7 | 30 } {
+  return choice === 'blocked'
+    ? { kind: 'blocked' }
+    : { kind: 'muted', days: Number(choice) as 1 | 7 | 30 };
 }
 
 export type MediaStatus = 'awaiting_upload' | 'processing' | 'ready' | 'rejected';
@@ -238,6 +372,26 @@ export const forumPaths = {
     `/v1/creators/${creatorId}/forum/topics/${topicId}/replies/${replyId}`,
   replyVote: (creatorId: string, topicId: string, replyId: string) =>
     `/v1/creators/${creatorId}/forum/topics/${topicId}/replies/${replyId}/vote`,
+  report: (creatorId: string, topicId: string, replyId: string | null) =>
+    replyId === null
+      ? `/v1/creators/${creatorId}/forum/topics/${topicId}/report`
+      : `/v1/creators/${creatorId}/forum/topics/${topicId}/replies/${replyId}/report`,
+  reports: (creatorId: string) => `/v1/creators/${creatorId}/studio/forum/reports`,
+  removeReported: (creatorId: string, reportId: string) =>
+    `/v1/creators/${creatorId}/studio/forum/reports/${reportId}/remove`,
+  dismissReport: (creatorId: string, reportId: string) =>
+    `/v1/creators/${creatorId}/studio/forum/reports/${reportId}/dismiss`,
+  moderation: (creatorId: string) => `/v1/creators/${creatorId}/studio/forum/moderation`,
+  held: (creatorId: string) => `/v1/creators/${creatorId}/studio/forum/held`,
+  releaseHeld: (creatorId: string, kind: 'topic' | 'reply', id: string) =>
+    `/v1/creators/${creatorId}/studio/forum/held/${kind}/${id}/release`,
+  declineHeld: (creatorId: string, kind: 'topic' | 'reply', id: string) =>
+    `/v1/creators/${creatorId}/studio/forum/held/${kind}/${id}/decline`,
+  people: (creatorId: string) => `/v1/creators/${creatorId}/studio/forum/people`,
+  person: (creatorId: string, userId: string) =>
+    `/v1/creators/${creatorId}/studio/forum/people/${userId}`,
+  restraint: (creatorId: string, userId: string) =>
+    `/v1/creators/${creatorId}/studio/forum/people/${userId}/restraint`,
   media: (creatorId: string) => `/v1/creators/${creatorId}/forum/media`,
   mediaOne: (creatorId: string, mediaId: string) =>
     `/v1/creators/${creatorId}/forum/media/${mediaId}`,
@@ -415,7 +569,7 @@ export function withoutReply(view: RepliesView, replyId: string): RepliesView {
           body: null,
           canDelete: false,
           mine: false,
-          author: { name: null, creator: false, tier: null },
+          author: { person: null, name: null, creator: false, tier: null },
         }
       : reply,
   );
@@ -521,6 +675,15 @@ export const FORUM_ERRORS = [
   'topic_pins_full',
   'topic_closed',
   'answer_unknown',
+  'forum_report_not_allowed',
+  'forum_report_gone',
+  'forum_held',
+  'forum_held_gone',
+  'forum_words_too_many',
+  'forum_words_too_long',
+  'forum_words_not_a_word',
+  'forum_blocked',
+  'forum_muted',
 ] as const;
 export type ForumError = (typeof FORUM_ERRORS)[number];
 

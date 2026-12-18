@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
+import { Secret, TOTP } from 'otpauth';
 import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { REPLY_DEPTH_MAX } from '@aera/domain';
@@ -239,6 +240,7 @@ interface Topic {
   linkHost: string | null;
   myVote: 1 | -1 | null;
   mine: boolean;
+  held: boolean;
 }
 
 interface TopicDetail extends Topic {
@@ -265,6 +267,7 @@ interface Reply {
   replyCount: number;
   mine: boolean;
   canDelete: boolean;
+  held: boolean;
   more: boolean;
 }
 
@@ -605,7 +608,12 @@ describe('topics (FO-3)', () => {
       score: 0,
     });
     const team = await startTopic(page.who, page, forumId);
-    expect(team.author).toEqual({ name: 'Mara Lindqvist', creator: true, tier: null });
+    expect(team.author).toEqual({
+      person: null,
+      name: 'Mara Lindqvist',
+      creator: true,
+      tier: null,
+    });
     await refused(
       writer.who,
       'POST',
@@ -942,7 +950,12 @@ describe('answers (FO-5)', () => {
       parent = next.id;
     }
     const team = await answer(page.who, page, topic.id, 'Vom Team');
-    expect(team.author).toEqual({ name: 'Mara Lindqvist', creator: true, tier: null });
+    expect(team.author).toEqual({
+      person: null,
+      name: 'Mara Lindqvist',
+      creator: true,
+      tier: null,
+    });
 
     const shown = await ok<{ replies: Reply[] }>(
       ANONYMOUS,
@@ -1008,7 +1021,7 @@ describe('answers (FO-5)', () => {
       expect.objectContaining({
         id: kept.id,
         body: null,
-        author: { name: null, creator: false, tier: null },
+        author: { person: null, name: null, creator: false, tier: null },
       }),
       expect.objectContaining({ body: 'Darauf', parentId: kept.id }),
     ]);
@@ -1461,7 +1474,12 @@ describe('the tier at a fan’s name (FO-9)', () => {
     const paying = await member(page, 'Jonas K.');
     const following = await follower(page, 'Lea M.');
     const topic = (await startTopic(paying.who, page, forumId)) as unknown as Marks;
-    expect(topic.author).toEqual({ name: 'Jonas K.', creator: false, tier: 'Atelier' });
+    expect(topic.author).toEqual({
+      person: null,
+      name: 'Jonas K.',
+      creator: false,
+      tier: 'Atelier',
+    });
     await answer(following.who, page, topic.id, 'Schön!');
     await answer(page.who, page, topic.id, 'Danke dir.');
     const { replies } = await ok<{ replies: Reply[] }>(
@@ -1470,8 +1488,8 @@ describe('the tier at a fan’s name (FO-9)', () => {
       `${repliesUrl(page, topic.id)}?order=old`,
     );
     expect(replies.map((reply) => reply.author)).toEqual([
-      { name: 'Lea M.', creator: false, tier: 'Follower' },
-      { name: 'Mara Lindqvist', creator: true, tier: null },
+      { person: null, name: 'Lea M.', creator: false, tier: 'Follower' },
+      { person: null, name: 'Mara Lindqvist', creator: true, tier: null },
     ]);
     // Once the tier ends, the badge goes.
     await client.entitlement.updateMany({
@@ -1480,5 +1498,1049 @@ describe('the tier at a fan’s name (FO-9)', () => {
     });
     const [listed] = (await topics(ANONYMOUS, page)) as unknown as Marks[];
     expect(listed?.author.tier).toBeNull();
+  });
+});
+
+const reportUrl = (page: Page, topicId: string, replyId?: string) =>
+  replyId === undefined
+    ? `${topicUrl(page, topicId)}/report`
+    : `${repliesUrl(page, topicId)}/${replyId}/report`;
+const queueUrl = (page: Page) => `/v1/creators/${page.creatorId}/studio/forum/reports`;
+
+interface Queued {
+  id: string;
+  target: {
+    type: 'topic' | 'reply';
+    topicId: string;
+    replyId: string | null;
+    topicTitle: string | null;
+    excerpt: string | null;
+    authorName: string | null;
+    removed: boolean;
+  };
+  description: string;
+}
+
+async function queue(page: Page) {
+  return ok<{ reports: Queued[]; total: number }>(page.who, 'GET', queueUrl(page));
+}
+
+function removedMails(email?: string) {
+  return test.emails.sent.filter(
+    (job) => job.kind === 'forum_removed' && (email === undefined || job.to === email),
+  );
+}
+
+async function emailOf(userId: string): Promise<string> {
+  return (await client.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } }))
+    .email;
+}
+
+describe('reports to the team (F-95 point 1)', () => {
+  it('go into the team’s queue, marked «Gemeldet» for the team only', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const writer = await follower(page, 'Sarah R.');
+    const reporter = await follower(page, 'Noah B.');
+    const second = await follower(page, 'Lea M.');
+    const topic = await startTopic(writer.who, page, forumId, { title: 'Preset-Paket' });
+    const reply = await answer(writer.who, page, topic.id, 'Kauf mein Paket!');
+    const body = { ground: 'rules', description: 'Werbung für ein Paket.' };
+
+    // Nobody reports without an account, themselves, or as the team.
+    await refused(ANONYMOUS, 'POST', reportUrl(page, topic.id), body, 401, 'unauthenticated');
+    await refused(
+      writer.who,
+      'POST',
+      reportUrl(page, topic.id),
+      body,
+      403,
+      'forum_report_not_allowed',
+    );
+    await refused(
+      page.who,
+      'POST',
+      reportUrl(page, topic.id),
+      body,
+      403,
+      'forum_report_not_allowed',
+    );
+    await refused(
+      reporter.who,
+      'POST',
+      reportUrl(page, topic.id),
+      { ground: 'rules', description: '  ' },
+      422,
+      'description_missing',
+    );
+
+    await ok(reporter.who, 'POST', reportUrl(page, topic.id), body);
+    await refused(reporter.who, 'POST', reportUrl(page, topic.id), body, 409, 'already_reported');
+    await ok(second.who, 'POST', reportUrl(page, topic.id), body);
+    await ok(reporter.who, 'POST', reportUrl(page, topic.id, reply.id), {
+      ground: 'rules',
+      description: 'Auch hier Werbung.',
+    });
+
+    // The team sees the marks and the number; fans see neither.
+    const forTeam = (await topics(page.who, page)) as unknown as {
+      id: string;
+      reported: boolean;
+    }[];
+    expect(forTeam.find((t) => t.id === topic.id)?.reported).toBe(true);
+    const forFan = (await topics(reporter.who, page)) as unknown as { reported: boolean }[];
+    expect(forFan.every((t) => !t.reported)).toBe(true);
+    const teamForum = await ok<{ moderation: { openReports: number } | null }>(
+      page.who,
+      'GET',
+      forumUrl(page),
+    );
+    expect(teamForum.moderation).toMatchObject({ openReports: 3, held: 0 });
+    const fanForum = await ok<{ moderation: unknown }>(reporter.who, 'GET', forumUrl(page));
+    expect(fanForum.moderation).toBeNull();
+    const teamReplies = await ok<{
+      replies: { id: string; reported: boolean; canReport: boolean }[];
+    }>(page.who, 'GET', repliesUrl(page, topic.id));
+    expect(teamReplies.replies[0]).toMatchObject({ reported: true, canReport: false });
+    const fanReplies = await ok<{ replies: { reported: boolean; canReport: boolean }[] }>(
+      reporter.who,
+      'GET',
+      repliesUrl(page, topic.id),
+    );
+    expect(fanReplies.replies[0]).toMatchObject({ reported: false, canReport: true });
+
+    // The queue names what is reported and why, never who reported it.
+    const { reports, total } = await queue(page);
+    expect(total).toBe(3);
+    expect(reports[0]).toMatchObject({
+      target: {
+        type: 'topic',
+        topicId: topic.id,
+        replyId: null,
+        topicTitle: 'Preset-Paket',
+        authorName: 'Sarah R.',
+        removed: false,
+      },
+      description: 'Werbung für ein Paket.',
+    });
+    expect(reports[2]?.target).toMatchObject({ type: 'reply', excerpt: 'Kauf mein Paket!' });
+    expect(JSON.stringify(reports)).not.toContain('Noah');
+    // Only the team reads the queue.
+    await refused(reporter.who, 'GET', queueUrl(page), undefined, 404, 'not_found');
+    // A report of the area another page holds is not found.
+    const other = await creator();
+    await refused(reporter.who, 'POST', reportUrl(other, topic.id), body, 404, 'not_found');
+  });
+
+  it('end when the team removes the content with a reason, told to its author', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const writer = await follower(page, 'Sarah R.');
+    const reporter = await follower(page, 'Noah B.');
+    const second = await follower(page, 'Lea M.');
+    const topic = await startTopic(writer.who, page, forumId, { title: 'Preset-Paket' });
+    const reply = await answer(writer.who, page, topic.id, 'Kauf mein Paket jetzt!');
+    const body = { ground: 'rules', description: 'Werbung.' };
+    await ok(reporter.who, 'POST', reportUrl(page, topic.id), body);
+    await ok(second.who, 'POST', reportUrl(page, topic.id), body);
+    await ok(reporter.who, 'POST', reportUrl(page, topic.id, reply.id), body);
+    const { reports } = await queue(page);
+    const onTopic = present(reports.find((r) => r.target.type === 'topic'));
+    const onReply = present(reports.find((r) => r.target.type === 'reply'));
+
+    await refused(
+      page.who,
+      'POST',
+      `${queueUrl(page)}/${onReply.id}/remove`,
+      { reason: ' ' },
+      422,
+      'reason_missing',
+    );
+    await refused(
+      reporter.who,
+      'POST',
+      `${queueUrl(page)}/${onReply.id}/remove`,
+      { reason: 'Werbung' },
+      404,
+      'not_found',
+    );
+    const address = await emailOf(writer.userId);
+    const before = removedMails(address).length;
+    const answerGone = await ok<{ closed: number }>(
+      page.who,
+      'POST',
+      `${queueUrl(page)}/${onReply.id}/remove`,
+      { reason: 'Werbung ist hier nicht erlaubt (Regel 2).' },
+    );
+    expect(answerGone.closed).toBe(1);
+    const { replies } = await ok<{ replies: Reply[] }>(
+      ANONYMOUS,
+      'GET',
+      repliesUrl(page, topic.id),
+    );
+    expect(replies.find((r) => r.id === reply.id)).toBeUndefined();
+
+    // Both reports on the topic close with one decision.
+    const topicGone = await ok<{ closed: number }>(
+      page.who,
+      'POST',
+      `${queueUrl(page)}/${onTopic.id}/remove`,
+      { reason: 'Werbung ist hier nicht erlaubt (Regel 2).' },
+    );
+    expect(topicGone.closed).toBe(2);
+    await refused(ANONYMOUS, 'GET', topicUrl(page, topic.id), undefined, 404, 'not_found');
+    expect((await queue(page)).total).toBe(0);
+    await refused(
+      page.who,
+      'POST',
+      `${queueUrl(page)}/${onTopic.id}/remove`,
+      { reason: 'Nochmals' },
+      404,
+      'not_found',
+    );
+    const rows = await client.forumReport.findMany({
+      where: { creatorId: page.creatorId },
+      select: { status: true, decision: true, closedBy: true },
+    });
+    expect(rows.every((row) => row.status === 'removed' && row.closedBy === page.ownerId)).toBe(
+      true,
+    );
+
+    const mails = removedMails(address).slice(before);
+    expect(mails).toEqual([
+      expect.objectContaining({
+        pageName: 'Mara Lindqvist',
+        concerns: { type: 'reply', name: 'Kauf mein Paket jetzt!' },
+        reason: 'Werbung ist hier nicht erlaubt (Regel 2).',
+      }),
+      expect.objectContaining({ concerns: { type: 'topic', name: 'Preset-Paket' } }),
+    ]);
+  });
+
+  it('end when the team dismisses them; what was deleted since can only be dismissed', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const writer = await follower(page, 'Sarah R.');
+    const reporter = await follower(page, 'Noah B.');
+    const kept = await startTopic(writer.who, page, forumId);
+    const deleted = await startTopic(writer.who, page, forumId);
+    const body = { ground: 'rules', description: 'Passt nicht.' };
+    await ok(reporter.who, 'POST', reportUrl(page, kept.id), body);
+    await ok(reporter.who, 'POST', reportUrl(page, deleted.id), body);
+    await ok(writer.who, 'DELETE', topicUrl(page, deleted.id));
+    // Nothing deleted is reported anew.
+    const third = await follower(page);
+    await refused(third.who, 'POST', reportUrl(page, deleted.id), body, 404, 'not_found');
+
+    const { reports } = await queue(page);
+    const onKept = present(reports.find((r) => r.target.topicId === kept.id));
+    const onDeleted = present(reports.find((r) => r.target.topicId === deleted.id));
+    expect(onDeleted.target).toMatchObject({ removed: true, topicTitle: null, excerpt: null });
+    await refused(
+      page.who,
+      'POST',
+      `${queueUrl(page)}/${onDeleted.id}/remove`,
+      { reason: 'Werbung' },
+      409,
+      'forum_report_gone',
+    );
+    expect(
+      (await ok<{ closed: number }>(page.who, 'POST', `${queueUrl(page)}/${onDeleted.id}/dismiss`))
+        .closed,
+    ).toBe(1);
+    expect(
+      (await ok<{ closed: number }>(page.who, 'POST', `${queueUrl(page)}/${onKept.id}/dismiss`))
+        .closed,
+    ).toBe(1);
+    await refused(
+      page.who,
+      'POST',
+      `${queueUrl(page)}/${onKept.id}/dismiss`,
+      undefined,
+      404,
+      'not_found',
+    );
+    await ok(ANONYMOUS, 'GET', topicUrl(page, kept.id));
+    expect((await queue(page)).total).toBe(0);
+    // Closed, the person may report it again.
+    await ok(reporter.who, 'POST', reportUrl(page, kept.id), body);
+  });
+});
+
+describe('illegal content in the forum (F-95 point 1, F-49)', () => {
+  it('goes to the moderation of Aera, which locks it for everyone', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const writer = await follower(page, 'Sarah R.');
+    const reporter = await follower(page, 'Noah B.');
+    const topic = await startTopic(writer.who, page, forumId, { title: 'Verbotenes' });
+    const kept = await answer(writer.who, page, topic.id, 'Bleibt stehen.');
+    const reply = await answer(writer.who, page, topic.id, 'Rechtswidriger Text.');
+    await answer(reporter.who, page, topic.id, 'Darauf geantwortet.', reply.id);
+    const body = { ground: 'illegal', description: 'Das ist strafbar.' };
+    await ok(reporter.who, 'POST', reportUrl(page, topic.id, reply.id), body);
+    await refused(
+      reporter.who,
+      'POST',
+      reportUrl(page, topic.id, reply.id),
+      body,
+      409,
+      'already_reported',
+    );
+    await ok(reporter.who, 'POST', reportUrl(page, topic.id), body);
+    // Not in the team's queue: the moderation of Aera has them.
+    expect((await queue(page)).total).toBe(0);
+    const platform = await client.report.findMany({
+      where: { creatorId: page.creatorId },
+      select: { targetType: true, targetId: true, reason: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(platform).toHaveLength(2);
+    expect(platform).toEqual(
+      expect.arrayContaining([
+        { targetType: 'forum_reply', targetId: reply.id, reason: 'illegal' },
+        { targetType: 'forum_topic', targetId: topic.id, reason: 'illegal' },
+      ]),
+    );
+
+    // Platform staff with a second factor, as the admin area asks.
+    const staffEmail = `${unique('moderator')}@example.test`;
+    await client.user.create({ data: { email: staffEmail, platformRole: 'moderator' } });
+    const moderator = await signIn(test, staffEmail);
+    const setup = await ok<{ secret: string }>(moderator, 'POST', '/v1/auth/totp');
+    const code = new TOTP({ secret: Secret.fromBase32(setup.secret) }).generate({
+      timestamp: clock.getTime(),
+    });
+    await ok(moderator, 'POST', '/v1/auth/totp/confirm', { code });
+    // The moderation sees what was reported whole, with where it stands.
+    const reviewed = await ok<Record<string, unknown>>(
+      moderator,
+      'GET',
+      `/v1/admin/content/forum_reply/${page.creatorId}/${reply.id}`,
+    );
+    expect(reviewed).toMatchObject({
+      type: 'forum_reply',
+      body: 'Rechtswidriger Text.',
+      topicId: topic.id,
+      topicTitle: 'Verbotenes',
+      parentId: null,
+    });
+    expect(
+      await ok(moderator, 'GET', `/v1/admin/content/forum_topic/${page.creatorId}/${topic.id}`),
+    ).toMatchObject({ type: 'forum_topic', title: 'Verbotenes' });
+    // Unreported content stays out of its sight.
+    await refused(
+      moderator,
+      'GET',
+      `/v1/admin/content/forum_reply/${page.creatorId}/${kept.id}`,
+      undefined,
+      404,
+      'not_found',
+    );
+    const notice = await db.moderation.noticeOf({
+      type: 'forum_reply',
+      creatorId: page.creatorId,
+      id: reply.id,
+    });
+    expect(notice).toMatchObject({
+      email: await emailOf(writer.userId),
+      name: 'Rechtswidriger Text.',
+    });
+    await ok(moderator, 'POST', '/v1/admin/locks', {
+      target: { type: 'forum_reply', creatorId: page.creatorId, id: reply.id },
+      reason: 'Strafbarer Inhalt.',
+    });
+    expect(
+      await client.report.findMany({
+        where: { targetId: reply.id },
+        select: { status: true },
+      }),
+    ).toEqual([{ status: 'locked' }]);
+    // The locked answer keeps its place for the answer to it, without its words.
+    const { replies } = await ok<{ replies: Reply[] }>(
+      ANONYMOUS,
+      'GET',
+      `${repliesUrl(page, topic.id)}?order=old`,
+    );
+    expect(replies.map((r) => [r.id, r.body])).toEqual([
+      [kept.id, 'Bleibt stehen.'],
+      [reply.id, null],
+      [expect.any(String), 'Darauf geantwortet.'],
+    ]);
+    await refused(
+      reporter.who,
+      'PUT',
+      `${repliesUrl(page, topic.id)}/${reply.id}/vote`,
+      { value: 1 },
+      404,
+      'not_found',
+    );
+
+    await ok(moderator, 'POST', '/v1/admin/locks', {
+      target: { type: 'forum_topic', creatorId: page.creatorId, id: topic.id },
+      reason: 'Strafbarer Inhalt.',
+    });
+    await refused(ANONYMOUS, 'GET', topicUrl(page, topic.id), undefined, 404, 'not_found');
+    await refused(page.who, 'GET', topicUrl(page, topic.id), undefined, 404, 'not_found');
+    expect((await topics(page.who, page)).map((t) => t.id)).not.toContain(topic.id);
+    const forum = await ok<{ forums: FanForum[] }>(ANONYMOUS, 'GET', forumUrl(page));
+    expect(forum.forums.find((f) => f.id === forumId)?.topics).toBe(0);
+    // Unlocked, it is there again.
+    await ok(moderator, 'POST', '/v1/admin/unlocks', {
+      target: { type: 'forum_topic', creatorId: page.creatorId, id: topic.id },
+      reason: 'Geprüft, doch erlaubt.',
+    });
+    await ok(ANONYMOUS, 'GET', topicUrl(page, topic.id));
+
+    // The writer's data names the lock and its reason, and the locked answer as locked.
+    const data = present(await db.privacy.personalDataOf(writer.userId));
+    expect(data.moderation).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'lock', targetType: 'forum_reply', targetId: reply.id }),
+        expect.objectContaining({ kind: 'lock', targetType: 'forum_topic', targetId: topic.id }),
+        expect.objectContaining({ kind: 'unlock', targetType: 'forum_topic', targetId: topic.id }),
+      ]),
+    );
+    expect(data.forum.replies.find((row) => row.id === reply.id)?.lockedAt).not.toBeNull();
+    expect(data.forum.topics.find((row) => row.id === topic.id)?.lockedAt).toBeNull();
+    // The reporter's data has no lock of someone else's words.
+    const theirs = present(await db.privacy.personalDataOf(reporter.userId));
+    expect(theirs.moderation).toEqual([]);
+  });
+});
+
+const moderationUrl = (page: Page) => `/v1/creators/${page.creatorId}/studio/forum/moderation`;
+const heldUrl = (page: Page) => `/v1/creators/${page.creatorId}/studio/forum/held`;
+const heldAction = (page: Page, kind: 'topic' | 'reply', id: string, action: string) =>
+  `${heldUrl(page)}/${kind}/${id}/${action}`;
+
+interface Held {
+  kind: 'topic' | 'reply';
+  id: string;
+  topicId: string;
+  topicTitle: string;
+  text: string;
+  linkUrl: string | null;
+  pollOptions: string[];
+  pictures: number;
+  authorName: string | null;
+  reason: 'filter' | 'first_post';
+  words: string[];
+}
+
+interface Moderation {
+  openReports: number;
+  held: number;
+  filter: boolean;
+  words: string[];
+  firstPostReview: boolean;
+}
+
+async function held(page: Page) {
+  return ok<{ items: Held[]; total: number }>(page.who, 'GET', heldUrl(page));
+}
+
+async function moderationOf(who: Identity, page: Page) {
+  return (await ok<{ moderation: Moderation | null }>(who, 'GET', forumUrl(page))).moderation;
+}
+
+describe('what waits for the team (F-95 points 2 and 3)', () => {
+  it('keeps the switches and the word list for the team, checked', async () => {
+    const page = await creator();
+    await area(page);
+    const someone = await follower(page);
+    expect(await moderationOf(page.who, page)).toEqual({
+      openReports: 0,
+      held: 0,
+      filter: false,
+      words: [],
+      firstPostReview: false,
+      restrained: 0,
+    });
+    expect(await moderationOf(someone.who, page)).toBeNull();
+    const forum = await ok<{ limits: Record<string, number> }>(page.who, 'GET', forumUrl(page));
+    expect(forum.limits).toMatchObject({ filterWordsMax: 100, filterWordMaxLength: 50 });
+
+    const saved = await ok(page.who, 'PUT', moderationUrl(page), {
+      filter: true,
+      words: [' Werbung ', '', 'werbung', 'gratis  Geld'],
+    });
+    expect(saved).toEqual({
+      filter: true,
+      words: ['Werbung', 'gratis Geld'],
+      firstPostReview: false,
+    });
+    // Each setting changes on its own.
+    expect(await ok(page.who, 'PUT', moderationUrl(page), { firstPostReview: true })).toEqual({
+      filter: true,
+      words: ['Werbung', 'gratis Geld'],
+      firstPostReview: true,
+    });
+    await refused(page.who, 'PUT', moderationUrl(page), {}, 400, 'validation_failed');
+    for (const [words, code] of [
+      [['!!!'], 'forum_words_not_a_word'],
+      [['a'.repeat(51)], 'forum_words_too_long'],
+      [Array.from({ length: 101 }, (_, i) => `wort${i}`), 'forum_words_too_many'],
+    ] as const) {
+      await refused(page.who, 'PUT', moderationUrl(page), { words }, 422, code);
+    }
+    await refused(someone.who, 'PUT', moderationUrl(page), { filter: false }, 404, 'not_found');
+    await refused(someone.who, 'GET', heldUrl(page), undefined, 404, 'not_found');
+    expect(await moderationOf(page.who, page)).toMatchObject({
+      filter: true,
+      words: ['Werbung', 'gratis Geld'],
+      firstPostReview: true,
+    });
+  });
+
+  it('holds what has a word of the filter until the team releases it', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const writer = await follower(page, 'Sarah R.');
+    const other = await follower(page, 'Noah B.');
+    await ok(page.who, 'PUT', moderationUrl(page), { filter: true, words: ['Werbung'] });
+
+    const clean = await startTopic(writer.who, page, forumId, { title: 'Farben' });
+    expect(clean).toMatchObject({ held: false, canReply: true });
+    const topic = await startTopic(writer.who, page, forumId, {
+      title: 'Preset-Paket',
+      body: 'Etwas WERBUNG für mein Paket.',
+    });
+    expect(topic).toMatchObject({
+      held: true,
+      canReply: false,
+      canVote: false,
+      canReport: false,
+      canChooseAnswer: false,
+    });
+
+    // Nobody but its author and the team sees it.
+    const listed = (list: Topic[]) => list.map((row) => row.id);
+    expect(listed(await topics(ANONYMOUS, page))).toEqual([clean.id]);
+    expect(listed(await topics(other.who, page))).toEqual([clean.id]);
+    expect(listed(await topics(page.who, page))).toEqual([clean.id]);
+    const own = await topics(writer.who, page);
+    expect(own.map((row) => [row.id, row.held])).toEqual(
+      expect.arrayContaining([
+        [topic.id, true],
+        [clean.id, false],
+      ]),
+    );
+    await refused(ANONYMOUS, 'GET', topicUrl(page, topic.id), undefined, 404, 'not_found');
+    await refused(other.who, 'GET', topicUrl(page, topic.id), undefined, 404, 'not_found');
+    expect(await ok(page.who, 'GET', topicUrl(page, topic.id))).toMatchObject({
+      held: true,
+      canModerate: false,
+    });
+    const areas = await ok<{ forums: FanForum[] }>(ANONYMOUS, 'GET', forumUrl(page));
+    expect(areas.forums.find((row) => row.id === forumId)?.topics).toBe(1);
+
+    // Nothing is done with it meanwhile.
+    await refused(
+      writer.who,
+      'POST',
+      repliesUrl(page, topic.id),
+      { body: 'Hallo' },
+      409,
+      'forum_held',
+    );
+    await refused(
+      other.who,
+      'PUT',
+      `${topicUrl(page, topic.id)}/vote`,
+      { value: 1 },
+      404,
+      'not_found',
+    );
+    await refused(page.who, 'PUT', marksUrl(page, topic.id), { pinned: true }, 409, 'forum_held');
+    await refused(
+      other.who,
+      'POST',
+      reportUrl(page, topic.id),
+      { ground: 'rules', description: 'Werbung' },
+      404,
+      'not_found',
+    );
+
+    expect(await moderationOf(page.who, page)).toMatchObject({ held: 1 });
+    const { items, total } = await held(page);
+    expect(total).toBe(1);
+    expect(items).toEqual([
+      expect.objectContaining({
+        kind: 'topic',
+        id: topic.id,
+        topicId: topic.id,
+        topicTitle: 'Preset-Paket',
+        text: 'Etwas WERBUNG für mein Paket.',
+        authorName: 'Sarah R.',
+        reason: 'filter',
+        words: ['Werbung'],
+      }),
+    ]);
+
+    await refused(
+      other.who,
+      'POST',
+      heldAction(page, 'topic', topic.id, 'release'),
+      undefined,
+      404,
+      'not_found',
+    );
+    await ok(page.who, 'POST', heldAction(page, 'topic', topic.id, 'release'));
+    await refused(
+      page.who,
+      'POST',
+      heldAction(page, 'topic', topic.id, 'release'),
+      undefined,
+      404,
+      'not_found',
+    );
+    await refused(
+      page.who,
+      'POST',
+      heldAction(page, 'topic', clean.id, 'release'),
+      undefined,
+      404,
+      'not_found',
+    );
+    expect(await ok(ANONYMOUS, 'GET', topicUrl(page, topic.id))).toMatchObject({ held: false });
+    expect((await held(page)).total).toBe(0);
+
+    // An answer waits the same way and counts once released.
+    const waiting = await answer(writer.who, page, topic.id, 'Hier noch mehr Werbung.');
+    expect(waiting.held).toBe(true);
+    const shown = await answer(other.who, page, topic.id, 'Schön.');
+    expect(shown.held).toBe(false);
+    const repliesFor = async (who: Identity) =>
+      (await ok<{ replies: Reply[] }>(who, 'GET', repliesUrl(page, topic.id))).replies.map(
+        (row) => [row.id, row.held],
+      );
+    expect(await repliesFor(ANONYMOUS)).toEqual([[shown.id, false]]);
+    expect(await repliesFor(page.who)).toEqual([[shown.id, false]]);
+    expect(await repliesFor(writer.who)).toEqual(
+      expect.arrayContaining([
+        [shown.id, false],
+        [waiting.id, true],
+      ]),
+    );
+    expect((await ok<Topic>(ANONYMOUS, 'GET', topicUrl(page, topic.id))).replyCount).toBe(1);
+    await refused(
+      other.who,
+      'POST',
+      repliesUrl(page, topic.id),
+      { body: 'Ok', parentId: waiting.id },
+      422,
+      'reply_parent_unknown',
+    );
+    await refused(
+      other.who,
+      'PUT',
+      `${repliesUrl(page, topic.id)}/${waiting.id}/vote`,
+      { value: 1 },
+      404,
+      'not_found',
+    );
+    await refused(
+      writer.who,
+      'PUT',
+      answerUrl(page, topic.id),
+      { replyId: waiting.id },
+      422,
+      'answer_unknown',
+    );
+    expect((await held(page)).items).toEqual([
+      expect.objectContaining({
+        kind: 'reply',
+        id: waiting.id,
+        topicId: topic.id,
+        topicTitle: 'Preset-Paket',
+        text: 'Hier noch mehr Werbung.',
+        reason: 'filter',
+      }),
+    ]);
+    await ok(page.who, 'POST', heldAction(page, 'reply', waiting.id, 'release'));
+    expect((await ok<Topic>(ANONYMOUS, 'GET', topicUrl(page, topic.id))).replyCount).toBe(2);
+    expect(await repliesFor(ANONYMOUS)).toEqual(
+      expect.arrayContaining([
+        [shown.id, false],
+        [waiting.id, false],
+      ]),
+    );
+
+    // What the team writes never waits.
+    const team = await startTopic(page.who, page, forumId, { body: 'Keine Werbung bitte.' });
+    expect(team.held).toBe(false);
+  });
+
+  it('deletes what the team declines and tells its author why', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const writer = await follower(page, 'Sarah R.');
+    await ok(page.who, 'PUT', moderationUrl(page), { filter: true, words: ['Werbung'] });
+    const topic = await startTopic(writer.who, page, forumId);
+    const waiting = await answer(writer.who, page, topic.id, 'Werbung für alle.');
+    const address = await emailOf(writer.userId);
+    const before = removedMails(address).length;
+
+    await refused(
+      page.who,
+      'POST',
+      heldAction(page, 'reply', waiting.id, 'decline'),
+      { reason: ' ' },
+      422,
+      'reason_missing',
+    );
+    await ok(page.who, 'POST', heldAction(page, 'reply', waiting.id, 'decline'), {
+      reason: 'Keine Werbung (Regel 2).',
+    });
+    await refused(
+      page.who,
+      'POST',
+      heldAction(page, 'reply', waiting.id, 'release'),
+      undefined,
+      409,
+      'forum_held_gone',
+    );
+    const replies = await ok<{ replies: Reply[] }>(writer.who, 'GET', repliesUrl(page, topic.id));
+    expect(replies.replies).toEqual([]);
+    expect((await ok<Topic>(writer.who, 'GET', topicUrl(page, topic.id))).replyCount).toBe(0);
+    expect(removedMails(address).slice(before)).toEqual([
+      expect.objectContaining({
+        pageName: 'Mara Lindqvist',
+        concerns: { type: 'reply', name: 'Werbung für alle.' },
+        outcome: 'declined',
+        reason: 'Keine Werbung (Regel 2).',
+      }),
+    ]);
+
+    // A topic its author deleted while it waited leaves nothing to decide.
+    const gone = await startTopic(writer.who, page, forumId, { body: 'Werbung' });
+    await ok(writer.who, 'DELETE', topicUrl(page, gone.id));
+    expect((await held(page)).total).toBe(0);
+    await refused(
+      page.who,
+      'POST',
+      heldAction(page, 'topic', gone.id, 'decline'),
+      { reason: 'Werbung' },
+      409,
+      'forum_held_gone',
+    );
+    await refused(
+      page.who,
+      'POST',
+      heldAction(page, 'topic', 'kein-id', 'release'),
+      undefined,
+      404,
+      'not_found',
+    );
+
+    // A declined topic is deleted with its pictures.
+    const pictureId = await picture(writer.who, page);
+    const shot = await startTopic(writer.who, page, forumId, {
+      kind: 'image',
+      title: 'Werbung',
+      body: '',
+      mediaIds: [pictureId],
+    });
+    expect((await held(page)).items).toEqual([
+      expect.objectContaining({ id: shot.id, pictures: [pictureId], words: ['Werbung'] }),
+    ]);
+    // The team looks at its pictures; nobody else but its author does.
+    const pictureUrl = `/v1/creators/${page.creatorId}/media/${pictureId}/files/w480`;
+    expect((await send(page.who, 'GET', pictureUrl)).statusCode).toBe(302);
+    expect((await send(writer.who, 'GET', pictureUrl)).statusCode).toBe(302);
+    const other = await follower(page, 'Noah B.');
+    expect((await send(other.who, 'GET', pictureUrl)).statusCode).toBe(403);
+    await ok(page.who, 'POST', heldAction(page, 'topic', shot.id, 'decline'), {
+      reason: 'Werbung im Titel.',
+    });
+    await refused(writer.who, 'GET', topicUrl(page, shot.id), undefined, 404, 'not_found');
+    const media = await client.media.findUniqueOrThrow({
+      where: { id: pictureId },
+      select: { deletedAt: true },
+    });
+    expect(media.deletedAt).not.toBeNull();
+    const row = await client.forumTopic.findUniqueOrThrow({
+      where: { id: shot.id },
+      select: { title: true, heldAt: true, removedAt: true },
+    });
+    expect(row).toMatchObject({ title: null });
+    expect(row.heldAt).not.toBeNull();
+    expect(row.removedAt).not.toBeNull();
+  });
+
+  it('holds the first post of a person in the forum, and nothing after it is released', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const known = await follower(page, 'Lea M.');
+    const before = await startTopic(known.who, page, forumId);
+    await ok(page.who, 'PUT', moderationUrl(page), { firstPostReview: true });
+
+    // Whoever wrote before is no longer new.
+    expect((await answer(known.who, page, before.id, 'Noch etwas.')).held).toBe(false);
+
+    const newcomer = await follower(page, 'Sarah R.');
+    const first = await answer(newcomer.who, page, before.id, 'Hallo zusammen!');
+    const second = await startTopic(newcomer.who, page, forumId, { title: 'Erste Frage' });
+    expect([first.held, second.held]).toEqual([true, true]);
+    expect((await held(page)).items.map((item) => [item.id, item.reason])).toEqual([
+      [first.id, 'first_post'],
+      [second.id, 'first_post'],
+    ]);
+    await ok(page.who, 'POST', heldAction(page, 'reply', first.id, 'release'));
+    const third = await answer(newcomer.who, page, before.id, 'Danke!');
+    expect(third.held).toBe(false);
+
+    // A first post declined does not count: the next one waits again.
+    const another = await follower(page, 'Noah B.');
+    const declined = await answer(another.who, page, before.id, 'Kauft bei mir.');
+    await ok(page.who, 'POST', heldAction(page, 'reply', declined.id, 'decline'), {
+      reason: 'Keine Werbung.',
+    });
+    expect((await answer(another.who, page, before.id, 'Entschuldigung.')).held).toBe(true);
+
+    // The team never waits, nor once the switch is off.
+    expect((await startTopic(page.who, page, forumId)).held).toBe(false);
+    await ok(page.who, 'PUT', moderationUrl(page), { firstPostReview: false });
+    const later = await follower(page, 'Mia K.');
+    expect((await answer(later.who, page, before.id, 'Erstmals hier.')).held).toBe(false);
+    // What waited stays until the team decides.
+    expect((await held(page)).items.map((item) => item.id)).toContain(second.id);
+  });
+});
+
+const peopleUrl = (page: Page) => `/v1/creators/${page.creatorId}/studio/forum/people`;
+const restraintUrl = (page: Page, userId: string) => `${peopleUrl(page)}/${userId}/restraint`;
+
+interface Person {
+  id: string;
+  name: string;
+  restraint: { kind: 'blocked' } | { kind: 'muted'; until: string } | null;
+}
+
+interface Me {
+  me: { restraint: Person['restraint'] };
+  moderation: { restrained: number } | null;
+}
+
+describe('kept out of the forum (F-95 point 4)', () => {
+  it('mutes a fan for 1, 7 or 30 days: they read on, but write, rate and vote no more', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const writer = await follower(page, 'Sarah R.');
+    const other = await follower(page, 'Noah B.');
+    const own = await startTopic(writer.who, page, forumId, { title: 'Welches Licht?' });
+    const ownReply = await answer(writer.who, page, own.id, 'Ich frage mich das auch.');
+    const poll = await startTopic(page.who, page, forumId, {
+      kind: 'poll',
+      body: '',
+      pollOptions: ['Blau', 'Rot'],
+    });
+    const theirs = await startTopic(other.who, page, forumId);
+    const theirReply = await answer(other.who, page, theirs.id, 'Tageslicht.');
+
+    // The team sees whom each topic is by; fans do not.
+    const seen = await ok<{ author: { person: string | null } }>(
+      page.who,
+      'GET',
+      topicUrl(page, own.id),
+    );
+    expect(seen.author.person).toBe(writer.userId);
+    expect(
+      (await ok<{ author: { person: string | null } }>(other.who, 'GET', topicUrl(page, own.id)))
+        .author.person,
+    ).toBeNull();
+    expect(
+      (await ok<{ author: { person: string | null } }>(page.who, 'GET', topicUrl(page, poll.id)))
+        .author.person,
+    ).toBeNull();
+
+    // Only 1, 7 or 30 days, by the team, of a fan of this forum.
+    await refused(
+      page.who,
+      'PUT',
+      restraintUrl(page, writer.userId),
+      { kind: 'muted', days: 3 },
+      400,
+      'validation_failed',
+    );
+    await refused(
+      other.who,
+      'PUT',
+      restraintUrl(page, writer.userId),
+      { kind: 'muted', days: 7 },
+      404,
+      'not_found',
+    );
+    await refused(
+      page.who,
+      'PUT',
+      restraintUrl(page, page.ownerId),
+      { kind: 'muted', days: 7 },
+      404,
+      'not_found',
+    );
+    const stranger = await follower(page, 'Mia K.');
+    await refused(
+      page.who,
+      'PUT',
+      restraintUrl(page, stranger.userId),
+      { kind: 'muted', days: 7 },
+      404,
+      'not_found',
+    );
+    const elsewhere = await creator();
+    await refused(
+      elsewhere.who,
+      'PUT',
+      restraintUrl(page, writer.userId),
+      { kind: 'muted', days: 7 },
+      404,
+      'not_found',
+    );
+
+    const muted = await ok<Person>(page.who, 'PUT', restraintUrl(page, writer.userId), {
+      kind: 'muted',
+      days: 7,
+    });
+    const until = new Date(clock.getTime() + 7 * 24 * 60 * MINUTE).toISOString();
+    expect(muted).toEqual({
+      id: writer.userId,
+      name: 'Sarah R.',
+      restraint: { kind: 'muted', until },
+    });
+    expect((await ok<Me>(writer.who, 'GET', forumUrl(page))).me.restraint).toEqual({
+      kind: 'muted',
+      until,
+    });
+    expect((await ok<Me>(other.who, 'GET', forumUrl(page))).me.restraint).toBeNull();
+    expect((await ok<Me>(page.who, 'GET', forumUrl(page))).moderation?.restrained).toBe(1);
+
+    // Reading stays open; everything that writes is refused.
+    const read = await ok<TopicDetail>(writer.who, 'GET', topicUrl(page, theirs.id));
+    expect([read.canReply, read.canVote]).toEqual([false, false]);
+    const mine = await ok<TopicDetail & { canChooseAnswer: boolean }>(
+      writer.who,
+      'GET',
+      topicUrl(page, own.id),
+    );
+    expect([mine.canDelete, mine.canChooseAnswer]).toEqual([true, false]);
+    const no = (method: Method, url: string, payload?: object) =>
+      refused(writer.who, method, url, payload, 403, 'forum_muted');
+    await no('POST', topicsUrl(page), { forumId, kind: 'text', title: 'Noch eins', body: 'Hallo' });
+    await no('POST', repliesUrl(page, theirs.id), { body: 'Doch!' });
+    await no('PUT', `${topicUrl(page, theirs.id)}/vote`, { value: 1 });
+    await no('PUT', `${repliesUrl(page, theirs.id)}/${theirReply.id}/vote`, { value: 1 });
+    await no('PUT', `${topicUrl(page, poll.id)}/poll`, {
+      optionId: present(poll.poll?.options[0]).id,
+    });
+    await no('PUT', `${topicUrl(page, own.id)}/answer`, { replyId: ownReply.id });
+    await no('PUT', `${topicUrl(page, own.id)}/marks`, { labelId: null });
+    await no('POST', `${forumUrl(page)}/media`, {
+      fileName: 'bild.jpg',
+      contentType: 'image/jpeg',
+      byteSize: 2048,
+    });
+    // Reporting and deleting one's own words stay open.
+    await ok(writer.who, 'POST', reportUrl(page, theirs.id), {
+      ground: 'rules',
+      description: 'Werbung.',
+    });
+    await ok(writer.who, 'DELETE', `${repliesUrl(page, own.id)}/${ownReply.id}`);
+
+    // Muting again sets a new end; the mute ends by itself.
+    tick(60);
+    const shorter = await ok<Person>(page.who, 'PUT', restraintUrl(page, writer.userId), {
+      kind: 'muted',
+      days: 1,
+    });
+    expect(shorter.restraint).toEqual({
+      kind: 'muted',
+      until: new Date(clock.getTime() + 24 * 60 * MINUTE).toISOString(),
+    });
+    tick(24 * 60 + 1);
+    expect((await ok<Me>(writer.who, 'GET', forumUrl(page))).me.restraint).toBeNull();
+    expect((await ok<Me>(page.who, 'GET', forumUrl(page))).moderation?.restrained).toBe(0);
+    await answer(writer.who, page, theirs.id, 'Wieder da.');
+
+    // Lifted at once by the team.
+    await ok(page.who, 'PUT', restraintUrl(page, writer.userId), { kind: 'muted', days: 30 });
+    expect(
+      (await ok<Person>(page.who, 'DELETE', restraintUrl(page, writer.userId))).restraint,
+    ).toBeNull();
+    await answer(writer.who, page, theirs.id, 'Danke.');
+  });
+
+  it('blocks a fan on the whole page, from the forum as from the inbox', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const writer = await follower(page, 'Lea M.');
+    const topic = await startTopic(writer.who, page, forumId);
+
+    const blocked = await ok<Person>(page.who, 'PUT', restraintUrl(page, writer.userId), {
+      kind: 'blocked',
+    });
+    expect(blocked.restraint).toEqual({ kind: 'blocked' });
+    // The page's one block: the inbox knows it too.
+    expect(
+      await client.inboxBlock.count({
+        where: { creatorId: page.creatorId, userId: writer.userId },
+      }),
+    ).toBe(1);
+    expect((await ok<Me>(writer.who, 'GET', forumUrl(page))).me.restraint).toEqual({
+      kind: 'blocked',
+    });
+    await refused(
+      writer.who,
+      'POST',
+      repliesUrl(page, topic.id),
+      { body: 'Hallo?' },
+      403,
+      'forum_blocked',
+    );
+    // The block comes before a mute, and the team is never kept out.
+    await ok(page.who, 'PUT', restraintUrl(page, writer.userId), { kind: 'muted', days: 1 });
+    expect(
+      (await ok<Person>(page.who, 'GET', `${peopleUrl(page)}/${writer.userId}`)).restraint,
+    ).toEqual({
+      kind: 'blocked',
+    });
+    await answer(page.who, page, topic.id, 'Das Team schreibt weiter.');
+
+    // The team's list: whom it keeps out now.
+    const muted = await follower(page, 'Noah B.');
+    await startTopic(muted.who, page, forumId);
+    tick();
+    await ok(page.who, 'PUT', restraintUrl(page, muted.userId), { kind: 'muted', days: 30 });
+    const list = await ok<{ people: Person[]; total: number }>(page.who, 'GET', peopleUrl(page));
+    expect(list.total).toBe(2);
+    expect(list.people.map((person) => [person.name, person.restraint?.kind])).toEqual([
+      ['Noah B.', 'muted'],
+      ['Lea M.', 'blocked'],
+    ]);
+    await refused(writer.who, 'GET', peopleUrl(page), undefined, 404, 'not_found');
+
+    // Lifting lets them write again, in the inbox too.
+    await ok(page.who, 'DELETE', restraintUrl(page, writer.userId));
+    expect(await client.inboxBlock.count({ where: { userId: writer.userId } })).toBe(0);
+    expect(await client.forumMute.count({ where: { userId: writer.userId } })).toBe(0);
+    await answer(writer.who, page, topic.id, 'Wieder da.');
+    // Someone who is no fan of the forum is not found.
+    await refused(
+      page.who,
+      'GET',
+      `${peopleUrl(page)}/${page.ownerId}`,
+      undefined,
+      404,
+      'not_found',
+    );
+    await refused(
+      page.who,
+      'DELETE',
+      restraintUrl(page, 'keine-person'),
+      undefined,
+      404,
+      'not_found',
+    );
   });
 });

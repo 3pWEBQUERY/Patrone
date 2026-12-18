@@ -20,6 +20,9 @@ import {
   summaryPart,
   type TopicSummary,
   type TopicView,
+  wordsFromText,
+  restraintBody,
+  RESTRAINT_CHOICES,
 } from './model';
 
 const ID = '0b6c4a52-1d5e-4c1f-9a3b-2f7e8d9c0a11';
@@ -29,7 +32,7 @@ function reply(id: string, parentId: string | null, extra: Partial<ReplyView> = 
     id,
     parentId,
     depth: 0,
-    author: { name: 'Ruth', creator: false, tier: null },
+    author: { person: null, name: 'Ruth', creator: false, tier: null },
     body: `Text ${id}`,
     createdAt: '2026-12-18T10:00:00.000Z',
     score: 0,
@@ -37,6 +40,9 @@ function reply(id: string, parentId: string | null, extra: Partial<ReplyView> = 
     myVote: null,
     mine: false,
     canDelete: false,
+    canReport: false,
+    reported: false,
+    held: false,
     more: false,
     ...extra,
   };
@@ -48,7 +54,7 @@ function topic(id: string): TopicSummary {
     forumId: 'f',
     kind: 'text',
     title: id,
-    author: { name: 'Ruth', creator: false, tier: null },
+    author: { person: null, name: 'Ruth', creator: false, tier: null },
     createdAt: '2026-12-18T10:00:00.000Z',
     replyCount: 0,
     lastReplyAt: null,
@@ -64,12 +70,41 @@ function topic(id: string): TopicSummary {
     pinned: false,
     closed: false,
     answered: false,
+    reported: false,
+    held: false,
   };
 }
 
 const ids = (view: RepliesView) => view.replies.map((entry) => entry.id);
 
 describe('the paths of the forum', () => {
+  it('reports a topic or one of its answers, and decides in the studio', () => {
+    expect(forumPaths.report('c', 't', null)).toBe('/v1/creators/c/forum/topics/t/report');
+    expect(forumPaths.report('c', 't', 'r')).toBe('/v1/creators/c/forum/topics/t/replies/r/report');
+    expect(forumPaths.removeReported('c', 'm')).toBe(
+      '/v1/creators/c/studio/forum/reports/m/remove',
+    );
+    expect(forumPaths.dismissReport('c', 'm')).toBe(
+      '/v1/creators/c/studio/forum/reports/m/dismiss',
+    );
+  });
+
+  it('keeps the filter and decides what waits in the studio', () => {
+    expect(forumPaths.moderation('c')).toBe('/v1/creators/c/studio/forum/moderation');
+    expect(forumPaths.held('c')).toBe('/v1/creators/c/studio/forum/held');
+    expect(forumPaths.releaseHeld('c', 'topic', 't')).toBe(
+      '/v1/creators/c/studio/forum/held/topic/t/release',
+    );
+    expect(forumPaths.declineHeld('c', 'reply', 'r')).toBe(
+      '/v1/creators/c/studio/forum/held/reply/r/decline',
+    );
+  });
+
+  it('reads the word list one entry per line, without the empty ones', () => {
+    expect(wordsFromText('  Werbung \n\n gratis Kurs\r\n\n')).toEqual(['Werbung', 'gratis Kurs']);
+    expect(wordsFromText('')).toEqual([]);
+  });
+
   it('asks for the period only with «Beste», and for a cursor only when there is one', () => {
     expect(
       forumPaths.topics('c', { forum: null, order: 'popular', period: 'week', cursor: null }),
@@ -233,6 +268,7 @@ describe('summaryPart', () => {
       votesDown: 0,
       canReply: false,
       canVote: false,
+      canReport: false,
       canDelete: false,
       canModerate: true,
       canChooseAnswer: true,
@@ -250,5 +286,16 @@ describe('summaryPart', () => {
       replyCount: 2,
     });
     expect(entry).not.toHaveProperty('body');
+  });
+});
+
+describe('«Stummschalten» (F-95 point 4)', () => {
+  it("sends a mute of 1, 7 or 30 days, or the page's block", () => {
+    expect(RESTRAINT_CHOICES.map(restraintBody)).toEqual([
+      { kind: 'muted', days: 1 },
+      { kind: 'muted', days: 7 },
+      { kind: 'muted', days: 30 },
+      { kind: 'blocked' },
+    ]);
   });
 });

@@ -90,38 +90,91 @@ export function ReviewCard({ target, drawnId }: { target: ContentRef; drawnId: s
                 [t('review.tagline'), text(review.tagline)],
                 [t('review.about'), text(review.about)],
               ]
-            : review.type === 'comment'
+            : review.type === 'forum_topic'
               ? [
-                  [t('review.underPost'), review.postTitle],
-                  [
-                    t('review.author'),
-                    t('review.commentAuthorOf', {
-                      author: review.author,
-                      answer: review.parentId === null ? 'no' : 'yes',
-                    }),
-                  ],
-                  [t('review.written'), when(review.createdAt)],
-                  [
-                    t('review.comment'),
-                    review.body === null ? (
-                      <span className={own.quiet}>{t('review.commentDeleted')}</span>
-                    ) : (
-                      text(review.body)
-                    ),
-                  ],
-                ]
-              : [
+                  [t('review.forum'), review.forumName],
                   [t('review.author'), t('review.authorOf', { author: review.author })],
                   [t('review.written'), when(review.createdAt)],
                   [
-                    t('review.message'),
-                    review.body === null ? (
-                      <span className={own.quiet}>{t('review.senderDeleted')}</span>
+                    t('review.postTitle'),
+                    review.title === null ? (
+                      <span className={own.quiet}>{t('review.forumDeleted')}</span>
                     ) : (
-                      text(review.body)
+                      review.title
                     ),
                   ],
-                ];
+                  review.body === null || review.body === ''
+                    ? null
+                    : [t('review.text'), text(review.body)],
+                  review.linkUrl === null ? null : [t('review.link'), review.linkUrl],
+                  review.pollOptions.length === 0
+                    ? null
+                    : [
+                        t('review.poll'),
+                        <ul key="poll">
+                          {review.pollOptions.map((option, index) => (
+                            <li key={index}>{option}</li>
+                          ))}
+                        </ul>,
+                      ],
+                ]
+              : review.type === 'forum_reply'
+                ? [
+                    [
+                      t('review.inTopic'),
+                      review.topicTitle ?? (
+                        <span className={own.quiet}>{t('review.topicDeleted')}</span>
+                      ),
+                    ],
+                    [
+                      t('review.author'),
+                      t('review.commentAuthorOf', {
+                        author: review.author,
+                        answer: review.parentId === null ? 'no' : 'yes',
+                      }),
+                    ],
+                    [t('review.written'), when(review.createdAt)],
+                    [
+                      t('review.forumReply'),
+                      review.body === null ? (
+                        <span className={own.quiet}>{t('review.forumDeleted')}</span>
+                      ) : (
+                        text(review.body)
+                      ),
+                    ],
+                  ]
+                : review.type === 'comment'
+                  ? [
+                      [t('review.underPost'), review.postTitle],
+                      [
+                        t('review.author'),
+                        t('review.commentAuthorOf', {
+                          author: review.author,
+                          answer: review.parentId === null ? 'no' : 'yes',
+                        }),
+                      ],
+                      [t('review.written'), when(review.createdAt)],
+                      [
+                        t('review.comment'),
+                        review.body === null ? (
+                          <span className={own.quiet}>{t('review.commentDeleted')}</span>
+                        ) : (
+                          text(review.body)
+                        ),
+                      ],
+                    ]
+                  : [
+                      [t('review.author'), t('review.authorOf', { author: review.author })],
+                      [t('review.written'), when(review.createdAt)],
+                      [
+                        t('review.message'),
+                        review.body === null ? (
+                          <span className={own.quiet}>{t('review.senderDeleted')}</span>
+                        ) : (
+                          text(review.body)
+                        ),
+                      ],
+                    ];
     body = (
       <>
         <Facts rows={rows} />

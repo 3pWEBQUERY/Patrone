@@ -26,7 +26,8 @@ import type { ConvertedView } from '../studio/income';
 
 export type PlatformRole = 'admin' | 'moderator';
 
-export type ContentType = 'page' | 'post' | 'product' | 'message' | 'comment';
+export type ContentType =
+  'page' | 'post' | 'product' | 'message' | 'comment' | 'forum_topic' | 'forum_reply';
 
 export interface ContentRef {
   readonly type: ContentType;
@@ -176,6 +177,34 @@ export type ReviewView =
       readonly postId: string;
       readonly postTitle: string;
       /** An answer: the comment it answers. */
+      readonly parentId: string | null;
+      readonly files: readonly ReviewFile[];
+      readonly lockedAt: string | null;
+    }
+  | {
+      /** A topic in the page's forum (F-95). */
+      readonly type: 'forum_topic';
+      readonly author: 'fan' | 'creator';
+      /** Null once deleted, also with the account of its author. */
+      readonly title: string | null;
+      readonly body: string | null;
+      readonly linkUrl: string | null;
+      readonly pollOptions: readonly string[];
+      readonly createdAt: string;
+      /** The area it stands in. */
+      readonly forumName: string;
+      readonly files: readonly ReviewFile[];
+      readonly lockedAt: string | null;
+    }
+  | {
+      /** An answer in the page's forum (F-95). */
+      readonly type: 'forum_reply';
+      readonly author: 'fan' | 'creator';
+      readonly body: string | null;
+      readonly createdAt: string;
+      readonly topicId: string;
+      /** Null once the topic is deleted. */
+      readonly topicTitle: string | null;
       readonly parentId: string | null;
       readonly files: readonly ReviewFile[];
       readonly lockedAt: string | null;

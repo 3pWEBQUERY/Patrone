@@ -372,3 +372,159 @@ export function forumRulesProblem(rules: readonly string[]): ForumRulesProblem |
 export function mayChooseAnswer(viewer: { team: boolean; isAuthor: boolean }): boolean {
   return viewer.team || viewer.isAuthor;
 }
+
+// ── Reports in the forum (F-95 point 1) ────────────────────────────────
+
+/**
+ * Why a fan reports a topic or an answer, and so where the report goes:
+ * against the rules of the page to its team, illegal to the moderation of
+ * Aera (F-49).
+ */
+export const FORUM_REPORT_GROUNDS = ['rules', 'illegal'] as const;
+export type ForumReportGround = (typeof FORUM_REPORT_GROUNDS)[number];
+
+export function isForumReportGround(value: string): value is ForumReportGround {
+  return (FORUM_REPORT_GROUNDS as readonly string[]).includes(value);
+}
+
+/** A report to the team: open, or closed by removing the content or dismissing it. */
+export const FORUM_REPORT_STATUSES = ['open', 'removed', 'dismissed'] as const;
+export type ForumReportStatus = (typeof FORUM_REPORT_STATUSES)[number];
+
+/** The team's queue shows so many open reports at once, oldest first. */
+export const FORUM_REPORTS_PAGE_SIZE = 50;
+
+// ── Held back for the team (F-95 points 2 and 3) ───────────────────────
+
+/**
+ * The word list of the automatic filter: entries the team keeps, each a
+ * word or a few words on one line.
+ */
+export const FORUM_FILTER_WORDS_MAX = 100;
+export const FORUM_FILTER_WORD_MAX_LENGTH = 50;
+
+export type ForumFilterWordsProblem = 'too_many' | 'too_long' | 'not_a_word';
+
+/** Letters and digits make a word; everything else parts them. */
+const WORD = /[\p{L}\p{N}]+/gu;
+
+/** A text as the filter reads it: whole words, whatever the case, ß as ss. */
+function wordsOf(text: string): string[] {
+  return text.normalize('NFKC').toLowerCase().replaceAll('ß', 'ss').match(WORD) ?? [];
+}
+
+/**
+ * The list as typed, each entry on one line; empty ones and repeats
+ * (whatever the case) are left out, the first kept.
+ */
+export function normalizeFilterWords(words: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const kept: string[] = [];
+  for (const word of words) {
+    const line = singleLine(word);
+    if (line === '') continue;
+    const key = wordsOf(line).join(' ') || line;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(line);
+  }
+  return kept;
+}
+
+export function filterWordsProblem(words: readonly string[]): ForumFilterWordsProblem | null {
+  const normalized = normalizeFilterWords(words);
+  if (normalized.length > FORUM_FILTER_WORDS_MAX) return 'too_many';
+  if (normalized.some((word) => lengthOf(word) > FORUM_FILTER_WORD_MAX_LENGTH)) return 'too_long';
+  // An entry without letters or digits would never be found.
+  return normalized.some((word) => wordsOf(word).length === 0) ? 'not_a_word' : null;
+}
+
+/**
+ * The entries of the list found in these texts: as whole words, whatever
+ * the case, an entry of several words as those words one after another.
+ * «Werbung» finds «WERBUNG!» but not «Werbungen».
+ */
+export function filterHits(texts: readonly string[], words: readonly string[]): string[] {
+  const read = texts.map((text) => wordsOf(text));
+  return words.filter((word) => {
+    const wanted = wordsOf(word);
+    if (wanted.length === 0) return false;
+    return read.some((tokens) => {
+      for (let start = 0; start + wanted.length <= tokens.length; start += 1) {
+        if (wanted.every((token, index) => tokens[start + index] === token)) return true;
+      }
+      return false;
+    });
+  });
+}
+
+/**
+ * Why a topic or an answer waits for the team before others see it: a word
+ * of the filter in it, or the first one its author writes in this forum.
+ * What the team writes never waits.
+ */
+export const FORUM_HOLD_REASONS = ['filter', 'first_post'] as const;
+export type ForumHoldReason = (typeof FORUM_HOLD_REASONS)[number];
+
+export interface ForumHoldInput {
+  /** Written by the page's team. */
+  readonly team: boolean;
+  /** «Automatischer Filter» is on. */
+  readonly filter: boolean;
+  readonly words: readonly string[];
+  /** Everything written: title, text, link, answers of a poll. */
+  readonly texts: readonly string[];
+  /** «Neue Mitglieder: erster Beitrag wird geprüft» is on. */
+  readonly firstPostReview: boolean;
+  /** Something of the author's was shown in this forum before. */
+  readonly shownBefore: boolean;
+}
+
+export function forumHoldReason(input: ForumHoldInput): ForumHoldReason | null {
+  if (input.team) return null;
+  if (input.filter && filterHits(input.texts, input.words).length > 0) return 'filter';
+  if (input.firstPostReview && !input.shownBefore) return 'first_post';
+  return null;
+}
+
+/** The team's list of what waits shows so many at once, oldest first. */
+export const FORUM_HELD_PAGE_SIZE = 50;
+
+/**
+ * The team keeps a person out of the forum (F-95 point 4): the page's block,
+ * which holds in the inbox too, until the team lifts it, or «Stummschalten»,
+ * in the forum only, for one of these numbers of days. Either way the person
+ * still reads, but writes, votes and chooses nothing.
+ */
+export const FORUM_MUTE_DAYS = [1, 7, 30] as const;
+export type ForumMuteDays = (typeof FORUM_MUTE_DAYS)[number];
+
+export function isForumMuteDays(days: number): days is ForumMuteDays {
+  return (FORUM_MUTE_DAYS as readonly number[]).includes(days);
+}
+
+/** The end of a mute set now: so many whole days of 24 hours later. */
+export function forumMuteUntil(now: Date, days: ForumMuteDays): Date {
+  return new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
+export type ForumRestraint =
+  { readonly kind: 'blocked' } | { readonly kind: 'muted'; readonly until: Date };
+
+/**
+ * What keeps a person from writing in the forum now: the block first, as it
+ * has no end; a mute only until its end. Null for the free.
+ */
+export function forumRestraintOf(
+  input: { readonly blocked: boolean; readonly mutedUntil: Date | null },
+  now: Date,
+): ForumRestraint | null {
+  if (input.blocked) return { kind: 'blocked' };
+  if (input.mutedUntil !== null && input.mutedUntil.getTime() > now.getTime()) {
+    return { kind: 'muted', until: input.mutedUntil };
+  }
+  return null;
+}
+
+/** The team's list of whom it keeps out shows so many at once. */
+export const FORUM_RESTRAINTS_PAGE_SIZE = 100;

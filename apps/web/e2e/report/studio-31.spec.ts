@@ -486,7 +486,7 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     caret: 'initial',
   });
 
-  // The forum (parts 6a and 6b-1, image 7, F-94, F-95): an open area and one
+  // The forum (parts 6a, 6b-1 and 6b-2, image 7, F-94, F-95): an open area and one
   // for «Atelier», rules and labels, a pinned announcement, a poll and a topic
   // of the team, a member's question with answers and the one chosen.
   const team = { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN };
@@ -618,10 +618,54 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     { headers: fanHeaders, data: { replyId: answerId } },
   );
   expect(chosen.status(), 'chosen answer').toBe(200);
+  // Part 6b-2a: another member's topic, reported to the team as in image 7.
+  const other = await newPerson(
+    page.context().browser() ??
+      (() => {
+        throw new Error('no browser');
+      })(),
+    'bericht-forum-sarah',
+    { width, height: width === 1440 ? 900 : 844 },
+    userAgent,
+  );
+  const sarah = await personOn(other.page);
+  await makeFan(sarah.userId, creator.creatorId, tier);
+  const sarahHeaders = { 'x-csrf-token': sarah.csrfToken, origin: WEB_ORIGIN };
+  const sarahNamed = await other.page.request.put('/v1/me/profile', {
+    headers: sarahHeaders,
+    data: { displayName: 'Sarah R.' },
+  });
+  expect(sarahNamed.status(), 'display name').toBe(200);
+  const preset = await startTopic(sarahHeaders, other.page.request, {
+    forumId: areaIds.Allgemein,
+    kind: 'text',
+    labelId: labelIds.Frage,
+    title: 'Preset-Paket auf dem Handy nutzen?',
+    body: 'Günstige Presets gibt es in meinem Shop, Link im Profil.',
+  });
+  // Part 6b-2b: both switches on, as in image 7, and an answer the filter holds.
+  const moderated = await page.request.put(
+    `/v1/creators/${creator.creatorId}/studio/forum/moderation`,
+    { headers: team, data: { filter: true, words: ['Shop', 'Gratis'], firstPostReview: true } },
+  );
+  expect(moderated.status(), 'moderation').toBe(200);
+  const held = await other.page.request.post(
+    `/v1/creators/${creator.creatorId}/forum/topics/${question}/replies`,
+    { headers: sarahHeaders, data: { body: 'Im Shop gibt es das Licht-Paket heute gratis dazu.' } },
+  );
+  expect(held.status(), 'held answer').toBe(201);
+  expect(((await held.json()) as { held: boolean }).held, 'held').toBe(true);
+  await other.page.context().close();
+  const reported = await asker.page.request.post(
+    `/v1/creators/${creator.creatorId}/forum/topics/${preset}/report`,
+    { headers: fanHeaders, data: { ground: 'rules', description: 'Werbung für einen Shop.' } },
+  );
+  expect(reported.status(), 'report').toBe(201);
 
   await page.goto('/studio/community');
   await page.addStyleTag({ content: HIDE_TOASTS });
-  await expect(page.locator('article[data-topic]')).toHaveCount(4);
+  await expect(page.locator('article[data-topic]')).toHaveCount(5);
+  await expect(page.locator('[data-forum-mark="reported"]')).toHaveCount(1);
   await page.waitForTimeout(400);
   await page.evaluate(() => document.fonts.ready);
   {
@@ -635,11 +679,55 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     });
     if (width === 1440) await pair(page, 'forum', '07-community-forum', shot);
   }
+  // The team's queue with the report.
+  await page
+    .locator('[data-studio-forum-moderation]')
+    .getByRole('button', { name: 'Meldungen prüfen' })
+    .click();
+  await expect(page.locator('[data-queued-report]')).toHaveCount(1);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}forum-meldungen-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Meldungen prüfen' })).toBeHidden();
+  // What waits for release.
+  await page
+    .locator('[data-studio-forum-moderation]')
+    .getByRole('button', { name: 'Beiträge prüfen, die auf Freigabe warten' })
+    .click();
+  await expect(page.locator('[data-held-item]')).toHaveCount(1);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}forum-freigeben-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Beiträge freigeben' })).toBeHidden();
+  // Part 6b-2c: «Stummschalten» on a fan's topic, 7 days chosen.
+  await page.getByRole('link', { name: 'Preset-Paket auf dem Handy nutzen?' }).click();
+  await page.locator('[data-forum-restrain="topic"]').click();
+  const restrain = page.getByRole('dialog', { name: /stummschalten$/ });
+  await restrain.getByRole('radio', { name: '7 Tage' }).check();
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}forum-stummschalten-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
+  await page.keyboard.press('Escape');
+  await expect(restrain).toBeHidden();
 
   // The member on the page: the tab «Forum», then the question with its answers.
   await asker.page.emulateMedia({ reducedMotion: 'reduce' });
   await asker.page.goto(`${pageOrigin(creator.address)}/forum`);
-  await expect(asker.page.locator('article[data-topic]')).toHaveCount(4);
+  await expect(asker.page.locator('article[data-topic]')).toHaveCount(5);
   await asker.page.waitForTimeout(400);
   await asker.page.screenshot({
     path: `${out}forum-fan-${width}-aera.jpg`,

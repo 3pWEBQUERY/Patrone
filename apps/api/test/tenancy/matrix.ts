@@ -356,8 +356,139 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
           url: `${base(world, creatorId)}/forum/media/${world.a.forumPictureId}/complete`,
         })),
     },
+    'POST /v1/creators/:creatorId/forum/topics/:topicId/report': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // A report on A's topic would tell it exists.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${topic(world, creatorId)}/report`,
+          payload: { ground: 'rules', description: 'Stört' },
+        })),
+    },
+    'POST /v1/creators/:creatorId/forum/topics/:topicId/replies/:replyId/report': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).flatMap((creatorId) =>
+          (['rules', 'illegal'] as const).map((ground) => ({
+            method: 'POST' as const,
+            url: `${topic(world, creatorId)}/replies/${world.a.forumReplyId}/report`,
+            payload: { ground, description: 'Stört' },
+          })),
+        ),
+    },
+    'POST /v1/creators/:creatorId/studio/forum/reports/:reportId/remove': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // Deciding A's report from outside would remove the fan's answer.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/forum/reports/${world.a.forumReportId}/remove`,
+          payload: { reason: 'Verstösst gegen die Regeln' },
+        })),
+    },
+    'PUT /v1/creators/:creatorId/studio/forum/moderation': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${base(world, creatorId)}/studio/forum/moderation`,
+          payload: { filter: false, words: ['Wort'] },
+        })),
+    },
+    'POST /v1/creators/:creatorId/studio/forum/held/:kind/:id/release': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // Releasing A's waiting answer from outside would show it to everyone.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/forum/held/reply/${world.a.forumHeldReplyId}/release`,
+        })),
+    },
+    'POST /v1/creators/:creatorId/studio/forum/held/:kind/:id/decline': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/forum/held/reply/${world.a.forumHeldReplyId}/decline`,
+          payload: { reason: 'Verstösst gegen die Regeln' },
+        })),
+    },
+    'PUT /v1/creators/:creatorId/studio/forum/people/:userId/restraint': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // Blocking A's fan from outside would keep them out of A's page.
+      probes: (world) =>
+        both(world).flatMap((creatorId) =>
+          [{ kind: 'blocked' }, { kind: 'muted', days: 30 }].map((payload) => ({
+            method: 'PUT' as const,
+            url: `${base(world, creatorId)}/studio/forum/people/${world.a.fanId}/restraint`,
+            payload,
+          })),
+        ),
+    },
+    'DELETE /v1/creators/:creatorId/studio/forum/people/:userId/restraint': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'DELETE' as const,
+          url: `${base(world, creatorId)}/studio/forum/people/${world.a.fanId}/restraint`,
+        })),
+    },
+    'POST /v1/creators/:creatorId/studio/forum/reports/:reportId/dismiss': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/forum/reports/${world.a.forumReportId}/dismiss`,
+        })),
+    },
   };
   for (const method of ['GET', 'HEAD'] as const) {
+    entries[`${method} /v1/creators/:creatorId/studio/forum/reports`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/studio/forum/reports`,
+        })),
+    };
+    entries[`${method} /v1/creators/:creatorId/studio/forum/people`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/studio/forum/people`,
+        })),
+    };
+    entries[`${method} /v1/creators/:creatorId/studio/forum/people/:userId`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/studio/forum/people/${world.a.fanId}`,
+        })),
+    };
+    entries[`${method} /v1/creators/:creatorId/studio/forum/held`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/studio/forum/held`,
+        })),
+    };
     entries[`${method} /v1/creators/:creatorId/studio/forums`] = {
       tenancy: 'creator',
       auth: 'signed_in',

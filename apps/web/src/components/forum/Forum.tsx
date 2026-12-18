@@ -69,6 +69,7 @@ import {
   type ForumLabel,
   type ForumLimits,
   type ForumMe,
+  type ForumRestraint,
   type ForumsView,
   type MediaStatus,
   type PollView,
@@ -80,6 +81,12 @@ import {
   type TopicView,
   type Vote,
 } from './model';
+import {
+  ForumReportDialog,
+  RestrainDialog,
+  type ForumReportSubject,
+  type RestraintSubject,
+} from './ForumModeration';
 import styles from './Forum.module.css';
 
 /**
@@ -91,6 +98,9 @@ import styles from './Forum.module.css';
  * Part 6b-1 adds the labels with their filter, «Ankündigung», pinned and
  * closed topics, «Beantwortet» with the chosen answer, the rules in
  * «Thema erstellen» and the tier at a fan's name (F-94, F-95).
+ *
+ * Part 6b-2c: a fan the team muted or blocked reads on and is told so; the
+ * team mutes or blocks from a fan's topic or answer (F-95 point 4).
  *
  * The same board stands in the studio («Community», tab «Forum») and in
  * the tab «Forum» of the page. What a viewer reads, starts and answers is
@@ -164,6 +174,8 @@ export function ForumBoard({
   const [open, setOpen] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
   const [note, setNote] = useState('');
+  // Counts up when the team kept someone out from a topic: the card follows.
+  const [refresh, setRefresh] = useState(0);
   // A signal given before the board was there opens it too.
   const seenSignal = useRef(0);
 
@@ -182,7 +194,7 @@ export function ForumBoard({
     return () => {
       current = false;
     };
-  }, [creatorId, error, version]);
+  }, [creatorId, error, version, refresh]);
 
   // The topics of the area and order chosen.
   useEffect(() => {
@@ -403,6 +415,7 @@ export function ForumBoard({
               setNote(t('topic.deleted'));
             }}
             onMe={(me) => setForums((now) => (now === null ? now : { ...now, me }))}
+            onRestrained={() => setRefresh((now) => now + 1)}
           />
         ) : (
           <>
@@ -466,6 +479,7 @@ export function ForumBoard({
                 </Button>
               )}
             </div>
+            {forums.me.restraint !== null && <RestraintNote restraint={forums.me.restraint} />}
             {chosen !== null && chosen.read !== null && (
               <Refusal refusal={chosen.read} place={place} />
             )}
@@ -519,9 +533,10 @@ export function ForumBoard({
           onClose={() => setComposing(false)}
           onPosted={(topic) => {
             setComposing(false);
-            setNote(t('composer.posted'));
+            setNote(topic.held ? t('composer.postedHeld') : t('composer.posted'));
             setForums((now) =>
-              now === null
+              // What waits for the team does not count yet.
+              now === null || topic.held
                 ? now
                 : {
                     ...now,
@@ -558,6 +573,27 @@ function Refusal({
         </ButtonLink>
       )}
       {refusal === 'no_entitlement' && place.join}
+    </p>
+  );
+}
+
+/** Told to a fan the team keeps out of writing (F-95 point 4): they read on. */
+function RestraintNote({ restraint }: { restraint: ForumRestraint }) {
+  const t = useTranslations('forum.restraint');
+  const format = useFormatter();
+  return (
+    <p className={styles.refusal} data-forum-restraint={restraint.kind}>
+      <Icon name="lock" />
+      <span>
+        {restraint.kind === 'blocked'
+          ? t('blocked')
+          : t('muted', {
+              date: format.dateTime(new Date(restraint.until), {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }),
+            })}
+      </span>
     </p>
   );
 }
@@ -623,7 +659,15 @@ function TopicMarks({
 }: {
   topic: Pick<
     TopicSummary,
-    'announcement' | 'pinned' | 'label' | 'answered' | 'closed' | 'kind' | 'locked'
+    | 'announcement'
+    | 'pinned'
+    | 'label'
+    | 'answered'
+    | 'closed'
+    | 'kind'
+    | 'locked'
+    | 'reported'
+    | 'held'
   >;
   area: string | null;
 }) {
@@ -647,6 +691,16 @@ function TopicMarks({
       {topic.label !== null && (
         <span className={styles.chip} data-forum-label={topic.label.name}>
           {topic.label.name}
+        </span>
+      )}
+      {topic.held && (
+        <span className={styles.chipHeld} data-forum-mark="held">
+          {t('marks.held')}
+        </span>
+      )}
+      {topic.reported && (
+        <span className={styles.chipReported} data-forum-mark="reported">
+          {t('marks.reported')}
         </span>
       )}
       {topic.answered && (
@@ -888,6 +942,7 @@ function TopicDetail({
   onDeleted,
   onChanged,
   onMe,
+  onRestrained,
 }: {
   topicId: string;
   place: ForumPlace;
@@ -899,6 +954,8 @@ function TopicDetail({
   /** The topic changed its marks or answer: the list follows. */
   onChanged: (topic: TopicView) => void;
   onMe: (me: ForumMe) => void;
+  /** The team muted, blocked or let write again: its card follows. */
+  onRestrained: () => void;
 }) {
   const t = useTranslations('forum');
   const common = useTranslations('common');
@@ -908,6 +965,8 @@ function TopicDetail({
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [reporting, setReporting] = useState<ForumReportSubject | null>(null);
+  const [restraining, setRestraining] = useState<RestraintSubject | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -1070,18 +1129,50 @@ function TopicDetail({
           onNote={setNote}
         />
       )}
-      {(topic.canModerate || (topic.mine && labels.length > 0)) && (
+      {(topic.canModerate || (topic.mine && labels.length > 0 && me.restraint === null)) && (
         <TopicTools
           topic={topic}
           labels={labels}
           onMark={(change, done) => void mark(change, done)}
         />
       )}
-      {topic.canDelete && (
+      {(topic.canDelete || topic.canReport || topic.author.person !== null) && (
         <p className={styles.detailActions}>
-          <TextButton danger onClick={() => setDeleting(true)}>
-            {t('topic.delete')}
-          </TextButton>
+          {topic.canDelete && (
+            <TextButton danger onClick={() => setDeleting(true)}>
+              {t('topic.delete')}
+            </TextButton>
+          )}
+          {topic.author.person !== null && csrfToken !== null && (
+            <TextButton
+              aria-haspopup="dialog"
+              aria-label={t('restraint.actionLabel', { name: topic.author.name ?? t('gone') })}
+              data-forum-restrain="topic"
+              onClick={() =>
+                setRestraining({
+                  userId: topic.author.person ?? '',
+                  name: topic.author.name ?? t('gone'),
+                })
+              }
+            >
+              {t('restraint.action')}
+            </TextButton>
+          )}
+          {topic.canReport && (
+            <TextButton
+              aria-haspopup="dialog"
+              aria-label={t('report.topicLabel', { title: topic.title })}
+              data-forum-report="topic"
+              onClick={() => setReporting({ topicId, replyId: null, name: topic.title })}
+            >
+              {t('report.action')}
+            </TextButton>
+          )}
+        </p>
+      )}
+      {topic.held && (
+        <p className={styles.refusal} data-forum-held="">
+          <span>{t('topic.heldNote')}</span>
         </p>
       )}
       {topic.closed && (
@@ -1096,6 +1187,8 @@ function TopicDetail({
         me={me}
         limits={limits}
         onChoose={(replyId) => void choose(replyId)}
+        onReport={setReporting}
+        onRestrain={setRestraining}
         onMe={onMe}
         onCount={(delta, deleted) => {
           const next = { ...topic, replyCount: Math.max(0, topic.replyCount + delta) };
@@ -1112,6 +1205,30 @@ function TopicDetail({
       <p className="sr-only" role="status">
         {note}
       </p>
+      {reporting !== null && (
+        <ForumReportDialog
+          key={`${reporting.topicId}:${reporting.replyId ?? ''}`}
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          signInUrl={place.signInUrl}
+          subject={reporting}
+          onClose={() => setReporting(null)}
+        />
+      )}
+      {restraining !== null && csrfToken !== null && (
+        <RestrainDialog
+          key={restraining.userId}
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          subject={restraining}
+          onClose={() => setRestraining(null)}
+          onDone={(text) => {
+            setRestraining(null);
+            setNote(text);
+            onRestrained();
+          }}
+        />
+      )}
       {deleting && (
         <Dialog
           open
@@ -1333,6 +1450,8 @@ function Replies({
   me,
   limits,
   onChoose,
+  onReport,
+  onRestrain,
   onMe,
   onCount,
 }: {
@@ -1342,6 +1461,10 @@ function Replies({
   limits: ForumLimits;
   /** Marks an answer as the one that answers the topic, or takes the mark back. */
   onChoose: (replyId: string | null) => void;
+  /** «Melden» on an answer (F-95). */
+  onReport: (subject: ForumReportSubject) => void;
+  /** «Stummschalten» on a fan's answer, for the team (F-95 point 4). */
+  onRestrain: (subject: RestraintSubject) => void;
   onMe: (me: ForumMe) => void;
   /** The number of answers changed; with the id of a deleted one. */
   onCount: (delta: number, deleted?: string) => void;
@@ -1416,8 +1539,12 @@ function Replies({
       now === null ? { replies: [result.data], next: null } : withReply(now, result.data),
     );
     setAnswering(null);
-    onCount(1);
-    setNote(t('sent'));
+    // What waits for the team does not count yet.
+    if (result.data.held) setNote(t('sentHeld'));
+    else {
+      onCount(1);
+      setNote(t('sent'));
+    }
     return { ok: true };
   }
 
@@ -1461,6 +1588,22 @@ function Replies({
             me={me}
             onAnswer={() => setAnswering(node.reply.id)}
             onChoose={onChoose}
+            onReport={() =>
+              onReport({
+                topicId: topic.id,
+                replyId: node.reply.id,
+                name: t('reportName', { name: node.reply.author.name ?? forumT('gone') }),
+              })
+            }
+            onRestrain={
+              node.reply.author.person === null
+                ? null
+                : () =>
+                    onRestrain({
+                      userId: node.reply.author.person ?? '',
+                      name: node.reply.author.name ?? forumT('gone'),
+                    })
+            }
             onDelete={() => setDeleting(node.reply)}
             onVoted={(change) => voted(node.reply.id, change)}
             onBranch={() => void branch(node.reply.id)}
@@ -1519,8 +1662,12 @@ function Replies({
             {forumT('signInAction')}
           </ButtonLink>
         </p>
+      ) : me.restraint !== null ? (
+        <RestraintNote restraint={me.restraint} />
       ) : (
-        !topic.canReply && !topic.closed && <p className={styles.note}>{t('refused')}</p>
+        !topic.canReply &&
+        !topic.closed &&
+        !topic.held && <p className={styles.note}>{t('refused')}</p>
       )}
       {view === null ? (
         loading && <p className={styles.note}>{forumT('loading')}</p>
@@ -1568,6 +1715,8 @@ function Reply({
   me,
   onAnswer,
   onChoose,
+  onReport,
+  onRestrain,
   onDelete,
   onVoted,
   onBranch,
@@ -1579,12 +1728,16 @@ function Reply({
   me: ForumMe;
   onAnswer: () => void;
   onChoose: (replyId: string | null) => void;
+  onReport: () => void;
+  /** For the team, on a fan's answer; null otherwise. */
+  onRestrain: (() => void) | null;
   onDelete: () => void;
   onVoted: (change: { score: number; myVote: Vote }) => void;
   onBranch: () => void;
   onNote: (text: string) => void;
 }) {
   const t = useTranslations('forum.reply');
+  const marks = useTranslations('forum.marks');
   const there = reply.body !== null;
   const vote = useVote(
     forumPaths.replyVote(place.creatorId, topic.id, reply.id),
@@ -1610,6 +1763,16 @@ function Reply({
       <p className={styles.replyHead}>
         <AuthorName author={reply.author} />
         <When at={reply.createdAt} />
+        {reply.held && (
+          <span className={styles.chipHeld} data-forum-mark="held">
+            {marks('held')}
+          </span>
+        )}
+        {reply.reported && (
+          <span className={styles.chipReported} data-forum-mark="reported">
+            {marks('reported')}
+          </span>
+        )}
       </p>
       {there ? (
         <p className={styles.replyBody}>{reply.body}</p>
@@ -1628,10 +1791,10 @@ function Reply({
             onVote={(value) => void vote(value)}
           />
         )}
-        {there && topic.canReply && place.csrfToken !== null && deeper && (
+        {there && !reply.held && topic.canReply && place.csrfToken !== null && deeper && (
           <TextButton onClick={onAnswer}>{t('answer')}</TextButton>
         )}
-        {there && topic.canChooseAnswer && place.csrfToken !== null && (
+        {there && !reply.held && topic.canChooseAnswer && place.csrfToken !== null && (
           <TextButton data-reply-choose="" onClick={() => onChoose(chosen ? null : reply.id)}>
             {chosen ? t('unchoose') : t('choose')}
           </TextButton>
@@ -1639,6 +1802,26 @@ function Reply({
         {reply.canDelete && (
           <TextButton danger onClick={onDelete}>
             {t('delete')}
+          </TextButton>
+        )}
+        {there && reply.canReport && (
+          <TextButton
+            aria-haspopup="dialog"
+            aria-label={t('reportLabel', { name: reply.author.name ?? '' })}
+            data-forum-report="reply"
+            onClick={onReport}
+          >
+            {t('report')}
+          </TextButton>
+        )}
+        {onRestrain !== null && place.csrfToken !== null && (
+          <TextButton
+            aria-haspopup="dialog"
+            aria-label={t('restrainLabel', { name: reply.author.name ?? '' })}
+            data-forum-restrain="reply"
+            onClick={onRestrain}
+          >
+            {t('restrain')}
           </TextButton>
         )}
         {reply.more && (

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { controversy, popularRank } from '@aera/domain';
-import { DbRuleViolation, translateDbError } from '../src/errors.js';
+import { DbRuleViolation, isUniqueViolation, translateDbError } from '../src/errors.js';
+import { liftForumMute, muteInForum } from '../src/forum-mutes.js';
 import { createCreator, createUser, useDatabase } from './helpers.js';
 
 /** The value, which the test has just made sure is there. */
@@ -712,5 +713,542 @@ describe('the rules of the forum (F-95)', () => {
     await expect(
       s.tenant.forumSettings.update({ where, data: { rules: [] } }),
     ).resolves.toMatchObject({ rules: [] });
+  });
+});
+
+describe('reports to the team (F-95 point 1)', () => {
+  async function reportOf(
+    s: Scene,
+    topicId: string,
+    reporterId: string,
+    data: Partial<{ replyId: string; description: string; status: 'open' | 'removed' }> = {},
+  ) {
+    return s.tenant.forumReport.create({
+      data: {
+        creatorId: s.creatorId,
+        topicId,
+        reporterId,
+        description: data.description ?? 'Werbung für einen Shop.',
+        ...(data.replyId === undefined ? {} : { replyId: data.replyId }),
+        ...(data.status === undefined ? {} : { status: data.status }),
+      },
+    });
+  }
+
+  it('takes one open report per person on a topic or an answer that is shown', async () => {
+    const s = await scene();
+    const reporter = await createUser(ctx.client);
+    const shown = await topic(s);
+    const answer = await reply(s, shown.id);
+    const first = await reportOf(s, shown.id, reporter.id);
+    expect(first).toMatchObject({ status: 'open', decision: null, closedAt: null, closedBy: null });
+    // The same person, the same topic: once while it is open.
+    const twice = await reportOf(s, shown.id, reporter.id).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(isUniqueViolation(twice, 'forum_reports_open_topic')).toBe(true);
+    // An answer in it is another target.
+    await reportOf(s, shown.id, reporter.id, { replyId: answer.id });
+    const again = await reportOf(s, shown.id, reporter.id, { replyId: answer.id }).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(isUniqueViolation(again, 'forum_reports_open_reply')).toBe(true);
+    // Someone else may report it too.
+    await reportOf(s, shown.id, (await createUser(ctx.client)).id);
+
+    // Starts open, with words, and on what is still shown.
+    expect(await ruleOf(reportOf(s, shown.id, reporter.id, { status: 'removed' }))).toBe(
+      'forumChange',
+    );
+    expect(
+      await checkOf(reportOf(s, (await topic(s)).id, reporter.id, { description: '   ' })),
+    ).toContain('forum_reports_description');
+    const gone = await topic(s, { title: 'Wird gelöscht' });
+    await s.tenant.forumTopic.update({
+      where: { creatorId_id: { creatorId: s.creatorId, id: gone.id } },
+      data: { removedAt: new Date(), title: null, body: null },
+    });
+    expect(await ruleOf(reportOf(s, gone.id, reporter.id))).toBe('forumChange');
+    const removedAnswer = await reply(s, shown.id, { body: 'Wird gelöscht.' });
+    await s.tenant.forumReply.update({
+      where: { creatorId_id: { creatorId: s.creatorId, id: removedAnswer.id } },
+      data: { removedAt: new Date(), body: null },
+    });
+    expect(await ruleOf(reportOf(s, shown.id, reporter.id, { replyId: removedAnswer.id }))).toBe(
+      'forumChange',
+    );
+    // An answer of another topic is no answer of this one.
+    const elsewhere = await reply(s, (await topic(s, { title: 'Anderes' })).id);
+    await expect(reportOf(s, shown.id, reporter.id, { replyId: elsewhere.id })).rejects.toThrow();
+  });
+
+  it('closes once, with the decision for a removal, and keeps what it names', async () => {
+    const s = await scene();
+    const reporter = await createUser(ctx.client);
+    const shown = await topic(s);
+    const open = await reportOf(s, shown.id, reporter.id);
+    const where = { creatorId_id: { creatorId: s.creatorId, id: open.id } };
+    // A removal says why; a dismissal does not.
+    expect(
+      await checkOf(
+        s.tenant.forumReport.update({
+          where,
+          data: { status: 'removed', closedAt: new Date(), closedBy: s.owner.id },
+        }),
+      ),
+    ).toContain('forum_reports_decision');
+    expect(
+      await checkOf(s.tenant.forumReport.update({ where, data: { status: 'dismissed' } })),
+    ).toContain('forum_reports_closed');
+    // What it names stays.
+    expect(
+      await ruleOf(s.tenant.forumReport.update({ where, data: { topicId: (await topic(s)).id } })),
+    ).toBe('forumChange');
+    expect(
+      await ruleOf(s.tenant.forumReport.update({ where, data: { description: 'Anders' } })),
+    ).toBe('forumChange');
+    const closed = await s.tenant.forumReport.update({
+      where,
+      data: { status: 'dismissed', closedAt: new Date(), closedBy: s.owner.id },
+    });
+    expect(closed.status).toBe('dismissed');
+    // Closed is for good.
+    expect(
+      await ruleOf(
+        s.tenant.forumReport.update({
+          where,
+          data: { status: 'open', closedAt: null, closedBy: null },
+        }),
+      ),
+    ).toBe('forumChange');
+    // Once closed, the same person may report it again.
+    await reportOf(s, shown.id, reporter.id, { description: 'Schon wieder Werbung.' });
+  });
+});
+
+describe('the moderation of Aera in the forum (F-95 point 1, F-49)', () => {
+  async function publish(s: Scene) {
+    await s.tenant.page.create({
+      data: { creatorId: s.creatorId, name: 'Mira Vale', publishedAt: new Date(Date.now() - DAY) },
+    });
+  }
+
+  it('reports, locks and unlocks a topic and an answer, and tells their author', async () => {
+    const s = await scene();
+    await publish(s);
+    const moderator = await ctx.client.user.create({
+      data: {
+        email: `mod-forum-${Date.now().toString(36)}@example.test`,
+        platformRole: 'moderator',
+      },
+    });
+    const reporter = await createUser(ctx.client);
+    const shown = await topic(s);
+    const answer = await reply(s, shown.id);
+    await s.tenant.forumTopic.update({
+      where: { creatorId_id: { creatorId: s.creatorId, id: shown.id } },
+      data: { answerReplyId: answer.id, pinnedAt: new Date() },
+    });
+    const replyRef = { type: 'forum_reply' as const, creatorId: s.creatorId, id: answer.id };
+    const topicRef = { type: 'forum_topic' as const, creatorId: s.creatorId, id: shown.id };
+    const report = (target: typeof replyRef | typeof topicRef) =>
+      ctx.db.moderation.report({
+        target,
+        kind: 'report',
+        reason: 'illegal',
+        reporterUserId: reporter.id,
+        description: 'Strafbar.',
+        now: new Date(),
+        dueAt: new Date(Date.now() + DAY),
+      });
+    expect(await report(replyRef)).toMatchObject({ status: 'created' });
+    expect(await ctx.db.moderation.noticeOf(replyRef)).toMatchObject({
+      email: s.fan.email,
+      name: 'Eine Softbox reicht.',
+    });
+    expect(await ctx.db.moderation.noticeOf(topicRef)).toMatchObject({
+      email: s.fan.email,
+      name: 'Welches Licht für ein kleines Zimmer?',
+    });
+
+    // A locked answer no longer answers its topic.
+    expect(
+      await ctx.db.moderation.lock({
+        target: replyRef,
+        reason: 'Strafbar.',
+        actorUserId: moderator.id,
+        now: new Date(),
+      }),
+    ).toMatchObject({ status: 'done', closedReports: 1 });
+    const after = await s.tenant.forumTopic.findUniqueOrThrow({
+      where: { creatorId_id: { creatorId: s.creatorId, id: shown.id } },
+    });
+    expect(after.answerReplyId).toBeNull();
+    expect(after.pinnedAt).not.toBeNull();
+    expect(await report(replyRef)).toEqual({ status: 'not_found' });
+
+    // A locked topic is pinned no longer; its answers are out of reach too.
+    const other = await reply(s, shown.id, { body: 'Noch eine Antwort.' });
+    await ctx.db.moderation.lock({
+      target: topicRef,
+      reason: 'Strafbar.',
+      actorUserId: moderator.id,
+      now: new Date(),
+    });
+    const locked = await s.tenant.forumTopic.findUniqueOrThrow({
+      where: { creatorId_id: { creatorId: s.creatorId, id: shown.id } },
+    });
+    expect(locked.lockedAt).not.toBeNull();
+    expect(locked.pinnedAt).toBeNull();
+    expect(await report({ type: 'forum_reply', creatorId: s.creatorId, id: other.id })).toEqual({
+      status: 'not_found',
+    });
+    expect(await report(topicRef)).toEqual({ status: 'not_found' });
+
+    // The lock stays with the moderation: the page cannot lift it.
+    await expect(
+      s.tenant.forumTopic.update({
+        where: { creatorId_id: { creatorId: s.creatorId, id: shown.id } },
+        data: { lockedAt: null },
+      }),
+    ).rejects.toThrow();
+    expect(
+      await ctx.db.moderation.unlock({
+        target: topicRef,
+        reason: 'Doch erlaubt.',
+        actorUserId: moderator.id,
+        now: new Date(),
+      }),
+    ).toMatchObject({ status: 'done' });
+    expect(await report(topicRef)).toMatchObject({ status: 'created' });
+  });
+});
+
+describe('what waits for the team (F-95 points 2 and 3)', () => {
+  const at = new Date();
+  const held = { heldAt: at, heldReason: 'filter' as const };
+
+  async function waiting(s: Scene) {
+    return s.tenant.forumTopic.create({
+      data: {
+        creatorId: s.creatorId,
+        forumId: s.forum.id,
+        authorId: s.fan.id,
+        asCreator: false,
+        kind: 'poll',
+        title: 'Wartet auf das Team',
+        body: '',
+        ...held,
+      },
+    });
+  }
+
+  it('keeps up to 100 words of one line and up to 50 characters', async () => {
+    const s = await scene();
+    const where = { creatorId: s.creatorId };
+    const settings = await s.tenant.forumSettings.create({
+      data: { creatorId: s.creatorId, filterOn: true, filterWords: ['Werbung', 'gratis Geld'] },
+    });
+    expect(settings).toMatchObject({ filterOn: true, firstPostReview: false, rules: [] });
+    for (const filterWords of [
+      Array.from({ length: 101 }, (_, i) => `wort${i}`),
+      [''],
+      [' Werbung'],
+      ['zwei\nZeilen'],
+      ['x'.repeat(51)],
+    ]) {
+      expect(
+        await checkOf(s.tenant.forumSettings.update({ where, data: { filterWords } })),
+      ).toContain('forum_settings_filter_words_valid');
+    }
+    await expect(
+      s.tenant.forumSettings.update({
+        where,
+        data: { filterWords: Array.from({ length: 100 }, () => 'x'.repeat(50)) },
+      }),
+    ).resolves.toMatchObject({ filterOn: true });
+  });
+
+  it('holds with a reason, never what the team writes', async () => {
+    const s = await scene();
+    expect(
+      await checkOf(
+        s.tenant.forumTopic.create({
+          data: {
+            creatorId: s.creatorId,
+            forumId: s.forum.id,
+            authorId: s.fan.id,
+            asCreator: false,
+            kind: 'text',
+            title: 'Ohne Grund',
+            body: 'Text',
+            heldAt: at,
+          },
+        }),
+      ),
+    ).toContain('forum_topics_held_valid');
+    expect(
+      await checkOf(
+        s.tenant.forumTopic.create({
+          data: {
+            creatorId: s.creatorId,
+            forumId: s.forum.id,
+            authorId: s.owner.id,
+            asCreator: true,
+            kind: 'text',
+            title: 'Vom Team',
+            body: 'Text',
+            ...held,
+          },
+        }),
+      ),
+    ).toContain('forum_topics_held_valid');
+    const shown = await topic(s);
+    expect(
+      await checkOf(
+        s.tenant.forumReply.create({
+          data: {
+            creatorId: s.creatorId,
+            topicId: shown.id,
+            depth: 0,
+            authorId: s.owner.id,
+            asCreator: true,
+            body: 'Vom Team',
+            ...held,
+          },
+        }),
+      ),
+    ).toContain('forum_replies_held_valid');
+  });
+
+  it('takes no answers, votes, reports or marks while it waits', async () => {
+    const s = await scene();
+    const other = await createUser(ctx.client);
+    const topicWaits = await waiting(s);
+    const option = await s.tenant.forumPollOption.create({
+      data: { creatorId: s.creatorId, topicId: topicWaits.id, position: 0, label: 'Ja' },
+    });
+    expect(await ruleOf(reply(s, topicWaits.id))).toBe('forumChange');
+    expect(
+      await ruleOf(
+        s.tenant.forumTopicVote.create({
+          data: { creatorId: s.creatorId, topicId: topicWaits.id, userId: other.id, value: 1 },
+        }),
+      ),
+    ).toBe('forumChange');
+    expect(
+      await ruleOf(
+        s.tenant.forumPollVote.create({
+          data: {
+            creatorId: s.creatorId,
+            topicId: topicWaits.id,
+            userId: other.id,
+            optionId: option.id,
+          },
+        }),
+      ),
+    ).toBe('forumChange');
+    expect(
+      await ruleOf(
+        s.tenant.forumReport.create({
+          data: {
+            creatorId: s.creatorId,
+            topicId: topicWaits.id,
+            reporterId: other.id,
+            description: 'Werbung',
+          },
+        }),
+      ),
+    ).toBe('forumChange');
+    const where = { creatorId_id: { creatorId: s.creatorId, id: topicWaits.id } };
+    for (const data of [{ pinnedAt: at }, { closedAt: at }]) {
+      expect(await ruleOf(s.tenant.forumTopic.update({ where, data }))).toBe('forumChange');
+    }
+
+    // An answer that waits: nobody answers it, votes on it, reports it or
+    // takes it as the answer.
+    const shown = await topic(s);
+    const answerWaits = await s.tenant.forumReply.create({
+      data: {
+        creatorId: s.creatorId,
+        topicId: shown.id,
+        depth: 0,
+        authorId: s.fan.id,
+        asCreator: false,
+        body: 'Wartet.',
+        heldAt: at,
+        heldReason: 'first_post',
+      },
+    });
+    expect(await ruleOf(reply(s, shown.id, { parentId: answerWaits.id, depth: 1 }))).toBe(
+      'forumChange',
+    );
+    expect(
+      await ruleOf(
+        s.tenant.forumReplyVote.create({
+          data: { creatorId: s.creatorId, replyId: answerWaits.id, userId: other.id, value: 1 },
+        }),
+      ),
+    ).toBe('forumChange');
+    expect(
+      await ruleOf(
+        s.tenant.forumReport.create({
+          data: {
+            creatorId: s.creatorId,
+            topicId: shown.id,
+            replyId: answerWaits.id,
+            reporterId: other.id,
+            description: 'Werbung',
+          },
+        }),
+      ),
+    ).toBe('forumChange');
+    expect(
+      await ruleOf(
+        s.tenant.forumTopic.update({
+          where: { creatorId_id: { creatorId: s.creatorId, id: shown.id } },
+          data: { answerReplyId: answerWaits.id },
+        }),
+      ),
+    ).toBe('forumChange');
+  });
+
+  it('counts an answer once released, and releases once, while shown to its author', async () => {
+    const s = await scene();
+    const shown = await topic(s);
+    const parent = await reply(s, shown.id);
+    const answerWaits = await s.tenant.forumReply.create({
+      data: {
+        creatorId: s.creatorId,
+        topicId: shown.id,
+        parentId: parent.id,
+        depth: 1,
+        authorId: s.fan.id,
+        asCreator: false,
+        body: 'Wartet.',
+        ...held,
+      },
+    });
+    const counts = async () => ({
+      topic: (
+        await s.tenant.forumTopic.findUniqueOrThrow({
+          where: { creatorId_id: { creatorId: s.creatorId, id: shown.id } },
+        })
+      ).replyCount,
+      parent: (
+        await s.tenant.forumReply.findUniqueOrThrow({
+          where: { creatorId_id: { creatorId: s.creatorId, id: parent.id } },
+        })
+      ).replyCount,
+    });
+    expect(await counts()).toEqual({ topic: 1, parent: 0 });
+    const where = { creatorId_id: { creatorId: s.creatorId, id: answerWaits.id } };
+
+    // Released, it counts; it never waits again.
+    await s.tenant.forumReply.update({ where, data: { heldAt: null, heldReason: null } });
+    expect(await counts()).toEqual({ topic: 2, parent: 1 });
+    expect(await ruleOf(s.tenant.forumReply.update({ where, data: held }))).toBe('forumChange');
+
+    // Declined while it waited: deleted, still held, never counted.
+    const declined = await s.tenant.forumReply.create({
+      data: {
+        creatorId: s.creatorId,
+        topicId: shown.id,
+        depth: 0,
+        authorId: s.fan.id,
+        asCreator: false,
+        body: 'Wartet auch.',
+        ...held,
+      },
+    });
+    const whereDeclined = { creatorId_id: { creatorId: s.creatorId, id: declined.id } };
+    await s.tenant.forumReply.update({
+      where: whereDeclined,
+      data: { removedAt: new Date(), body: null },
+    });
+    expect(await counts()).toEqual({ topic: 2, parent: 1 });
+    expect(
+      await ruleOf(
+        s.tenant.forumReply.update({
+          where: whereDeclined,
+          data: { heldAt: null, heldReason: null },
+        }),
+      ),
+    ).toBe('forumChange');
+
+    // A topic changes its reason only by its release.
+    const topicWaits = await waiting(s);
+    const whereTopic = { creatorId_id: { creatorId: s.creatorId, id: topicWaits.id } };
+    expect(
+      await ruleOf(
+        s.tenant.forumTopic.update({ where: whereTopic, data: { heldReason: 'first_post' } }),
+      ),
+    ).toBe('forumChange');
+    await expect(
+      s.tenant.forumTopic.update({ where: whereTopic, data: { heldAt: null, heldReason: null } }),
+    ).resolves.toMatchObject({ heldAt: null });
+  });
+});
+
+describe('muting in the forum (F-95 point 4)', () => {
+  it('mutes a fan for a while, again with a new end, and lifts it', async () => {
+    const s = await scene();
+    const at = new Date();
+    await muteInForum(s.tenant, {
+      userId: s.fan.id,
+      mutedBy: s.owner.id,
+      until: new Date(at.getTime() + DAY),
+      at,
+    });
+    await muteInForum(s.tenant, {
+      userId: s.fan.id,
+      mutedBy: s.owner.id,
+      until: new Date(at.getTime() + 7 * DAY),
+      at,
+    });
+    const rows = await s.tenant.forumMute.findMany({ where: { userId: s.fan.id } });
+    expect(rows.map((row) => row.mutedUntil.getTime())).toEqual([at.getTime() + 7 * DAY]);
+    // Another page's forum is not muted.
+    const other = await scene();
+    expect(await other.tenant.forumMute.count({ where: { userId: s.fan.id } })).toBe(0);
+    expect(await liftForumMute(other.tenant, s.fan.id)).toBe(false);
+    expect(await liftForumMute(s.tenant, 'keine-person')).toBe(false);
+    expect(await liftForumMute(s.tenant, s.fan.id)).toBe(true);
+    expect(await liftForumMute(s.tenant, s.fan.id)).toBe(false);
+  });
+
+  it('refuses a mute of the team, by someone outside it, or of more than 30 days', async () => {
+    const s = await scene();
+    const at = new Date();
+    const until = new Date(at.getTime() + DAY);
+    expect(
+      await ruleOf(muteInForum(s.tenant, { userId: s.owner.id, mutedBy: s.owner.id, until, at })),
+    ).toBe('forumChange');
+    const stranger = await createUser(ctx.client);
+    expect(
+      await ruleOf(muteInForum(s.tenant, { userId: s.fan.id, mutedBy: stranger.id, until, at })),
+    ).toBe('forumChange');
+    const row = (data: { mutedUntil: Date; createdAt: Date }) =>
+      s.tenant.forumMute.create({
+        data: { creatorId: s.creatorId, userId: s.fan.id, mutedBy: s.owner.id, ...data },
+      });
+    expect(await checkOf(row({ createdAt: at, mutedUntil: at }))).toMatch(
+      /forum_mutes_until_valid/,
+    );
+    expect(
+      await checkOf(row({ createdAt: at, mutedUntil: new Date(at.getTime() + 31 * DAY) })),
+    ).toMatch(/forum_mutes_until_valid/);
+    await row({ createdAt: at, mutedUntil: new Date(at.getTime() + 30 * DAY) });
+    // A mute stays with its page and person.
+    expect(
+      await ruleOf(
+        s.tenant.forumMute.update({
+          where: { creatorId_userId: { creatorId: s.creatorId, userId: s.fan.id } },
+          data: { userId: stranger.id },
+        }),
+      ),
+    ).toBe('forumChange');
   });
 });

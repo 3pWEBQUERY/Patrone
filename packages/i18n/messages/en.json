@@ -2275,7 +2275,9 @@
           "product": "Your product “{name}” is locked",
           "message": "Your message “{name}” is locked",
           "account": "Your Aera account is locked",
-          "comment": "Your comment “{name}” is locked"
+          "comment": "Your comment “{name}” is locked",
+          "forum_topic": "Your topic “{name}” in the forum is locked",
+          "forum_reply": "Your answer “{name}” in the forum is locked"
         },
         "unlock": {
           "page": "Your page “{name}” is unlocked",
@@ -2283,7 +2285,9 @@
           "product": "Your product “{name}” is unlocked",
           "message": "Your message “{name}” is unlocked",
           "account": "Your Aera account is unlocked",
-          "comment": "Your comment “{name}” is released again"
+          "comment": "Your comment “{name}” is released again",
+          "forum_topic": "Your topic “{name}” in the forum is unlocked",
+          "forum_reply": "Your answer “{name}” in the forum is unlocked"
         }
       },
       "body": {
@@ -2293,7 +2297,9 @@
           "product": "Aera’s moderation has locked your product “{name}”. It is no longer offered, and nobody downloads its files any more. You can delete it in “My area”.",
           "message": "Aera’s moderation has locked your message “{name}”. Nobody sees it any more, nor an attachment that belongs to it.",
           "account": "Aera’s moderation has locked your account. You can no longer sign in. If you have a page, fans no longer see it.",
-          "comment": "The moderation of Aera locked your comment “{name}”. Nobody sees it any more, nor the answers to it."
+          "comment": "The moderation of Aera locked your comment “{name}”. Nobody sees it any more, nor the answers to it.",
+          "forum_topic": "The moderation of Aera locked your topic “{name}” in the forum. Nobody sees it any more, nor the answers to it.",
+          "forum_reply": "The moderation of Aera locked your answer “{name}” in the forum. Nobody sees it any more."
         },
         "unlock": {
           "page": "Aera’s moderation has lifted the lock of your page “{name}”. Fans see it again.",
@@ -2301,7 +2307,9 @@
           "product": "Aera’s moderation has lifted the lock of your product “{name}”. It is offered again.",
           "message": "Aera’s moderation has lifted the lock of your message “{name}”. It shows again as it did before.",
           "account": "Aera’s moderation has lifted the lock of your account. You can sign in again.",
-          "comment": "The moderation of Aera lifted the lock of your comment “{name}”. It is shown again as before the lock."
+          "comment": "The moderation of Aera lifted the lock of your comment “{name}”. It is shown again as before the lock.",
+          "forum_topic": "The moderation of Aera lifted the lock of your topic “{name}”. It shows again as it did before.",
+          "forum_reply": "The moderation of Aera lifted the lock of your answer “{name}”. It shows again as it did before."
         }
       },
       "reason": "The moderation’s reason",
@@ -2312,18 +2320,24 @@
       }
     },
     "appealRejected": {
-      "subject": "Your appeal: {type, select, page {your page stays} post {your post stays} product {your product stays} message {your message stays} comment {your comment stays} other {your account stays}} locked",
-      "body": "The moderation of Aera reviewed your appeal. {type, select, page {Your page “{name}”} post {Your post “{name}”} product {Your product “{name}”} message {Your message “{name}”} comment {Your comment “{name}”} other {Your account}} stays locked.",
+      "subject": "Your appeal: {type, select, page {your page stays} post {your post stays} product {your product stays} message {your message stays} comment {your comment stays} forum_topic {your topic stays} forum_reply {your answer stays} other {your account stays}} locked",
+      "body": "The moderation of Aera reviewed your appeal. {type, select, page {Your page “{name}”} post {Your post “{name}”} product {Your product “{name}”} message {Your message “{name}”} comment {Your comment “{name}”} forum_topic {Your topic “{name}”} forum_reply {Your answer “{name}”} other {Your account}} stays locked.",
       "reason": "The moderation’s reason"
     },
     "reportClosed": {
       "subject": "Your report has been dealt with",
       "body": {
-        "locked": "Thank you for your report. The moderation of Aera locked {type, select, page {the page} post {the post} product {the product} message {the message} other {the comment}}{named, select, yes { “{name}”} other {}}.",
-        "dismissed": "Thank you for your report. The moderation of Aera reviewed {type, select, page {the page} post {the post} product {the product} message {the message} other {the comment}}{named, select, yes { “{name}”} other {}} and locked nothing."
+        "locked": "Thank you for your report. The moderation of Aera locked {type, select, page {the page} post {the post} product {the product} message {the message} forum_topic {the topic} forum_reply {the answer} other {the comment}}{named, select, yes { “{name}”} other {}}.",
+        "dismissed": "Thank you for your report. The moderation of Aera reviewed {type, select, page {the page} post {the post} product {the product} message {the message} forum_topic {the topic} forum_reply {the answer} other {the comment}}{named, select, yes { “{name}”} other {}} and locked nothing."
       },
       "private": "Only the person the decision concerns learns its reason.",
       "footer": "This e-mail comes from Aera because you reported something to the moderation."
+    },
+    "forumRemoved": {
+      "subject": "Your {type, select, topic {topic} other {answer}} in the forum of {page} was {outcome, select, declined {not released} other {removed}}",
+      "body": "The team of {page} {outcome, select, declined {did not release} other {removed}} your {type, select, topic {topic} other {answer}} “{name}” {outcome, select, declined {} other {from the forum }}because it breaks the rules of the page.",
+      "reason": "The team’s reason",
+      "footer": "This e-mail comes from Aera because the team of {page} decided about something you wrote in the forum."
     },
     "payoutNotice": {
       "page": "{recipient, select, owner {your page} other {the page}}{named, select, yes { “{name}”} other {}}",
@@ -3248,7 +3262,9 @@
       "product": "Product",
       "message": "Message",
       "user": "Account",
-      "comment": "Comment"
+      "comment": "Comment",
+      "forum_topic": "Forum topic",
+      "forum_reply": "Forum answer"
     },
     "kind": {
       "report": "Report",
@@ -3454,7 +3470,13 @@
       "underPost": "Under the post",
       "commentAuthorOf": "{author, select, fan {Fan} other {Team of the page}}{answer, select, yes {, as a reply} other {}}",
       "comment": "Comment",
-      "commentDeleted": "The comment is deleted. Its text is no longer stored."
+      "commentDeleted": "The comment is deleted. Its text is no longer stored.",
+      "forum": "In the area",
+      "text": "Text",
+      "inTopic": "In the topic",
+      "topicDeleted": "The topic is deleted.",
+      "forumReply": "Answer",
+      "forumDeleted": "Deleted. The text is no longer stored."
     },
     "support": {
       "title": "Support",
@@ -4623,7 +4645,8 @@
       "announcedDone": "Topic marked as an announcement.",
       "unannouncedDone": "Topic is no longer an announcement.",
       "labelDone": "Label saved.",
-      "closedNote": "This topic is closed. Answers, votes and poll votes are no longer possible."
+      "closedNote": "This topic is closed. Answers, votes and poll votes are no longer possible.",
+      "heldNote": "This topic is in review. Everyone sees it once the team releases it. Until then, answers, votes and reports are not possible."
     },
     "poll": {
       "legend": "Poll",
@@ -4661,7 +4684,13 @@
       "unchoose": "Remove the mark",
       "chosen": "Answers the topic",
       "chosenDone": "Marked as the answer. The topic counts as answered.",
-      "unchosenDone": "Mark removed."
+      "unchosenDone": "Mark removed.",
+      "report": "Report",
+      "reportLabel": "Report the answer by {name}",
+      "reportName": "Answer by {name}",
+      "sentHeld": "Answer sent. It is in review and appears for everyone once the team releases it.",
+      "restrain": "Mute",
+      "restrainLabel": "Mute or block {name}"
     },
     "composer": {
       "title": "Start a topic",
@@ -4690,7 +4719,8 @@
       "noLabel": "No label",
       "announcement": "Publish as an announcement",
       "announcementHint": "Announcements carry a label of their own. Only the team can set it.",
-      "rules": "Rules of the forum"
+      "rules": "Rules of the forum",
+      "postedHeld": "Topic sent. It is in review and appears for everyone once the team releases it."
     },
     "area": {
       "newTitle": "Add area",
@@ -4768,7 +4798,16 @@
       "topic_announcement_team_only": "Only the team sets announcements.",
       "topic_pins_full": "This area already has {max} pinned topics. Unpin one first.",
       "topic_closed": "This topic is closed.",
-      "answer_unknown": "This answer no longer exists."
+      "answer_unknown": "This answer no longer exists.",
+      "forum_report_not_allowed": "You can’t report your own posts or the team’s.",
+      "forum_report_gone": "This no longer exists. You can only dismiss the report.",
+      "forum_held": "This post is still in review. That is possible only once it is released.",
+      "forum_held_gone": "The person has already deleted the post.",
+      "forum_words_too_many": "Too many entries. At most {max}.",
+      "forum_words_too_long": "An entry is too long. At most {max} characters.",
+      "forum_words_not_a_word": "An entry has neither letters nor digits.",
+      "forum_blocked": "The page has blocked you. You can still read, but no longer write.",
+      "forum_muted": "You are muted in the forum. You can still read."
     },
     "labelFilter": "Filter by label",
     "allLabels": "All labels",
@@ -4777,7 +4816,9 @@
       "announcement": "Announcement",
       "pinned": "Pinned",
       "answered": "Answered",
-      "closed": "Closed to answers"
+      "closed": "Closed to answers",
+      "reported": "Reported",
+      "held": "In review"
     },
     "rules": {
       "title": "Rules",
@@ -4809,6 +4850,140 @@
       "deleteText": "Topics with this label stay and go on without one.",
       "deleteConfirm": "Delete label",
       "deleted": "Label deleted."
+    },
+    "report": {
+      "action": "Report",
+      "topicLabel": "Report the topic “{title}”",
+      "titleTopic": "Report topic",
+      "titleReply": "Report answer",
+      "lede": "Only whoever checks the report sees what you write. The page’s team isn’t told who reported it.",
+      "ground": "What is it about?",
+      "grounds": {
+        "rules": "Breaks the rules of the page",
+        "illegal": "Illegal"
+      },
+      "goesTo": {
+        "rules": "The page’s team checks your report.",
+        "illegal": "Aera’s moderation checks your report."
+      },
+      "groundMissing": "Choose what it is about.",
+      "description": "What is the problem?",
+      "descriptionHint": "Describe as precisely as you can what is wrong.",
+      "send": "Send report",
+      "sentRules": "Thank you. The page’s team checks your report.",
+      "sentIllegal": "Thank you. Aera’s moderation checks your report.",
+      "signIn": "Sign in to report something.",
+      "signInAction": "Sign in",
+      "errors": {
+        "description_missing": "Describe what is wrong.",
+        "description_too_long": "The description is too long (at most {max} characters).",
+        "already_reported": "You reported this already. It is being checked.",
+        "not_found": "This no longer exists.",
+        "rate_limited": "You sent many reports in a short time. Try again later.",
+        "forum_report_not_allowed": "You can’t report your own posts or the team’s."
+      }
+    },
+    "moderation": {
+      "title": "Moderation",
+      "open": "{count, plural, =0 {No open reports} one {# open report} other {# open reports}}",
+      "review": "Review",
+      "reviewReports": "Review reports",
+      "queueTitle": "Review reports",
+      "queueLede": "Reports against the rules of your page, oldest first. You don’t see who reported.",
+      "loading": "Loading the reports …",
+      "empty": "No open reports.",
+      "morePending": "{count, plural, one {# more report follows} other {# more reports follow}} once you have decided these.",
+      "topic": "Topic “{title}” by {author}",
+      "reply": "Answer by {author} in “{title}”",
+      "topicGone": "deleted topic",
+      "authorGone": "deleted account",
+      "reported": "Reported on {date}:",
+      "alreadyGone": "Already deleted. You can only dismiss the report.",
+      "remove": "Remove",
+      "dismiss": "Dismiss",
+      "dismissed": "Report dismissed.",
+      "removeTopicTitle": "Remove topic",
+      "removeReplyTitle": "Remove answer",
+      "removeTopicLede": "Title, text and pictures disappear for everyone, and the answers with them. The person gets your reason by e-mail.",
+      "removeReplyLede": "The answer disappears for everyone. Answers to it stay. The person gets your reason by e-mail.",
+      "reason": "Reason",
+      "reasonHint": "For example, which rule it breaks.",
+      "removeConfirm": "Remove content",
+      "removed": "{count, plural, one {Content removed.} other {Content removed, # reports closed.}}",
+      "errors": {
+        "reason_missing": "Write a reason.",
+        "reason_too_long": "The reason is too long (at most {max} characters).",
+        "forum_report_gone": "The content is deleted already. Dismiss the report."
+      },
+      "held": "{count, plural, one {# post waits for release} other {# posts wait for release}}",
+      "reviewHeld": "Review the posts waiting for release",
+      "filter": "Automatic filter",
+      "noWords": "No words yet. Without words, the filter holds nothing back.",
+      "wordCount": "{count, plural, one {# word on the list} other {# words on the list}}",
+      "editWords": "Edit words",
+      "firstPostReview": "New members: first post is reviewed",
+      "filterOn": "Automatic filter switched on.",
+      "filterOff": "Automatic filter switched off.",
+      "firstPostReviewOn": "First posts are reviewed from now on.",
+      "firstPostReviewOff": "First posts are no longer reviewed.",
+      "wordsTitle": "Words for the filter",
+      "wordsLede": "Posts with one of these words wait until you release them, as long as the automatic filter is on.",
+      "words": "Words",
+      "wordsHint": "One word or a few words per line, up to {max} entries of at most {length} characters each. Whole words are found, whatever the case.",
+      "wordsSave": "Save words",
+      "wordsSaved": "{count, plural, =0 {List cleared.} one {# word saved.} other {# words saved.}}",
+      "heldTitle": "Release posts",
+      "heldLede": "Until you release them, only who wrote these posts sees them. Oldest first.",
+      "heldLoading": "Loading the posts …",
+      "heldEmpty": "No posts are waiting for release.",
+      "heldMore": "{count, plural, one {# more post follows} other {# more posts follow}} once you have decided these.",
+      "heldLink": "Link:",
+      "heldAt": "Written on {date}:",
+      "reasonFilter": "The filter found words from your list.",
+      "reasonFirstPost": "This person’s first post in the forum.",
+      "wordsFound": "Words found",
+      "release": "Release",
+      "decline": "Decline",
+      "released": "Post released. Everyone sees it now.",
+      "declined": "Post declined. The person gets your reason by email.",
+      "declineTopicTitle": "Decline topic",
+      "declineReplyTitle": "Decline answer",
+      "declineLede": "The post is deleted and never shown. The person gets your reason by email.",
+      "declineConfirm": "Decline post",
+      "restrained": "{count, plural, one {# person muted or blocked} other {# people muted or blocked}}",
+      "show": "View",
+      "showRestrained": "View muted and blocked people",
+      "stateBlocked": "Blocked on the whole page.",
+      "stateMuted": "Muted in the forum until {date}.",
+      "restrainTitle": "Mute {name}",
+      "restrainLede": "The person still reads the forum but no longer writes, rates or votes. They can still report and delete their own posts.",
+      "restrainHow": "For how long?",
+      "choices": {
+        "1": "1 day",
+        "7": "7 days",
+        "30": "30 days",
+        "blocked": "Block"
+      },
+      "muteNote": "Only in the forum. Afterwards the person can write again on their own.",
+      "blockNote": "The block holds on the whole page, in the inbox too, until you lift it.",
+      "restrainMissing": "Choose for how long.",
+      "mute": "Mute",
+      "block": "Block",
+      "lift": "Lift",
+      "liftFor": "Lift for {name}",
+      "personLoading": "Loading …",
+      "restrainDone": "{name}: {state}",
+      "lifted": "{name} can write again.",
+      "restrainedTitle": "Muted and blocked",
+      "restrainedLede": "These people still read the forum but write nothing. Newest first.",
+      "restrainedEmpty": "Nobody is muted or blocked.",
+      "restrainedMore": "{count, plural, one {# more person follows} other {# more people follow}} once you let someone here write again."
+    },
+    "restraint": {
+      "blocked": "The page has blocked you. You can still read the forum, but no longer write, rate or vote.",
+      "muted": "You are muted until {date}. You can still read.",
+      "action": "Mute",
+      "actionLabel": "Mute or block {name}"
     }
   },
   "follow": {
@@ -4851,7 +5026,7 @@
   "appeal": {
     "metaTitle": "Appeal against a lock",
     "title": "Appeal against a lock",
-    "lede": "The moderation of Aera locked {type, select, page {your page} post {your post} product {your product} message {your message} comment {your comment} other {your account}}. If you disagree, tell us here why.",
+    "lede": "The moderation of Aera locked {type, select, page {your page} post {your post} product {your product} message {your message} comment {your comment} forum_topic {your topic} forum_reply {your answer} other {your account}}. If you disagree, tell us here why.",
     "what": "Locked",
     "account": "Your account",
     "since": "Locked on",

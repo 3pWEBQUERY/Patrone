@@ -121,7 +121,7 @@ export const moderationNoticeMail = z.object({
   action: z.enum(['lock', 'unlock']),
   concerns: z.discriminatedUnion('type', [
     z.object({
-      type: z.enum(['page', 'post', 'product', 'message', 'comment']),
+      type: z.enum(['page', 'post', 'product', 'message', 'comment', 'forum_topic', 'forum_reply']),
       /** The page's name, the post's title, the product's name, or the start of the message. */
       name: z.string().min(1).max(200),
     }),
@@ -145,7 +145,7 @@ export const moderationNoticeMail = z.object({
 /** What an e-mail of the moderation names: content by its name, or the account. */
 const moderationConcerns = z.discriminatedUnion('type', [
   z.object({
-    type: z.enum(['page', 'post', 'product', 'message', 'comment']),
+    type: z.enum(['page', 'post', 'product', 'message', 'comment', 'forum_topic', 'forum_reply']),
     name: z.string().min(1).max(200),
   }),
   z.object({ type: z.literal('account') }),
@@ -175,10 +175,33 @@ export const reportClosedMail = z.object({
   locale: z.enum(locales),
   outcome: z.enum(['locked', 'dismissed']),
   concerns: z.object({
-    type: z.enum(['page', 'post', 'product', 'message', 'comment']),
+    type: z.enum(['page', 'post', 'product', 'message', 'comment', 'forum_topic', 'forum_reply']),
     /** Null once the content is gone: the e-mail then says «what you reported». */
     name: z.string().min(1).max(200).nullable(),
   }),
+});
+
+/**
+ * The team of a page removed a topic or an answer of the person from its
+ * forum after a report (F-95 point 1), or did not release it (points 2 and
+ * 3), with the team's reason. Told to the person who wrote it.
+ */
+export const forumRemovedMail = z.object({
+  kind: z.literal('forum_removed'),
+  to: address,
+  locale: z.enum(locales),
+  pageName: z.string().min(1).max(60),
+  concerns: z.object({
+    type: z.enum(['topic', 'reply']),
+    /** The topic's title, or the start of the answer. */
+    name: z.string().min(1).max(200),
+  }),
+  /**
+   * Removed after a report, or declined while it waited for the team
+   * (F-95 points 2 and 3). Jobs queued before the second had none.
+   */
+  outcome: z.enum(['removed', 'declined']).default('removed'),
+  reason: z.string().min(1).max(2000),
 });
 
 /**
@@ -574,6 +597,7 @@ export const emailJob = z.discriminatedUnion('kind', [
   moderationNoticeMail,
   appealRejectedMail,
   reportClosedMail,
+  forumRemovedMail,
   payoutNoticeMail,
   dataExportReadyMail,
   purchaseReceiptMail,
@@ -600,6 +624,7 @@ export type BroadcastMail = z.infer<typeof broadcastMail>;
 export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;
 export type AppealRejectedMail = z.infer<typeof appealRejectedMail>;
 export type ReportClosedMail = z.infer<typeof reportClosedMail>;
+export type ForumRemovedMail = z.infer<typeof forumRemovedMail>;
 export type PayoutNoticeMail = z.infer<typeof payoutNoticeMail>;
 export type DataExportReadyMail = z.infer<typeof dataExportReadyMail>;
 export type PurchaseReceiptMail = z.infer<typeof purchaseReceiptMail>;

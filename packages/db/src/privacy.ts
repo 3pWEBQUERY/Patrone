@@ -133,6 +133,11 @@ export interface PersonalData {
       readonly linkUrl: string | null;
       readonly createdAt: Date;
       readonly removedAt: Date | null;
+      /** Set while the moderation of Aera locks it (F-95). */
+      readonly lockedAt: Date | null;
+      /** Set while it waits for the team, or once the team declined it (F-95). */
+      readonly heldAt: Date | null;
+      readonly heldReason: string | null;
     }[];
     readonly replies: readonly {
       readonly id: string;
@@ -143,6 +148,9 @@ export interface PersonalData {
       readonly body: string | null;
       readonly createdAt: Date;
       readonly removedAt: Date | null;
+      readonly lockedAt: Date | null;
+      readonly heldAt: Date | null;
+      readonly heldReason: string | null;
     }[];
     readonly votes: readonly {
       readonly creatorId: string;
@@ -393,6 +401,19 @@ export function createPrivacy(
           select: { id: true },
         })
       ).map((row) => row.id);
+      // What they wrote in forums as a fan, for its locks (F-95).
+      const [writtenTopics, writtenReplies] = await Promise.all([
+        client.forumTopic.findMany({
+          where: { authorId: userId, asCreator: false },
+          select: { id: true },
+        }),
+        client.forumReply.findMany({
+          where: { authorId: userId, asCreator: false },
+          select: { id: true },
+        }),
+      ]);
+      const topicIds = writtenTopics.map((row) => row.id);
+      const replyIds = writtenReplies.map((row) => row.id);
 
       const [
         purchases,
@@ -556,6 +577,12 @@ export function createPrivacy(
               ...(commentIds.length === 0
                 ? []
                 : [{ targetType: 'comment' as const, targetId: { in: commentIds } }]),
+              ...(topicIds.length === 0
+                ? []
+                : [{ targetType: 'forum_topic' as const, targetId: { in: topicIds } }]),
+              ...(replyIds.length === 0
+                ? []
+                : [{ targetType: 'forum_reply' as const, targetId: { in: replyIds } }]),
             ],
           },
           select: {
@@ -673,6 +700,9 @@ export function createPrivacy(
               linkUrl: true,
               createdAt: true,
               removedAt: true,
+              lockedAt: true,
+              heldAt: true,
+              heldReason: true,
             },
             orderBy: [oldestFirst, { id: 'asc' }],
           }),
@@ -687,6 +717,9 @@ export function createPrivacy(
               body: true,
               createdAt: true,
               removedAt: true,
+              lockedAt: true,
+              heldAt: true,
+              heldReason: true,
             },
             orderBy: [oldestFirst, { id: 'asc' }],
           }),
