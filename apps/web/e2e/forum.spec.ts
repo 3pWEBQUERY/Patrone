@@ -618,6 +618,10 @@ test.describe('Forum (F-94, F-95)', () => {
       page.getByRole('status').filter({ hasText: 'Automatischer Filter eingeschaltet.' }),
     ).toHaveCount(1);
     await firstPost.check();
+    // Reload only once the switch is saved: a reload aborts a request still on its way.
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Erste Beiträge werden ab jetzt geprüft.' }),
+    ).toHaveCount(1);
     await page.reload();
     await expect(filter).toBeChecked();
     await expect(firstPost).toBeChecked();
