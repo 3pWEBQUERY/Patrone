@@ -398,6 +398,25 @@ describe('loadApiConfig', () => {
     );
   });
 
+  it('limits topics, answers and pictures in forums, unless set (F-94)', () => {
+    expect(loadApiConfig(apiEnv).forum).toEqual({
+      topicsPerUserPerHour: 10,
+      repliesPerUserPerHour: 60,
+      picturesPerUserPerDay: 30,
+    });
+    expect(
+      loadApiConfig({
+        ...apiEnv,
+        FORUM_TOPICS_PER_USER_PER_HOUR: '2',
+        FORUM_REPLIES_PER_USER_PER_HOUR: '20',
+        FORUM_PICTURES_PER_USER_PER_DAY: '5',
+      }).forum,
+    ).toEqual({ topicsPerUserPerHour: 2, repliesPerUserPerHour: 20, picturesPerUserPerDay: 5 });
+    expect(() => loadApiConfig({ ...apiEnv, FORUM_PICTURES_PER_USER_PER_DAY: '0' })).toThrow(
+      /FORUM_PICTURES_PER_USER_PER_DAY/,
+    );
+  });
+
   it('limits the comments of one account per hour, 30 unless set (F-46)', () => {
     expect(loadApiConfig(apiEnv).comments).toEqual({ perUserPerHour: 30 });
     expect(loadApiConfig({ ...apiEnv, COMMENTS_PER_USER_PER_HOUR: '5' }).comments).toEqual({

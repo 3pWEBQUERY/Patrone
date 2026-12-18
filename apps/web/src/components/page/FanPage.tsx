@@ -41,8 +41,18 @@ import { fanCurrencies, priceText, rememberCurrency, tierPrices } from './offers
 import { FanPosts, type FanPostsSource } from './PostCards';
 import { usePurchase } from './Purchasing';
 import { useWriting } from './Writing';
-import { PageNavigationProvider, SectionLink, usePageViews, ViewTabs } from './Views';
+import {
+  PageNavigationProvider,
+  SectionLink,
+  usePageNavigation,
+  usePageViews,
+  ViewLink,
+  ViewTabs,
+} from './Views';
 import { PostTeasers, ProductTeasers } from './StartCards';
+import { useWritingPlace } from './Comments';
+import { ForumBoard, ForumTeaser } from '../forum/Forum';
+import forumStyles from '../forum/Forum.module.css';
 import styles from './Page.module.css';
 
 /**
@@ -80,6 +90,7 @@ export function FanPage({
   addressed?: boolean;
 }) {
   const t = useTranslations('page');
+  const forumT = useTranslations('forum');
   const sections = fanSectionsOf(page);
   const shown = sections.map((section) => section.kind);
   // Kept from render to render by the React Compiler while the page stays the same.
@@ -141,6 +152,8 @@ export function FanPage({
             tierNames={tierNames}
           />
         );
+    } else if (section.kind === 'forum') {
+      body = <FanForum creatorId={page.creatorId} place={place} addressed={addressed} />;
     } else if (section.kind === 'shop' && place !== 'full') {
       body = (
         <ProductTeasers
@@ -164,13 +177,22 @@ export function FanPage({
     return (
       <section
         key={section.kind}
-        className={place === 'aside' ? `${styles.sec} ${styles.asideCard}` : styles.sec}
+        className={
+          place === 'aside' || (place === 'short' && section.kind === 'forum')
+            ? `${styles.sec} ${styles.asideCard}`
+            : styles.sec
+        }
         id={anchor}
         aria-labelledby={`${anchor}-h`}
       >
         <div className={styles.secHead}>
           <div className={styles.secTitle}>
-            <h2 id={`${anchor}-h`}>{t(`sections.${section.kind}`)}</h2>
+            <h2 id={`${anchor}-h`}>
+              {/* Image 3 of 17.12.2026: «Aus dem Forum» on «Start». */}
+              {section.kind === 'forum' && place !== 'full'
+                ? forumT('fromForum')
+                : t(`sections.${section.kind}`)}
+            </h2>
             {place !== 'aside' && isLined(section.kind) && (
               <p className={styles.secLine}>{t(`sectionLines.${section.kind}`)}</p>
             )}
@@ -256,6 +278,60 @@ export function FanPage({
 type Place = 'full' | 'short' | 'aside';
 
 /**
+ * The forum on the page (F-94): the board in its tab, «Aus dem Forum» on
+ * «Start». Only on the page's host, where the visitor is who they are; the
+ * preview of «Mein Bereich» («Ansehen als») cannot show it as someone
+ * else and says so.
+ */
+function FanForum({
+  creatorId,
+  place,
+  addressed,
+}: {
+  creatorId: string;
+  place: Place;
+  addressed: boolean;
+}) {
+  const t = useTranslations('forum');
+  const writing = useWritingPlace();
+  const navigation = usePageNavigation();
+  if (writing === null) return <p className={styles.note}>{t('previewNote')}</p>;
+  if (place !== 'full') {
+    return (
+      <ForumTeaser
+        creatorId={creatorId}
+        link={
+          <ViewLink view="forum" className={forumStyles.toForum}>
+            {t('toForum')}
+            <Icon name="right" />
+          </ViewLink>
+        }
+      />
+    );
+  }
+  const membership = navigation?.views.includes('membership') ?? false;
+  return (
+    <ForumBoard
+      place={{
+        creatorId,
+        csrfToken: writing.csrfToken,
+        signInUrl: writing.signInUrl,
+        addressed,
+        ...(membership
+          ? {
+              join: (
+                <SectionLink section="membership" className={forumStyles.joinLink}>
+                  {t('joinAction')}
+                </SectionLink>
+              ),
+            }
+          : {}),
+      }}
+    />
+  );
+}
+
+/**
  * «Start» (images 2 and 3 of 17.12.2026): the offers and the newest posts,
  * and «Über mich» and tips on the right; where the page is narrow, they
  * follow below. A section with nothing to show in short is left out.
@@ -270,7 +346,8 @@ function StartColumns({
   const filled = sections.filter(
     (section) =>
       (section.kind !== 'posts' || section.posts.length > 0) &&
-      (section.kind !== 'shop' || section.products.length > 0),
+      (section.kind !== 'shop' || section.products.length > 0) &&
+      (section.kind !== 'forum' || section.forums > 0),
   );
   const { main, aside } = startColumns(filled);
   return (
@@ -498,6 +575,9 @@ function FanSectionBody({
     }
     case 'faq':
       return <FaqList entries={section.entries} />;
+    case 'forum':
+      // Its own board, set in place by the sheet (`FanForum`).
+      return null;
   }
 }
 

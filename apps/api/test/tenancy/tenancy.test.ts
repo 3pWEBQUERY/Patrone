@@ -78,14 +78,16 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    // F-05 added A's question with its answer (and its id); F-48 A's short link; F-92 A's promo code.
-    expect(world.markers).toHaveLength(92);
+    // F-05 added A's question with its answer (and its id); F-48 A's short link; F-92 A's promo code;
+    // F-94 A's forum.
+    expect(world.markers).toHaveLength(106);
     expect(await client.shortLink.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.faqEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.collectionPost.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.postTag.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
-    expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(5);
+    expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(6);
+    expect(await client.forumTopic.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.playbackPosition.count({ where: { creatorId: world.a.creatorId } })).toBe(
       1,
     );
@@ -185,8 +187,30 @@ describe('tenant matrix (criterion 15)', () => {
       { status: 'ready', deletedAt: null },
       { status: 'ready', deletedAt: null },
       { status: 'ready', deletedAt: null },
+      { status: 'ready', deletedAt: null },
     ]);
     expect(test.mediaJobs.queued).toEqual([]);
+  });
+
+  it('left A’s forum as it was after all probes', async () => {
+    const creatorId = world.a.creatorId;
+    expect(await client.forum.count({ where: { creatorId } })).toBe(1);
+    expect(await client.forum.count({ where: { creatorId: world.b.creatorId } })).toBe(0);
+    expect(
+      await client.forumTopic.findMany({
+        where: { creatorId },
+        orderBy: { id: 'asc' },
+        select: { id: true, removedAt: true, score: true, replyCount: true },
+      }),
+    ).toEqual([
+      { id: world.a.forumTopicId, removedAt: null, score: 0, replyCount: 1 },
+      { id: world.a.forumPollId, removedAt: null, score: 0, replyCount: 0 },
+    ]);
+    expect(await client.forumReply.count({ where: { creatorId, removedAt: null } })).toBe(1);
+    expect(await client.forumTopicVote.count()).toBe(0);
+    expect(await client.forumReplyVote.count()).toBe(0);
+    expect(await client.forumPollVote.count()).toBe(0);
+    expect(await client.forumTopicMedia.count({ where: { creatorId } })).toBe(1);
   });
 
   it('left A’s offers and main currency as they were after all probes', async () => {

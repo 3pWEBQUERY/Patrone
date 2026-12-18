@@ -181,10 +181,10 @@ test.describe('Mein Bereich', () => {
     expect(await sectionOrder(page)).toEqual(['about', 'shop', 'posts', 'tips']);
     await tipsAdded;
 
-    // Courses and forum come later (F-03).
+    // Courses come later (F-03); the forum is there since part 6a of section 31 (F-94).
     await page.getByRole('button', { name: 'Abschnitt hinzufügen' }).click();
     await expect(page.getByRole('button', { name: /^Kurse/ })).toBeDisabled();
-    await expect(page.getByRole('button', { name: /^Forum/ })).toBeDisabled();
+    await expect(page.getByRole('button', { name: /^Forum/ })).toBeEnabled();
 
     await page.reload();
     await expect(page.locator('[data-section=tips]')).toBeVisible();

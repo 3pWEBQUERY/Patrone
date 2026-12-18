@@ -1,0 +1,525 @@
+import { describe, expect, it } from 'vitest';
+import { controversy, popularRank } from '@aera/domain';
+import { DbRuleViolation, translateDbError } from '../src/errors.js';
+import { createCreator, createUser, useDatabase } from './helpers.js';
+
+/** The value, which the test has just made sure is there. */
+function present<T>(value: T | undefined | null): T {
+  if (value === undefined || value === null) throw new Error('Expected a value');
+  return value;
+}
+
+/**
+ * The forum (BAUPLAN §31 part 6a, F-94): what the tables hold, what the
+ * database refuses, and the counts and ranks it keeps itself.
+ */
+
+const ctx = useDatabase();
+const DAY = 24 * 60 * 60 * 1000;
+
+async function scene() {
+  const { creator, owner } = await createCreator(ctx.client);
+  const tenant = ctx.db.forCreator(creator.id);
+  const forum = await tenant.forum.create({
+    data: {
+      creatorId: creator.id,
+      name: 'Fragen an Mira',
+      position: 0,
+      readAudience: 'public',
+      startAudience: 'followers',
+      replyAudience: 'followers',
+    },
+  });
+  const fan = await createUser(ctx.client);
+  return { creatorId: creator.id, owner, tenant, forum, fan };
+}
+
+type Scene = Awaited<ReturnType<typeof scene>>;
+
+function topic(
+  s: Scene,
+  data: Partial<{
+    kind: 'text' | 'image' | 'link' | 'poll';
+    title: string;
+    body: string;
+    linkUrl: string;
+    authorId: string;
+    createdAt: Date;
+  }> = {},
+) {
+  const kind = data.kind ?? 'text';
+  return s.tenant.forumTopic.create({
+    data: {
+      creatorId: s.creatorId,
+      forumId: s.forum.id,
+      authorId: data.authorId ?? s.fan.id,
+      asCreator: false,
+      kind,
+      title: data.title ?? 'Welches Licht für ein kleines Zimmer?',
+      body: data.body ?? (kind === 'text' ? 'Ich habe nur ein Fenster.' : ''),
+      ...(data.linkUrl === undefined ? {} : { linkUrl: data.linkUrl }),
+      ...(data.createdAt === undefined ? {} : { createdAt: data.createdAt }),
+    },
+  });
+}
+
+function reply(
+  s: Scene,
+  topicId: string,
+  data: Partial<{ parentId: string; depth: number; body: string; authorId: string }> = {},
+) {
+  return s.tenant.forumReply.create({
+    data: {
+      creatorId: s.creatorId,
+      topicId,
+      depth: data.depth ?? 0,
+      authorId: data.authorId ?? s.fan.id,
+      asCreator: false,
+      body: data.body ?? 'Eine Softbox reicht.',
+      ...(data.parentId === undefined ? {} : { parentId: data.parentId }),
+    },
+  });
+}
+
+async function checkOf(promise: Promise<unknown>): Promise<string> {
+  const error = await promise.then(
+    () => null,
+    (caught: unknown) => caught,
+  );
+  const cause = (error as { meta?: { driverAdapterError?: { cause?: Record<string, unknown> } } })
+    ?.meta?.driverAdapterError?.cause;
+  expect(cause?.originalCode).toBe('23514');
+  return String(cause?.originalMessage);
+}
+
+async function ruleOf(promise: Promise<unknown>): Promise<string> {
+  const error: unknown = await promise.then(
+    () => null,
+    (caught: unknown) => translateDbError(caught),
+  );
+  expect(error).toBeInstanceOf(DbRuleViolation);
+  return error instanceof DbRuleViolation ? error.rule : '';
+}
+
+describe('areas (FO-1, FO-2)', () => {
+  it('keeps the name and description as typed', async () => {
+    const s = await scene();
+    expect(s.forum).toMatchObject({ description: '', readTierIds: [], position: 0 });
+    for (const name of ['', ' Fragen', 'Fragen\nan Mira', 'x'.repeat(61)]) {
+      expect(
+        await checkOf(s.tenant.forum.update({ where: { id: s.forum.id }, data: { name } })),
+      ).toContain('forums_name_valid');
+    }
+    expect(
+      await checkOf(
+        s.tenant.forum.update({ where: { id: s.forum.id }, data: { description: 'Zwei\nZeilen' } }),
+      ),
+    ).toContain('forums_description_valid');
+  });
+
+  it('names tiers exactly for «Einzelne Stufen»', async () => {
+    const s = await scene();
+    const tierId = crypto.randomUUID();
+    expect(
+      await checkOf(
+        s.tenant.forum.update({ where: { id: s.forum.id }, data: { readAudience: 'tiers' } }),
+      ),
+    ).toContain('forums_tiers_valid');
+    expect(
+      await checkOf(
+        s.tenant.forum.update({ where: { id: s.forum.id }, data: { replyTierIds: [tierId] } }),
+      ),
+    ).toContain('forums_tiers_valid');
+    const narrowed = await s.tenant.forum.update({
+      where: { id: s.forum.id },
+      data: {
+        readAudience: 'tiers',
+        readTierIds: [tierId],
+        startAudience: 'tiers',
+        startTierIds: [tierId],
+        replyAudience: 'tiers',
+        replyTierIds: [tierId],
+      },
+    });
+    expect(narrowed.readTierIds).toEqual([tierId]);
+  });
+
+  it('cannot be removed while it holds topics', async () => {
+    const s = await scene();
+    await topic(s);
+    await expect(s.tenant.forum.delete({ where: { id: s.forum.id } })).rejects.toThrow();
+    const empty = await s.tenant.forum.create({
+      data: {
+        creatorId: s.creatorId,
+        name: 'Leer',
+        position: 1,
+        readAudience: 'public',
+        startAudience: 'followers',
+        replyAudience: 'followers',
+      },
+    });
+    await s.tenant.forum.delete({ where: { id: empty.id } });
+    expect(await s.tenant.forum.count()).toBe(1);
+  });
+});
+
+describe('topics (FO-3)', () => {
+  it('starts without answers or votes, ranked by its age', async () => {
+    const s = await scene();
+    const createdAt = new Date('2026-12-18T10:00:00Z');
+    const t = await topic(s, { createdAt });
+    expect(t).toMatchObject({ replyCount: 0, votesUp: 0, votesDown: 0, score: 0, controversy: 0 });
+    expect(t.popularRank).toBeCloseTo(popularRank({ up: 0, down: 0 }, createdAt), 6);
+  });
+
+  it('keeps its words as typed, a text on a text topic, a link on a link topic', async () => {
+    const s = await scene();
+    expect(await checkOf(topic(s, { title: ' Licht' }))).toContain('forum_topics_words_valid');
+    expect(await checkOf(topic(s, { title: 'x'.repeat(121) }))).toContain(
+      'forum_topics_words_valid',
+    );
+    expect(await checkOf(topic(s, { body: '' }))).toContain('forum_topics_words_valid');
+    expect(await checkOf(topic(s, { kind: 'link' }))).toContain('forum_topics_link_valid');
+    expect(await checkOf(topic(s, { kind: 'link', linkUrl: 'javascript:alert(1)' }))).toContain(
+      'forum_topics_link_valid',
+    );
+    expect(await checkOf(topic(s, { linkUrl: 'https://example.org/' }))).toContain(
+      'forum_topics_link_valid',
+    );
+    const link = await topic(s, { kind: 'link', linkUrl: 'https://example.org/licht' });
+    expect(link.body).toBe('');
+  });
+
+  it('changes only by its deletion, once, and is never removed', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const where = { id: t.id };
+    expect(await ruleOf(s.tenant.forumTopic.update({ where, data: { title: 'Neu' } }))).toBe(
+      'forumChange',
+    );
+    expect(
+      await ruleOf(s.tenant.forumTopic.update({ where, data: { forumId: crypto.randomUUID() } })),
+    ).toBe('forumChange');
+    expect(await ruleOf(s.tenant.forumTopic.update({ where, data: { replyCount: 3 } }))).toBe(
+      'forumChange',
+    );
+    expect(
+      await ruleOf(s.tenant.forumTopic.update({ where, data: { score: 1, votesUp: 1 } })),
+    ).toBe('forumChange');
+    const removed = await s.tenant.forumTopic.update({
+      where,
+      data: { removedAt: new Date(), title: null, body: null },
+    });
+    expect(removed).toMatchObject({ title: null, body: null });
+    expect(
+      await ruleOf(s.tenant.forumTopic.update({ where, data: { removedAt: new Date() } })),
+    ).toBe('forumChange');
+    expect(await ruleOf(s.tenant.forumTopic.delete({ where }))).toBe('forumChange');
+  });
+
+  it('takes ready pictures its author sent, only on a picture topic', async () => {
+    const s = await scene();
+    const upload = (uploadedBy: string, status: 'ready' | 'processing' = 'ready') =>
+      s.tenant.media.create({
+        data: {
+          creatorId: s.creatorId,
+          uploadedBy,
+          purpose: 'forum_image',
+          status,
+          fileName: 'aufbau.png',
+          declaredType: 'image/png',
+          contentType: 'image/png',
+          byteSize: 4096n,
+          variants:
+            status === 'ready'
+              ? [{ name: 'original', contentType: 'image/png', byteSize: 4096 }]
+              : [],
+          uploadExpiresAt: new Date(Date.now() + DAY),
+          processedAt: status === 'ready' ? new Date() : null,
+        },
+      });
+    const picture = (topicId: string, mediaId: string, position = 0) =>
+      s.tenant.forumTopicMedia.create({
+        data: { topicId, mediaId, creatorId: s.creatorId, position },
+      });
+    const gallery = await topic(s, { kind: 'image' });
+    const own = await upload(s.fan.id);
+    await picture(gallery.id, own.id);
+    expect(await ruleOf(picture(gallery.id, (await upload(s.owner.id)).id, 1))).toBe('forumChange');
+    expect(await ruleOf(picture(gallery.id, (await upload(s.fan.id, 'processing')).id, 1))).toBe(
+      'forumChange',
+    );
+    const text = await topic(s);
+    expect(await ruleOf(picture(text.id, (await upload(s.fan.id)).id))).toBe('forumChange');
+    // A picture belongs to one topic.
+    const second = await topic(s, { kind: 'image' });
+    await expect(picture(second.id, own.id)).rejects.toThrow();
+    expect(
+      await ruleOf(
+        s.tenant.forumTopicMedia.update({
+          where: { topicId_mediaId: { topicId: gallery.id, mediaId: own.id } },
+          data: { position: 2 },
+        }),
+      ),
+    ).toBe('forumChange');
+  });
+
+  it('has the answers of a poll on a poll topic only', async () => {
+    const s = await scene();
+    const poll = await topic(s, { kind: 'poll' });
+    const option = await s.tenant.forumPollOption.create({
+      data: { creatorId: s.creatorId, topicId: poll.id, position: 0, label: 'Softbox' },
+    });
+    const text = await topic(s);
+    expect(
+      await ruleOf(
+        s.tenant.forumPollOption.create({
+          data: { creatorId: s.creatorId, topicId: text.id, position: 0, label: 'Softbox' },
+        }),
+      ),
+    ).toBe('forumChange');
+    expect(
+      await checkOf(
+        s.tenant.forumPollOption.create({
+          data: { creatorId: s.creatorId, topicId: poll.id, position: 1, label: ' Ring' },
+        }),
+      ),
+    ).toContain('forum_poll_options_label_valid');
+    await s.tenant.forumPollVote.create({
+      data: { creatorId: s.creatorId, topicId: poll.id, optionId: option.id, userId: s.fan.id },
+    });
+    expect(await s.tenant.forumPollVote.count({ where: { topicId: poll.id } })).toBe(1);
+  });
+});
+
+describe('answers (FO-5)', () => {
+  it('nests one level at a time within the topic, down to depth 20', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const first = await reply(s, t.id);
+    const second = await reply(s, t.id, { parentId: first.id, depth: 1 });
+    expect(await ruleOf(reply(s, t.id, { parentId: first.id, depth: 2 }))).toBe('forumChange');
+    expect(await ruleOf(reply(s, t.id, { depth: 1 }))).toBe('forumChange');
+    expect(await ruleOf(reply(s, t.id, { parentId: second.id, depth: 0 }))).toBe('forumChange');
+    const other = await topic(s);
+    expect(await ruleOf(reply(s, other.id, { parentId: first.id, depth: 1 }))).toBe('forumChange');
+    let parent = second;
+    for (let depth = 2; depth <= 20; depth += 1) {
+      parent = await reply(s, t.id, { parentId: parent.id, depth });
+    }
+    expect(await checkOf(reply(s, t.id, { parentId: parent.id, depth: 21 }))).toContain(
+      'forum_replies_depth_valid',
+    );
+  });
+
+  it('counts the answers that are not deleted on the topic and the answer', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const first = await reply(s, t.id);
+    const second = await reply(s, t.id, { parentId: first.id, depth: 1 });
+    await reply(s, t.id);
+    const after = await s.tenant.forumTopic.findUniqueOrThrow({ where: { id: t.id } });
+    expect(after.replyCount).toBe(3);
+    expect(after.lastReplyAt).not.toBeNull();
+    expect(
+      (await s.tenant.forumReply.findUniqueOrThrow({ where: { id: first.id } })).replyCount,
+    ).toBe(1);
+    await s.tenant.forumReply.update({
+      where: { id: second.id },
+      data: { removedAt: new Date(), body: null },
+    });
+    expect((await s.tenant.forumTopic.findUniqueOrThrow({ where: { id: t.id } })).replyCount).toBe(
+      2,
+    );
+    expect(
+      (await s.tenant.forumReply.findUniqueOrThrow({ where: { id: first.id } })).replyCount,
+    ).toBe(0);
+    // A deleted answer takes no answers, and a deleted topic none either.
+    expect(await ruleOf(reply(s, t.id, { parentId: second.id, depth: 2 }))).toBe('forumChange');
+    await s.tenant.forumTopic.update({
+      where: { id: t.id },
+      data: { removedAt: new Date(), title: null, body: null },
+    });
+    expect(await ruleOf(reply(s, t.id))).toBe('forumChange');
+  });
+
+  it('keeps its text until deleted, once, and is never removed', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const r = await reply(s, t.id);
+    const where = { id: r.id };
+    expect(await ruleOf(s.tenant.forumReply.update({ where, data: { body: 'Anders' } }))).toBe(
+      'forumChange',
+    );
+    expect(
+      await ruleOf(s.tenant.forumReply.update({ where, data: { votesUp: 1, score: 1 } })),
+    ).toBe('forumChange');
+    expect(
+      await checkOf(s.tenant.forumReply.update({ where, data: { removedAt: new Date() } })),
+    ).toContain('forum_replies_body_valid');
+    await s.tenant.forumReply.update({ where, data: { removedAt: new Date(), body: null } });
+    expect(await ruleOf(s.tenant.forumReply.delete({ where }))).toBe('forumChange');
+  });
+});
+
+describe('votes (FO-4)', () => {
+  it('count up and down on a topic, with its ranks, as votes come, change and go', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const voters = await Promise.all([1, 2, 3].map(() => createUser(ctx.client)));
+    const vote = (userId: string, value: number) =>
+      s.tenant.forumTopicVote.upsert({
+        where: { topicId_userId: { topicId: t.id, userId } },
+        create: { topicId: t.id, userId, creatorId: s.creatorId, value },
+        update: { value },
+      });
+    await vote(present(voters[0]).id, 1);
+    await vote(present(voters[1]).id, 1);
+    await vote(present(voters[2]).id, -1);
+    let now = await s.tenant.forumTopic.findUniqueOrThrow({ where: { id: t.id } });
+    expect(now).toMatchObject({ votesUp: 2, votesDown: 1, score: 1 });
+    expect(now.controversy).toBeCloseTo(controversy({ up: 2, down: 1 }), 9);
+    expect(now.popularRank).toBeCloseTo(popularRank({ up: 2, down: 1 }, t.createdAt), 9);
+    await vote(present(voters[2]).id, 1);
+    await s.tenant.forumTopicVote.delete({
+      where: { topicId_userId: { topicId: t.id, userId: present(voters[0]).id } },
+    });
+    now = await s.tenant.forumTopic.findUniqueOrThrow({ where: { id: t.id } });
+    expect(now).toMatchObject({ votesUp: 2, votesDown: 0, score: 2, controversy: 0 });
+    expect(now.popularRank).toBeCloseTo(popularRank({ up: 2, down: 0 }, t.createdAt), 9);
+    expect(await checkOf(vote(present(voters[0]).id, 2))).toContain(
+      'forum_topic_votes_value_valid',
+    );
+  });
+
+  it('count on an answer', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const r = await reply(s, t.id);
+    const vote = (userId: string, value: number) =>
+      s.tenant.forumReplyVote.upsert({
+        where: { replyId_userId: { replyId: r.id, userId } },
+        create: { replyId: r.id, userId, creatorId: s.creatorId, value },
+        update: { value },
+      });
+    await vote(s.owner.id, -1);
+    await vote(s.fan.id, -1);
+    await vote(s.fan.id, 1);
+    expect(await s.tenant.forumReply.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({
+      votesUp: 1,
+      votesDown: 1,
+      score: 0,
+    });
+    await s.tenant.forumReply.update({
+      where: { id: r.id },
+      data: { removedAt: new Date(), body: null },
+    });
+    const late = await createUser(ctx.client);
+    expect(await ruleOf(vote(late.id, 1))).toBe('forumChange');
+    // Taking a vote back still counts.
+    await s.tenant.forumReplyVote.delete({
+      where: { replyId_userId: { replyId: r.id, userId: s.fan.id } },
+    });
+    expect((await s.tenant.forumReply.findUniqueOrThrow({ where: { id: r.id } })).votesUp).toBe(0);
+  });
+
+  it('never count on a deleted topic', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    await s.tenant.forumTopic.update({
+      where: { id: t.id },
+      data: { removedAt: new Date(), title: null, body: null },
+    });
+    expect(
+      await ruleOf(
+        s.tenant.forumTopicVote.create({
+          data: { topicId: t.id, userId: s.fan.id, creatorId: s.creatorId, value: 1 },
+        }),
+      ),
+    ).toBe('forumChange');
+  });
+});
+
+describe('a deleted account (F-15)', () => {
+  it('takes the words, votes and pictures the person gave the forum as a fan', async () => {
+    const s = await scene();
+    const picture = await s.tenant.media.create({
+      data: {
+        creatorId: s.creatorId,
+        uploadedBy: s.fan.id,
+        purpose: 'forum_image',
+        status: 'ready',
+        fileName: 'aufbau.png',
+        declaredType: 'image/png',
+        contentType: 'image/png',
+        byteSize: 4096n,
+        variants: [{ name: 'original', contentType: 'image/png', byteSize: 4096 }],
+        uploadExpiresAt: new Date(Date.now() + DAY),
+        processedAt: new Date(),
+      },
+    });
+    const gallery = await topic(s, { kind: 'image', title: 'Mein Aufbau' });
+    await s.tenant.forumTopicMedia.create({
+      data: { topicId: gallery.id, mediaId: picture.id, creatorId: s.creatorId, position: 0 },
+    });
+    const link = await topic(s, { kind: 'link', linkUrl: 'https://example.org/licht' });
+    const own = await reply(s, gallery.id);
+    const answer = await s.tenant.forumReply.create({
+      data: {
+        creatorId: s.creatorId,
+        topicId: gallery.id,
+        parentId: own.id,
+        depth: 1,
+        authorId: s.owner.id,
+        asCreator: true,
+        body: 'Schön geworden!',
+      },
+    });
+    const pageTopic = await s.tenant.forumTopic.create({
+      data: {
+        creatorId: s.creatorId,
+        forumId: s.forum.id,
+        authorId: s.owner.id,
+        asCreator: true,
+        kind: 'text',
+        title: 'Studio-Tagebuch 12',
+        body: 'Erscheint am Freitag.',
+      },
+    });
+    await s.tenant.forumTopicVote.create({
+      data: { topicId: pageTopic.id, userId: s.fan.id, creatorId: s.creatorId, value: 1 },
+    });
+    await s.tenant.forumReplyVote.create({
+      data: { replyId: answer.id, userId: s.fan.id, creatorId: s.creatorId, value: -1 },
+    });
+
+    const at = new Date();
+    expect(await ctx.db.deletion.deleteAccount({ userId: s.fan.id, at })).toEqual({
+      status: 'deleted',
+      creatorIds: [],
+    });
+    for (const id of [gallery.id, link.id]) {
+      expect(await s.tenant.forumTopic.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        removedAt: at,
+        title: null,
+        body: null,
+        linkUrl: null,
+      });
+    }
+    expect(await s.tenant.forumReply.findUniqueOrThrow({ where: { id: own.id } })).toMatchObject({
+      removedAt: at,
+      body: null,
+    });
+    // The page's own words stay, and lose the person's votes.
+    expect(await s.tenant.forumReply.findUniqueOrThrow({ where: { id: answer.id } })).toMatchObject(
+      { body: 'Schön geworden!', votesDown: 0, score: 0 },
+    );
+    expect(
+      await s.tenant.forumTopic.findUniqueOrThrow({ where: { id: pageTopic.id } }),
+    ).toMatchObject({ title: 'Studio-Tagebuch 12', votesUp: 0, score: 0 });
+    const trashed = await s.tenant.media.findFirst({
+      where: { id: picture.id, deletedAt: { not: null } },
+    });
+    expect(trashed?.deletedAt).toEqual(at);
+  });
+});

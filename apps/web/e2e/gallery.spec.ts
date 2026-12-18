@@ -125,7 +125,7 @@ test.describe('component overview', () => {
     await tips.focus();
     await page.keyboard.press('Space');
     await expect(tips).toBeChecked();
-    await expect(page.getByRole('switch', { name: /Forum/ })).toBeDisabled();
+    await expect(page.getByRole('switch', { name: /Kurse/ })).toBeDisabled();
 
     const all = page.getByRole('radio', { name: 'Alle 0' });
     await all.focus();

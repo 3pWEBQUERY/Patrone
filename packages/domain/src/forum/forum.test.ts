@@ -1,0 +1,267 @@
+import { describe, expect, it } from 'vitest';
+import {
+  FORUM_DESCRIPTION_MAX_LENGTH,
+  FORUM_NAME_MAX_LENGTH,
+  OPEN_FORUM,
+  REPLY_DEPTH_MAX,
+  REPLY_MAX_LENGTH,
+  TOPIC_BODY_MAX_LENGTH,
+  TOPIC_IMAGES_MAX,
+  TOPIC_TITLE_MAX_LENGTH,
+  bestSince,
+  controversy,
+  forumAccessProblem,
+  forumDescriptionProblem,
+  forumGateRules,
+  forumNameProblem,
+  isBestPeriod,
+  isForumAudience,
+  isForumLocked,
+  isReplyOrder,
+  isTopicKind,
+  isTopicOrder,
+  isVoteValue,
+  normalizeForumDescription,
+  normalizeForumName,
+  normalizeReply,
+  normalizeTopicBody,
+  normalizeTopicTitle,
+  popularRank,
+  replyDepth,
+  replyProblem,
+  topicBodyProblem,
+  topicImagesProblem,
+  topicTitleProblem,
+  voteScore,
+  type ForumAccess,
+  type ForumGate,
+} from './forum';
+
+const gate = (audience: ForumGate['audience'], tierIds: string[] = []): ForumGate => ({
+  audience,
+  tierIds,
+});
+const access = (read: ForumGate, start: ForumGate, reply: ForumGate): ForumAccess => ({
+  read,
+  start,
+  reply,
+});
+
+describe('areas (FO-1)', () => {
+  it('keeps the name on one line and asks for 1 to 60 characters', () => {
+    expect(normalizeForumName('  Fragen \n an  Mira ')).toBe('Fragen an Mira');
+    expect(forumNameProblem(' \n ')).toBe('empty');
+    expect(forumNameProblem('x'.repeat(FORUM_NAME_MAX_LENGTH))).toBeNull();
+    expect(forumNameProblem('x'.repeat(FORUM_NAME_MAX_LENGTH + 1))).toBe('too_long');
+    expect(forumNameProblem('🎸'.repeat(FORUM_NAME_MAX_LENGTH))).toBeNull();
+  });
+
+  it('lets the description be empty, on one line, up to 300 characters', () => {
+    expect(normalizeForumDescription(' Was  du\nwissen willst ')).toBe('Was du wissen willst');
+    expect(forumDescriptionProblem('')).toBeNull();
+    expect(forumDescriptionProblem('x'.repeat(FORUM_DESCRIPTION_MAX_LENGTH))).toBeNull();
+    expect(forumDescriptionProblem('x'.repeat(FORUM_DESCRIPTION_MAX_LENGTH + 1))).toBe('too_long');
+  });
+});
+
+describe('who may read, start and answer (FO-2)', () => {
+  const paid = ['t1', 't2'];
+
+  it('knows its audiences', () => {
+    expect(isForumAudience('members')).toBe(true);
+    expect(isForumAudience('anyone')).toBe(false);
+  });
+
+  it('accepts the open default and narrower writing', () => {
+    expect(forumAccessProblem(OPEN_FORUM, paid)).toBeNull();
+    expect(
+      forumAccessProblem(access(gate('followers'), gate('members'), gate('tiers', ['t2'])), paid),
+    ).toBeNull();
+    expect(
+      forumAccessProblem(
+        access(gate('tiers', ['t1', 't2']), gate('tiers', ['t1']), gate('tiers', ['t2', 't1'])),
+        paid,
+      ),
+    ).toBeNull();
+    // Everyone signed in may write where everyone reads.
+    expect(
+      forumAccessProblem(access(gate('public'), gate('public'), gate('public')), []),
+    ).toBeNull();
+  });
+
+  it('never opens writing to more people than reading', () => {
+    expect(
+      forumAccessProblem(access(gate('members'), gate('followers'), gate('members')), paid),
+    ).toBe('wider_than_read');
+    expect(
+      forumAccessProblem(access(gate('followers'), gate('followers'), gate('public')), paid),
+    ).toBe('wider_than_read');
+    expect(
+      forumAccessProblem(
+        access(gate('tiers', ['t1']), gate('tiers', ['t1']), gate('tiers', ['t2'])),
+        paid,
+      ),
+    ).toBe('wider_than_read');
+    // Some tiers do not cover all members.
+    expect(
+      forumAccessProblem(
+        access(gate('tiers', ['t1']), gate('members'), gate('tiers', ['t1'])),
+        paid,
+      ),
+    ).toBe('wider_than_read');
+  });
+
+  it('asks for paid tiers of the page where tiers are chosen', () => {
+    expect(forumAccessProblem(access(gate('tiers'), gate('tiers'), gate('tiers')), paid)).toBe(
+      'tiers_missing',
+    );
+    expect(
+      forumAccessProblem(
+        access(gate('tiers', ['t1', 't1']), gate('tiers', ['t1']), gate('tiers', ['t1'])),
+        paid,
+      ),
+    ).toBe('tiers_missing');
+    expect(
+      forumAccessProblem(
+        access(gate('tiers', ['tx']), gate('tiers', ['tx']), gate('tiers', ['tx'])),
+        paid,
+      ),
+    ).toBe('tier_unknown');
+    expect(
+      forumAccessProblem(
+        access(gate('public', ['t1']), gate('followers'), gate('followers')),
+        paid,
+      ),
+    ).toBe('tiers_unexpected');
+  });
+
+  it('has no members on a page without a paid tier', () => {
+    expect(forumAccessProblem(access(gate('members'), gate('members'), gate('members')), [])).toBe(
+      'no_paid_tier',
+    );
+    expect(
+      forumAccessProblem(
+        access(gate('tiers', ['t1']), gate('tiers', ['t1']), gate('tiers', ['t1'])),
+        [],
+      ),
+    ).toBe('no_paid_tier');
+  });
+
+  it('turns each audience into the rules of the one access check', () => {
+    expect(forumGateRules(gate('public'), paid)).toEqual([{ kind: 'public' }]);
+    expect(forumGateRules(gate('followers'), paid)).toEqual([{ kind: 'followers' }]);
+    expect(forumGateRules(gate('members'), paid)).toEqual([{ kind: 'tiers', tierIds: paid }]);
+    expect(forumGateRules(gate('members'), [])).toEqual([]);
+    expect(forumGateRules(gate('tiers', ['t2']), paid)).toEqual([
+      { kind: 'tiers', tierIds: ['t2'] },
+    ]);
+    expect(forumGateRules(gate('tiers'), paid)).toEqual([]);
+  });
+
+  it('shows a lock where not everyone may read', () => {
+    expect(isForumLocked(OPEN_FORUM)).toBe(false);
+    expect(isForumLocked(access(gate('followers'), gate('followers'), gate('followers')))).toBe(
+      true,
+    );
+  });
+});
+
+describe('topics (FO-3)', () => {
+  it('knows its kinds; videos wait for the video service', () => {
+    expect(isTopicKind('poll')).toBe(true);
+    expect(isTopicKind('video')).toBe(false);
+  });
+
+  it('asks for a title of one line, as a post', () => {
+    expect(normalizeTopicTitle('  Licht  für\nkleine Zimmer ')).toBe('Licht für kleine Zimmer');
+    expect(topicTitleProblem('  ')).toBe('empty');
+    expect(topicTitleProblem('x'.repeat(TOPIC_TITLE_MAX_LENGTH))).toBeNull();
+    expect(topicTitleProblem('x'.repeat(TOPIC_TITLE_MAX_LENGTH + 1))).toBe('too_long');
+  });
+
+  it('needs a text only for a text topic', () => {
+    expect(normalizeTopicBody(' Hallo\r\n\r\n\r\nDu ')).toBe('Hallo\n\nDu');
+    expect(topicBodyProblem('text', ' ')).toBe('empty');
+    expect(topicBodyProblem('image', ' ')).toBeNull();
+    expect(topicBodyProblem('poll', 'x'.repeat(TOPIC_BODY_MAX_LENGTH))).toBeNull();
+    expect(topicBodyProblem('link', 'x'.repeat(TOPIC_BODY_MAX_LENGTH + 1))).toBe('too_long');
+  });
+
+  it('takes 1 to 10 pictures, and only on a picture topic', () => {
+    expect(topicImagesProblem('image', 0)).toBe('too_few');
+    expect(topicImagesProblem('image', 1)).toBeNull();
+    expect(topicImagesProblem('image', TOPIC_IMAGES_MAX)).toBeNull();
+    expect(topicImagesProblem('image', TOPIC_IMAGES_MAX + 1)).toBe('too_many');
+    expect(topicImagesProblem('text', 0)).toBeNull();
+    expect(topicImagesProblem('poll', 1)).toBe('too_many');
+  });
+});
+
+describe('answers (FO-5)', () => {
+  it('asks for 1 to 2000 characters, as a comment', () => {
+    expect(normalizeReply(' Danke!\r\n ')).toBe('Danke!');
+    expect(replyProblem(' \n')).toBe('empty');
+    expect(replyProblem('x'.repeat(REPLY_MAX_LENGTH))).toBeNull();
+    expect(replyProblem('x'.repeat(REPLY_MAX_LENGTH + 1))).toBe('too_long');
+  });
+
+  it('nests answers down to the deepest level', () => {
+    expect(replyDepth(null)).toBe(0);
+    expect(replyDepth(0)).toBe(1);
+    expect(replyDepth(REPLY_DEPTH_MAX - 1)).toBe(REPLY_DEPTH_MAX);
+    expect(replyDepth(REPLY_DEPTH_MAX)).toBeNull();
+  });
+});
+
+describe('votes (FO-4)', () => {
+  it('counts up or down, one each', () => {
+    expect(isVoteValue(1)).toBe(true);
+    expect(isVoteValue(-1)).toBe(true);
+    expect(isVoteValue(0)).toBe(false);
+    expect(isVoteValue(2)).toBe(false);
+    expect(voteScore({ up: 250, down: 2 })).toBe(248);
+  });
+});
+
+describe('order (FO-6)', () => {
+  const now = new Date('2026-12-18T12:00:00Z');
+
+  it('knows its orders and periods', () => {
+    expect(isTopicOrder('unanswered')).toBe(true);
+    expect(isTopicOrder('hot')).toBe(false);
+    expect(isBestPeriod('week')).toBe(true);
+    expect(isBestPeriod('year')).toBe(false);
+    expect(isReplyOrder('old')).toBe(true);
+    expect(isReplyOrder('top')).toBe(false);
+  });
+
+  it('counts «Beste» over a day, a week, a month or all of it', () => {
+    expect(bestSince(now, 'day')).toEqual(new Date('2026-12-17T12:00:00Z'));
+    expect(bestSince(now, 'week')).toEqual(new Date('2026-12-11T12:00:00Z'));
+    expect(bestSince(now, 'month')).toEqual(new Date('2026-11-18T12:00:00Z'));
+    expect(bestSince(now, 'all')).toBeNull();
+  });
+
+  it('weighs votes against age for «Beliebt»', () => {
+    const older = new Date(now.getTime() - 45_000_000);
+    // Ten times the votes make up for 12.5 hours.
+    expect(popularRank({ up: 100, down: 0 }, older)).toBeCloseTo(
+      popularRank({ up: 10, down: 0 }, now),
+    );
+    expect(popularRank({ up: 5, down: 0 }, now)).toBeGreaterThan(
+      popularRank({ up: 5, down: 0 }, older),
+    );
+    expect(popularRank({ up: 0, down: 10 }, now)).toBeLessThan(
+      popularRank({ up: 0, down: 0 }, now),
+    );
+    expect(popularRank({ up: 1, down: 0 }, now)).toBe(popularRank({ up: 0, down: 0 }, now));
+  });
+
+  it('finds the most even, most voted topics for «Umstritten»', () => {
+    expect(controversy({ up: 10, down: 0 })).toBe(0);
+    expect(controversy({ up: 0, down: 3 })).toBe(0);
+    expect(controversy({ up: 50, down: 50 })).toBe(100);
+    expect(controversy({ up: 10, down: 10 })).toBeGreaterThan(controversy({ up: 18, down: 2 }));
+    expect(controversy({ up: 2, down: 4 })).toBeCloseTo(6 ** 0.5);
+  });
+});

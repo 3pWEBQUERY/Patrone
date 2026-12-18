@@ -200,6 +200,15 @@ export function archiveParts(
         postTitle: titleOf(row.postId),
       })),
     },
+    forum: {
+      topics: data.forum.topics.map((row) => ({ ...row, address: address(row.creatorId) })),
+      replies: data.forum.replies.map((row) => ({ ...row, address: address(row.creatorId) })),
+      votes: data.forum.votes.map((row) => ({ ...row, address: address(row.creatorId) })),
+      pollVotes: data.forum.pollVotes.map((row) => ({
+        ...row,
+        address: address(row.creatorId),
+      })),
+    },
     emails: data.emails.map((row) => ({
       ...row,
       address: address(row.creatorId),

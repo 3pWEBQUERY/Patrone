@@ -5,13 +5,13 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import styles from './MyArea.module.css';
 
-/** What «Erstellen» can make now. */
-export type Creatable = 'tier' | 'product' | 'post';
+/** What «Erstellen» can make now; a forum topic while the forum is on (F-94). */
+export type Creatable = 'tier' | 'product' | 'post' | 'topic';
 
 export type Mode = 'page' | 'studio' | 'fan';
 
 interface MenuItem {
-  readonly id: Creatable | 'post' | 'stream' | 'forum';
+  readonly id: Creatable | 'stream' | 'forum';
   readonly icon: IconName;
   readonly name: string;
   readonly text: string;
@@ -21,8 +21,8 @@ interface MenuItem {
  * The dark bar of «Mein Bereich» (MB-3, MB-4): wordmark, the switch between
  * page, studio and fan view, «Gespeichert», the status and «Erstellen».
  *
- * Stream and forum topics come with later stages (F-03): until then they
- * stay disabled.
+ * Streams come with a later stage (F-03): until then the item stays
+ * disabled. A forum topic can be started while the forum is on (F-94).
  */
 export function CreatorBar({
   mode,
@@ -33,6 +33,7 @@ export function CreatorBar({
   quietCreate = false,
   beat = false,
   locked = false,
+  forum = false,
 }: {
   mode: Mode;
   onMode?: (mode: Mode) => void;
@@ -48,6 +49,8 @@ export function CreatorBar({
   beat?: boolean;
   /** While the onboarding is open, nothing in the bar can be used. */
   locked?: boolean;
+  /** The forum is on: «Forenthema» starts a topic in the studio. */
+  forum?: boolean;
 }) {
   const t = useTranslations('page');
   const common = useTranslations('common');
@@ -86,10 +89,17 @@ export function CreatorBar({
     { id: 'post', icon: 'doc', name: t('createPost'), text: t('createPostText') },
     { id: 'tier', icon: 'star', name: t('createTier'), text: t('createTierText') },
     { id: 'product', icon: 'box', name: t('createProduct'), text: t('createProductText') },
+    ...(forum
+      ? [{ id: 'topic', icon: 'talk', name: t('createForum'), text: t('createForumText') } as const]
+      : []),
   ];
   const later: MenuItem[] = [
     { id: 'stream', icon: 'live', name: t('createStream'), text: t('later') },
-    { id: 'forum', icon: 'talk', name: t('createForum'), text: t('later') },
+    ...(forum
+      ? []
+      : [
+          { id: 'forum', icon: 'talk', name: t('createForum'), text: t('createForumOff') } as const,
+        ]),
   ];
 
   // A menu: the arrow keys, Home and End move between the items, which stay

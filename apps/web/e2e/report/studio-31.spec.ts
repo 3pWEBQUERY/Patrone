@@ -485,4 +485,144 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     fullPage: true,
     caret: 'initial',
   });
+
+  // The forum (part 6a, image 7, F-94): an open area and one for «Atelier»,
+  // a poll and a topic of the team, a member's question with answers.
+  const team = { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN };
+  const forumOn = await page.request.put(`/v1/creators/${creator.creatorId}/areas/forum`, {
+    headers: team,
+    data: { on: true },
+  });
+  expect(forumOn.status(), 'forum on').toBe(200);
+  const open = { audience: 'public', tierIds: [] };
+  const members = { audience: 'followers', tierIds: [] };
+  const atelier = { audience: 'tiers', tierIds: [tier] };
+  const areaIds: Record<string, string> = {};
+  for (const area of [
+    {
+      name: 'Allgemein',
+      description: 'Fragen, Ideen und alles rund um die Streams.',
+      access: { read: open, start: members, reply: members },
+    },
+    {
+      name: 'Atelier',
+      description: 'Nur für Mitglieder der Stufe Atelier.',
+      access: { read: atelier, start: atelier, reply: atelier },
+    },
+  ]) {
+    const made = await page.request.post(`/v1/creators/${creator.creatorId}/studio/forums`, {
+      headers: team,
+      data: area,
+    });
+    expect(made.status(), `POST forum ${area.name}`).toBe(201);
+    areaIds[area.name] = ((await made.json()) as { id: string }).id;
+  }
+  const startTopic = async (
+    headers: Record<string, string>,
+    request: Page['request'],
+    data: Record<string, unknown>,
+  ) => {
+    const made = await request.post(`/v1/creators/${creator.creatorId}/forum/topics`, {
+      headers,
+      data,
+    });
+    expect(made.status(), `POST topic ${String(data.title)}`).toBe(201);
+    return ((await made.json()) as { id: string }).id;
+  };
+  await startTopic(team, page.request, {
+    forumId: areaIds.Allgemein,
+    kind: 'poll',
+    title: 'Welches Set baue ich im Januar?',
+    body: 'Ich habe drei Ideen und kann mich nicht entscheiden.',
+    pollOptions: ['Neonröhren', 'Holz und Pflanzen', 'Ganz in Schwarz'],
+  });
+  await startTopic(team, page.request, {
+    forumId: areaIds.Atelier,
+    kind: 'text',
+    title: 'Farbwerte vom neuen Licht',
+    body: 'Hier die Werte, die ich im Stream verwende.',
+  });
+  const asker = await newPerson(
+    page.context().browser() ??
+      (() => {
+        throw new Error('no browser');
+      })(),
+    'bericht-forum',
+    { width, height: width === 1440 ? 900 : 844 },
+    userAgent,
+  );
+  const fan = await personOn(asker.page);
+  await makeFan(fan.userId, creator.creatorId, tier);
+  const fanHeaders = { 'x-csrf-token': fan.csrfToken, origin: WEB_ORIGIN };
+  const named = await asker.page.request.put('/v1/me/profile', {
+    headers: fanHeaders,
+    data: { displayName: 'Noah K.' },
+  });
+  expect(named.status(), 'display name').toBe(200);
+  const question = await startTopic(fanHeaders, asker.page.request, {
+    forumId: areaIds.Allgemein,
+    kind: 'text',
+    title: 'Welche Kamera nutzt du für die Streams?',
+    body: 'Das Bild ist so ruhig, auch wenn es dunkel wird. Wie machst du das?',
+  });
+  const voted = await page.request.put(
+    `/v1/creators/${creator.creatorId}/forum/topics/${question}/vote`,
+    { headers: team, data: { value: 1 } },
+  );
+  expect(voted.status(), 'vote').toBe(200);
+  const answered = await page.request.post(
+    `/v1/creators/${creator.creatorId}/forum/topics/${question}/replies`,
+    {
+      headers: team,
+      data: { body: 'Eine spiegellose Kamera mit lichtstarkem Objektiv, dazu zwei weiche Lampen.' },
+    },
+  );
+  expect(answered.status(), 'answer').toBe(201);
+  const answerId = ((await answered.json()) as { id: string }).id;
+  const thanked = await asker.page.request.post(
+    `/v1/creators/${creator.creatorId}/forum/topics/${question}/replies`,
+    { headers: fanHeaders, data: { body: 'Danke! Das probiere ich aus.', parentId: answerId } },
+  );
+  expect(thanked.status(), 'thanks').toBe(201);
+
+  await page.goto('/studio/community');
+  await page.addStyleTag({ content: HIDE_TOASTS });
+  await expect(page.locator('article[data-topic]')).toHaveCount(3);
+  await page.waitForTimeout(400);
+  await page.evaluate(() => document.fonts.ready);
+  {
+    const shot = await page.screenshot({ type: 'png', fullPage: width !== 1440, caret: 'initial' });
+    await page.screenshot({
+      path: `${out}forum-${width}-aera.jpg`,
+      type: 'jpeg',
+      quality: 80,
+      fullPage: true,
+      caret: 'initial',
+    });
+    if (width === 1440) await pair(page, 'forum', '07-community-forum', shot);
+  }
+
+  // The member on the page: the tab «Forum», then the question with its answers.
+  await asker.page.emulateMedia({ reducedMotion: 'reduce' });
+  await asker.page.goto(`${pageOrigin(creator.address)}/forum`);
+  await expect(asker.page.locator('article[data-topic]')).toHaveCount(3);
+  await asker.page.waitForTimeout(400);
+  await asker.page.screenshot({
+    path: `${out}forum-fan-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+  await asker.page.getByRole('link', { name: 'Welche Kamera nutzt du für die Streams?' }).click();
+  await expect(asker.page.getByText('Danke! Das probiere ich aus.')).toBeVisible();
+  await asker.page.waitForTimeout(400);
+  await asker.page.screenshot({
+    path: `${out}forum-thema-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+  await asker.page.context().close();
 });

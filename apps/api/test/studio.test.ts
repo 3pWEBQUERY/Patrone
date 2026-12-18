@@ -268,7 +268,15 @@ describe('the overview (SN-1, SN-2, ST-2)', () => {
     const { who, creatorId } = await creator({ types: ['other'] });
     const studio = await studioOf(who, creatorId);
     expect(studio.areasOn).toEqual(['posts']);
-    expect(studio.areasOpen).toEqual(['posts', 'membership', 'tips', 'shop', 'inbox', 'stream']);
+    expect(studio.areasOpen).toEqual([
+      'posts',
+      'membership',
+      'tips',
+      'shop',
+      'inbox',
+      'stream',
+      'forum',
+    ]);
     expect(studio.nav).toEqual(['start', 'content', 'income', 'insights', 'settings']);
     expect(studio.dock).toEqual(['start', 'content', 'income', 'insights']);
     expect(studio.members).toEqual({ active: 0, total: 0, byTier: [] });
@@ -395,18 +403,12 @@ describe('switching functions (SN-2, SN-3)', () => {
 
   it('refuses functions that come later, and the inbox under 18', async () => {
     const { who, creatorId } = await creator();
-    for (const area of ['courses', 'forum']) {
-      await refused(
-        who,
-        'PUT',
-        `/v1/creators/${creatorId}/areas/${area}`,
-        422,
-        'area_unavailable',
-        {
-          on: true,
-        },
-      );
-    }
+    await refused(who, 'PUT', `/v1/creators/${creatorId}/areas/courses`, 422, 'area_unavailable', {
+      on: true,
+    });
+    // The forum is there since F-94, and opens «Community».
+    const forum = await switchArea(who, creatorId, 'forum', true);
+    expect(forum.json<Studio>().nav).toContain('community');
     await refused(who, 'PUT', `/v1/creators/${creatorId}/areas/chat`, 400, 'validation_failed', {
       on: true,
     });

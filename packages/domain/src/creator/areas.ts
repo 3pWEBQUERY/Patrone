@@ -41,10 +41,11 @@ export const AREA_PRESETS: Readonly<Record<CreatorType, readonly Area[]>> = {
 };
 
 /**
- * Areas that come in a later stage (F-03: courses, and the forum, which the
- * PRD switches on «sobald es verfügbar ist»). They are shown, never on.
+ * Areas that come in a later stage (F-03: courses). They are shown, never
+ * on. The forum came with section 31, part 6 (F-94): the PRD switches it on
+ * «sobald es verfügbar ist».
  */
-export const LATER_AREAS: ReadonlySet<Area> = new Set(['courses', 'forum']);
+export const LATER_AREAS: ReadonlySet<Area> = new Set(['courses']);
 
 /** Areas open from 18 only: the inbox (PRD section 2, creators under 18). */
 export const ADULT_AREAS: ReadonlySet<Area> = new Set(['inbox']);

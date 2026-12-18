@@ -303,7 +303,8 @@ export const mediaRoutes: FastifyPluginAsyncZod<MediaRouteDeps> = async (app, de
       const rows = await tenant.media.findMany({
         where: {
           ...(place === 'trash' ? TRASHED : {}),
-          ...(purpose === undefined ? {} : { purpose }),
+          // Fans' pictures for the forum are theirs, not the creator's library.
+          ...(purpose === undefined ? { purpose: { not: 'forum_image' as const } } : { purpose }),
           ...(before === undefined ? {} : { id: { lt: before } }),
         },
         // Ids are UUIDv7: their order is the order of creation.

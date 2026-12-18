@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest';
+import {
+  accessBody,
+  afterVote,
+  forumPaths,
+  isForumError,
+  movedForums,
+  pollShare,
+  replyTree,
+  topicAnchor,
+  topicOfHash,
+  voteFor,
+  withBranch,
+  withoutReply,
+  withRepliesPage,
+  withReply,
+  withTopicsPage,
+  type RepliesView,
+  type ReplyView,
+  type TopicSummary,
+} from './model';
+
+const ID = '0b6c4a52-1d5e-4c1f-9a3b-2f7e8d9c0a11';
+
+function reply(id: string, parentId: string | null, extra: Partial<ReplyView> = {}): ReplyView {
+  return {
+    id,
+    parentId,
+    depth: 0,
+    author: { name: 'Ruth', creator: false },
+    body: `Text ${id}`,
+    createdAt: '2026-12-18T10:00:00.000Z',
+    score: 0,
+    replyCount: 0,
+    myVote: null,
+    mine: false,
+    canDelete: false,
+    more: false,
+    ...extra,
+  };
+}
+
+function topic(id: string): TopicSummary {
+  return {
+    id,
+    forumId: 'f',
+    kind: 'text',
+    title: id,
+    author: { name: 'Ruth', creator: false },
+    createdAt: '2026-12-18T10:00:00.000Z',
+    replyCount: 0,
+    lastReplyAt: null,
+    score: 0,
+    locked: false,
+    excerpt: '',
+    picture: null,
+    linkHost: null,
+    myVote: null,
+    mine: false,
+  };
+}
+
+const ids = (view: RepliesView) => view.replies.map((entry) => entry.id);
+
+describe('the paths of the forum', () => {
+  it('asks for the period only with «Beste», and for a cursor only when there is one', () => {
+    expect(
+      forumPaths.topics('c', { forum: null, order: 'popular', period: 'week', cursor: null }),
+    ).toBe('/v1/creators/c/forum/topics?order=popular');
+    expect(
+      forumPaths.topics('c', { forum: 'f', order: 'best', period: 'week', cursor: '20' }),
+    ).toBe('/v1/creators/c/forum/topics?forum=f&order=best&period=week&cursor=20');
+    expect(forumPaths.replies('c', 't', { order: 'new', parent: 'r' })).toBe(
+      '/v1/creators/c/forum/topics/t/replies?order=new&parent=r',
+    );
+    expect(forumPaths.picture('c', 'm', 'w480')).toBe('/v1/creators/c/media/m/files/w480');
+  });
+
+  it('opens a topic from its anchor and from no other', () => {
+    expect(topicOfHash(`#${topicAnchor(ID)}`)).toBe(ID);
+    expect(topicOfHash('#thema-nichts')).toBeNull();
+    expect(topicOfHash('#beitrag-1')).toBeNull();
+  });
+});
+
+describe('votes', () => {
+  it('counts a new vote, a change and a vote taken back', () => {
+    expect(afterVote({ score: 3, myVote: null }, 1)).toEqual({ score: 4, myVote: 1 });
+    expect(afterVote({ score: 4, myVote: 1 }, -1)).toEqual({ score: 2, myVote: -1 });
+    expect(afterVote({ score: 2, myVote: -1 }, 0)).toEqual({ score: 3, myVote: null });
+  });
+
+  it('takes the vote back when the same arrow is clicked again', () => {
+    expect(voteFor(null, 1)).toBe(1);
+    expect(voteFor(1, 1)).toBe(0);
+    expect(voteFor(1, -1)).toBe(-1);
+  });
+});
+
+describe('the answers as a tree', () => {
+  const flat = [reply('a', null), reply('a1', 'a'), reply('a1x', 'a1'), reply('b', null)];
+
+  it('nests each answer below the one it answers', () => {
+    const tree = replyTree(flat);
+    expect(tree.map((node) => node.reply.id)).toEqual(['a', 'b']);
+    expect(tree[0]?.children[0]?.children[0]?.reply.id).toBe('a1x');
+  });
+
+  it('puts an answer whose parent is not shown at the top', () => {
+    expect(replyTree([reply('x', 'gone')]).map((node) => node.reply.id)).toEqual(['x']);
+  });
+
+  it('adds a further page once', () => {
+    const view = { replies: flat, next: '50' };
+    const page = withRepliesPage(view, {
+      replies: [reply('b', null), reply('c', null)],
+      next: null,
+    });
+    expect(ids(page)).toEqual(['a', 'a1', 'a1x', 'b', 'c']);
+    expect(page.next).toBeNull();
+  });
+
+  it('puts a branch in place of what was shown below an answer', () => {
+    const view = { replies: flat, next: null };
+    const opened = withBranch(
+      { ...view, replies: view.replies.map((r) => (r.id === 'a1' ? { ...r, more: true } : r)) },
+      'a1',
+      [reply('a1x', 'a1'), reply('a1y', 'a1')],
+    );
+    expect(ids(opened)).toEqual(['a', 'a1', 'a1x', 'a1y', 'b']);
+    expect(opened.replies.find((r) => r.id === 'a1')?.more).toBe(false);
+  });
+
+  it('puts a new answer first, or after what is shown below its parent', () => {
+    const view = { replies: flat, next: null };
+    expect(ids(withReply(view, reply('n', null)))).toEqual(['n', 'a', 'a1', 'a1x', 'b']);
+    const below = withReply(view, reply('n', 'a'));
+    expect(ids(below)).toEqual(['a', 'a1', 'a1x', 'n', 'b']);
+    expect(below.replies[0]?.replyCount).toBe(1);
+    expect(ids(withReply(view, reply('n', 'unknown')))[0]).toBe('n');
+  });
+
+  it('keeps a deleted answer without words while answers are below it', () => {
+    const view = {
+      replies: flat.map((r) => (r.id === 'a' ? { ...r, replyCount: 1 } : r)),
+      next: null,
+    };
+    const gone = withoutReply(view, 'a');
+    expect(ids(gone)).toEqual(['a', 'a1', 'a1x', 'b']);
+    expect(gone.replies[0]?.body).toBeNull();
+    expect(gone.replies[0]?.canDelete).toBe(false);
+  });
+
+  it('takes a deleted leaf away, and a parent without words left with nothing', () => {
+    const view = {
+      replies: [
+        reply('a', null, { body: null, replyCount: 1 }),
+        reply('a1', 'a'),
+        reply('b', null),
+      ],
+      next: null,
+    };
+    expect(ids(withoutReply(view, 'a1'))).toEqual(['b']);
+    expect(withoutReply(view, 'unknown')).toBe(view);
+    const counted = withoutReply({ replies: flat, next: null }, 'a1x');
+    expect(counted.replies.find((r) => r.id === 'a1')?.replyCount).toBe(0);
+  });
+});
+
+describe('lists', () => {
+  it('adds a page of topics once', () => {
+    const view = withTopicsPage(
+      { topics: [topic('a'), topic('b')], next: '20' },
+      { topics: [topic('b'), topic('c')], next: null },
+    );
+    expect(view.topics.map((t) => t.id)).toEqual(['a', 'b', 'c']);
+    expect(view.next).toBeNull();
+  });
+
+  it('moves an area up or down, and not past the ends', () => {
+    const forums = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    expect(movedForums(forums, 'b', -1).map((f) => f.id)).toEqual(['b', 'a', 'c']);
+    expect(movedForums(forums, 'b', 1).map((f) => f.id)).toEqual(['a', 'c', 'b']);
+    expect(movedForums(forums, 'a', -1).map((f) => f.id)).toEqual(['a', 'b', 'c']);
+    expect(movedForums(forums, 'x', 1).map((f) => f.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('sends tiers only for «Einzelne Stufen»', () => {
+    expect(
+      accessBody({
+        read: { audience: 'members', tierIds: ['t'] },
+        start: { audience: 'tiers', tierIds: ['t'] },
+        reply: { audience: 'followers', tierIds: [] },
+      }),
+    ).toEqual({
+      read: { audience: 'members', tierIds: [] },
+      start: { audience: 'tiers', tierIds: ['t'] },
+      reply: { audience: 'followers', tierIds: [] },
+    });
+  });
+
+  it('knows its own errors and rounds the poll', () => {
+    expect(isForumError('topic_title_empty')).toBe(true);
+    expect(isForumError('no_access')).toBe(false);
+    expect(pollShare(1, 3)).toBe(33);
+    expect(pollShare(0, 0)).toBe(0);
+  });
+});

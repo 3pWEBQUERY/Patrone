@@ -8,6 +8,7 @@ export {
   type BatchResolver,
   type BatchResolvers,
   type ConversationSide,
+  type ForumRights,
   type MediaFileRef,
   type MediaHolder,
   type MediaHolders,
@@ -29,6 +30,14 @@ export {
   inboxResolvers,
   ownerIsMinor,
 } from './inbox.js';
+export {
+  forumBatchResolvers,
+  forumGatesOf,
+  forumMediaHolders,
+  forumResolvers,
+  paidTierIdsOf,
+  type ForumGates,
+} from './forum.js';
 export { createPlatformAccess, type PlatformAccessDeps } from './platform.js';
 export {
   offerResolvers,

@@ -191,10 +191,10 @@ test.describe('Studio', () => {
     await go(page, 'Inhalte');
     await expect(page.getByRole('button', { name: 'Der erste Ton', exact: true })).toBeVisible();
 
-    // What comes later cannot be switched on.
+    // What comes later cannot be switched on; the forum can (F-94).
     await go(page, 'Einstellungen');
     await expect(page.getByRole('switch', { name: 'Kurse' })).toBeDisabled();
-    await expect(page.getByRole('switch', { name: 'Forum' })).toBeDisabled();
+    await expect(page.getByRole('switch', { name: 'Forum' })).toBeEnabled();
   });
 
   test('lists, finds and notes the members and exports them', async ({ page }) => {

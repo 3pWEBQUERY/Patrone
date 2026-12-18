@@ -818,3 +818,74 @@ PRD D-5, Bild 3 vom 16.12.2026 («Rundnachricht schreiben» oben rechts in «Com
   - Unter «Benachrichtigungen» lassen sich die Rundnachrichten dieser Seite per E-Mail abbestellen.
 - Nachgeprüft: `studio`, `postfach`, `sammlungen` bei 1440 und 390 px (der Schalter im Editor und die Benachrichtigungen haben neue Namen).
 - Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 6a: Forum, Kern (18.12.2026)
+
+PRD FO-1 bis FO-6, FO-8, M-13, Bild 7 vom 16.12.2026 («Community», Reiter «Forum»). Die Regeln stehen in F-94 (beantwortet am 18.12.2026): Teil 6 in drei Stücken, Sortierung nach Bild und PRD, eigene Kennzeichen, Moderation durch das Team bis Teil 8. 6a ist der Kern; Moderation, Regeln und Kennzeichen kommen mit 6b, Folgen, Mitteilungen und Suche mit 6c. Fotos:
+- `bilder/31-studio/forum-1440-bild-aera.jpg`: Bild 7 links, Aera rechts.
+- `bilder/31-studio/forum-1440-aera.jpg` und `-390-aera.jpg`: «Community» mit dem Reiter «Forum», zwei Bereichen (einer nur für «Atelier»), einer Umfrage, einem Thema des Teams und der Frage eines Mitglieds.
+- `bilder/31-studio/forum-fan-1440-aera.jpg` und `-390-aera.jpg`: der Reiter «Forum» auf der Seite, wie ihn das Mitglied sieht.
+- `bilder/31-studio/forum-thema-1440-aera.jpg` und `-390-aera.jpg`: die Frage offen, mit der Antwort des Teams und der Antwort darauf.
+
+### Was gebaut ist
+
+- **Regeln (`domain`, `forum/forum.ts`):**
+  - Bereiche mit Name (bis 60 Zeichen) und Beschreibung, je mit einer Schranke für Lesen, Themen erstellen und Antworten: «Alle» (beim Schreiben «Alle mit Konto»), «Follower und Mitglieder», «Alle Mitglieder» oder «Einzelne Stufen». Schreiben darf nie weiter reichen als Lesen (`forum_wider_than_read`), Stufen gibt es nur mit bezahlter Stufe.
+  - Themen als Text, Bild (bis 4), Link oder Umfrage (2 bis 6 Antworten); Video erst mit F-22. Titel, Text und Link werden wie bei Beiträgen geprüft.
+  - Antworten verschachtelt: 5 Ebenen werden gezeigt, tiefer als 20 geht nicht (`reply_too_deep`).
+  - Sortierung der Themen: Beliebt, Neu, Unbeantwortet, Beste (Heute, Diese Woche, Dieser Monat, Gesamt) und Umstritten; Antworten nach Beste, Neueste, Älteste.
+- **Daten (Migration `20261218200000_forum`):** `forums`, `forum_topics`, `forum_topic_media`, `forum_poll_options`, `forum_poll_votes`, `forum_replies`, `forum_topic_votes`, `forum_reply_votes`. Trigger halten Seite und Bereich zusammen, zählen Antworten und Wertungen mit und lassen ein gelöschtes Thema oder eine gelöschte Antwort nur ohne Worte stehen (die Antworten darauf behalten ihren Platz). Bilder sind Medien der Art `forum_image` der eigenen Seite und gehören zu genau einem Thema.
+- **Zugriff (`access`, `forum.ts`):** `forum` und `forum_topic` gehen durch die eine Zugriffsprüfung (`forumRights`). Wer einen Bereich nicht lesen darf, bekommt von einem Thema darin nur Titel, Bereich, Art, Wertung und Zahl der Antworten, nie Text, Bilder, Link oder Umfrage (M-13). Wer ein solches Thema öffnen, darin antworten oder werten will, bekommt 401 (`sign_in_required`, anmelden) oder 403 (`no_entitlement`, keine passende Mitgliedschaft); die Ansicht sagt das mit «Anmelden» oder «Mitglied werden». Ein Thema oder Bereich einer anderen Seite ist 404.
+- **API (`routes/forum.ts`):**
+  - Studio: `GET|POST /v1/creators/:id/studio/forums`, `PUT …/:forumId`, `PUT …/order`, `DELETE …/:forumId` (nur leere Bereiche).
+  - Fans und Team: `GET /v1/creators/:id/forum` (Bereiche, eigene Rechte, Grenzen), `GET|POST …/forum/topics`, `GET|DELETE …/topics/:topicId`, `PUT …/vote`, `PUT …/poll`, `GET|POST …/replies` (flach mit `parent` und Cursor), `DELETE …/replies/:replyId`, `PUT …/replies/:replyId/vote`, Bilder über `…/forum/media`.
+  - Eigene Themen und Antworten lassen sich nicht werten (`vote_own`). Vor dem ersten Thema oder der ersten Antwort braucht ein Fan einen Anzeigenamen (`display_name_missing`), wie bei Kommentaren.
+  - Grenzen gegen Fluten, als Konfiguration: `FORUM_TOPICS_PER_USER_PER_HOUR` (10), `FORUM_REPLIES_PER_USER_PER_HOUR` (60), `FORUM_PICTURES_PER_USER_PER_DAY` (30). Beispielwerte, in `.env.example`.
+  - Der Plattform-Schalter `forum` (an) für die Moderation (A-9). Der Bereich «Forum» in den Funktionen ist nicht mehr «Kommt später».
+- **Konto löschen und Datenauskunft:** Themen und Antworten, die jemand als Fan geschrieben hat, verlieren ihre Worte, Wertungen gehen, Bilder kommen in den Papierkorb. Die Datenauskunft enthält Themen, Antworten, Wertungen und Stimmen in Umfragen.
+- **Studio «Community» (Bild 7):**
+  - Reiter «Forum» und «Postfach» (mit der Zahl offener Gespräche), mit Pfeiltasten bedienbar. Im Kopf «Rundnachricht schreiben» und «Thema erstellen»; die zweite Zeile heisst «Dein eigenes Forum.».
+  - Karte «Bereiche» mit «Alle Themen» und der Zahl je Bereich, Schloss für Bereiche mit Schranke, Werkzeuge zum Verschieben und Bearbeiten, «Bereich anlegen».
+  - Dialog «Bereich anlegen» / «Bereich bearbeiten» mit Name, Beschreibung und den drei Fragen «Wer darf lesen?», «Wer darf Themen erstellen?», «Wer darf antworten?», Stufen zum Ankreuzen, Löschen mit Bestätigung. Fehler stehen beim Feld, das sie betreffen.
+  - Sortierung als Chips, bei «Beste» eine Auswahl für den Zeitraum. Themen als Karten mit Wertung, Bereich, Art, Titel, Anfang des Texts, Autor mit «Creator», Zeit, Zahl der Kommentare und erstem Bild.
+  - «Thema erstellen» als Dialog: Bereich (nur, wo man darf), Art, Titel, Bilder (hochgeladen und geprüft wie im Editor), Link, Antworten der Umfrage, Text.
+  - Ein Thema öffnet sich an Ort und Stelle (`#thema-…`, mit «Zurück»): Text, Link (`rel="nofollow ugc"`), Bilder, Umfrage mit Anteilen und «Deine Wahl», Antworten mit Wertung, «Antworten», «Weitere Antworten zeigen», Löschen mit Bestätigung.
+- **Fan-Ansicht:** Reiter «Forum» (`/forum`) mit derselben Ansicht. Gesperrte Bereiche zeigen die Ablehnung mit «Anmelden» oder «Mitglied werden», gesperrte Themen nur den Titel mit «Gesperrt». Auf «Start» die Karte «Aus dem Forum» mit den drei beliebtesten Themen, die die Person sehen darf, und «Zum Forum».
+- **«Mein Bereich»:** «Forenthema» steht im Menü «Erstellen» unter «Jetzt» und öffnet «Thema erstellen» im Studio. Der Abschnitt «Forum» verweist ins Studio («Forum im Studio öffnen»).
+
+### Entscheide in diesem Teil
+
+- **Gesperrte Themen in der Liste:** Titel, Bereich, Art, Wertung und Zahl der Antworten bleiben sichtbar, wie Milchglas bei Beiträgen (M-13). Mehr liefert der Server nicht aus.
+- **Gelöschte Antworten** bleiben mit «Diese Antwort wurde gelöscht.» stehen, wenn darunter geantwortet wurde, damit der Faden lesbar bleibt.
+- **Das Team** liest und schreibt in jedem Bereich; seine Themen und Antworten tragen den Namen der Seite und «Creator».
+- **Behoben nebenbei:** `useGeneralError` gab bei jedem Rendern eine neue Funktion zurück. Wo sie in den Abhängigkeiten eines Effekts stand, lud die Ansicht ohne Ende neu. Im Forum blieben dadurch die Antworten manchmal bei «wird geladen» stehen. Betroffen waren auch das Postfach im Studio, Beitreten und Kaufen. Die Funktion bleibt jetzt gleich, solange die Sprache gleich bleibt; `e2e/forum.spec.ts` prüft, dass nach dem Laden keine weiteren Anfragen folgen.
+- **Texte der Seite:** Der Namensraum `forum` kommt jetzt mit auf die Seite des Creators (`client-messages.ts`).
+
+### Abweichungen vom Bild
+
+- Die Karten «Moderation» und «Regeln» rechts, die Kennzeichen («Frage», «Feedback», «Gemeldet») und «Ankündigung» kommen mit 6b.
+- Der Reiter «Kanäle» kommt mit Teil 7.
+- Autor und Stufe («Jonas K., Atelier»): Die Stufe als Abzeichen kommt mit 6b; 6a zeigt den Namen und beim Team «Creator».
+- «Als Fan ansehen» zeigt im Forum einen Hinweis statt einer Vorschau: Die Forum-Routen kennen das «Ansehen als» noch nicht. Auf der eigenen Seite sieht das Team das Forum so, wie es das Team sieht.
+- Das Forum lädt im Browser, nicht schon auf dem Server; Suchmaschinen sehen die Themen deshalb noch nicht.
+- Melden von Themen und Antworten fehlt noch; es gehört zur Moderation in 6b.
+
+### Tests
+
+- `domain`: Bereiche, Schranken, Themen, Umfrage, Antworten, Tiefe, Sortierungen (701, Zweige 97.61 %).
+- `db`: Bereiche, Themen, Antworten und Wertungen mit Triggern, Zählern und Löschen ohne Worte; Konto löschen und Datenauskunft (699, Zweige 91.02 %).
+- `access`: `forumRights` für Besuch, Konto, Follower, Mitglied, Stufe und Team (116, Zweige 96.58 %).
+- `worker`: Datenauskunft mit dem Forum (330, Zweige 90.09 %).
+- `api`: `forum.test.ts` (19 neu: Bereiche im Studio, Schranken, Themen aller Arten, gesperrte Themen ohne Inhalt, Umfrage, Antworten mit Tiefe, Wertungen, Löschen, Grenzen, Bilder), Mandantenmatrix mit den neuen Tabellen und Routen, angepasst `admin`, `onboarding`, `page`, `studio` (1243, Zweige 92.58 %).
+- `web`: `forum/model.test.ts` (15 neu: Pfade, Anker, Baum der Antworten, Seiten, Wertungen, Zugriff); `client-messages.test.ts` mit `forum` (557).
+- `pnpm turbo run lint typecheck test`: 42 von 42 Aufgaben grün. `pnpm format:check`: grün.
+- Browser `e2e/forum.spec.ts` (neu) bei 1440 und 390 px mit axe, je zweimal hintereinander grün:
+  - Das Team schaltet das Forum ein, legt «Fragen an uns» (offen) und «Nur Backstage» (nur Stufe Backstage) an; der Dialog verlangt einen Namen und lehnt Schreiben über das Lesen hinaus ab. Der Bereich lässt sich nach oben schieben.
+  - Über «Thema erstellen» im Kopf eine Umfrage in «Nur Backstage»; leere Antwort abgelehnt. Das Team stimmt ab und sieht «Deine Wahl», 100 % und «1 Stimme»; das eigene Thema hat keine Pfeile.
+  - Ein Besuch ohne Konto sieht das gesperrte Thema nur mit Titel und «Gesperrt», ohne Link und ohne Antworten der Umfrage; der Bereich verlangt «Anmelden».
+  - Ein Mitglied der Stufe Fan sieht «Diesen Bereich lesen nur Mitglieder.» mit «Mitglied werden», startet ein Thema in «Fragen an uns», wählt seinen Anzeigenamen und antwortet sich selbst.
+  - Das Team wertet das Thema hoch und antwortet auf die Antwort, mit «Creator». Das Mitglied lädt neu, löscht seine Antwort; sie bleibt als «Diese Antwort wurde gelöscht.» stehen, die Antwort des Teams darunter auch.
+  - «Start» zeigt «Aus dem Forum» mit dem Thema; «Zum Forum» führt hin.
+- `e2e/abnahme/seiten.ts`: Studio und Reiter «Forum» als geprüfte Zustände eingetragen.
+- Nachgeprüft bei 1440 und 390 px, weil `useGeneralError`, «Mein Bereich», die Fan-Seite, Kommentare und das Studio mitgeändert sind: `postfach`, `kauf`, `mitgliedschaften`, `studio`, `reiter`, `mein-bereich`, `kommentare`, `rundnachricht`, `onboarding`, `abnahme/barrierefreiheit` und `gallery`. Angepasst, weil das Forum nicht mehr «Kommt später» ist: In `studio.spec.ts` und `mein-bereich.spec.ts` ist «Forum» jetzt einschaltbar. Die Bauteil-Galerie zeigt den gesperrten Schalter jetzt mit «Kurse». Im ersten Lauf mit vielen Tests gleichzeitig scheiterten `mein-bereich` («Abschnitt entfernen») und `studio` (Fokus im Editor, 390 px) je einmal an der Zeit. Einzeln und im zweiten Lauf waren beide grün: 66 von 66.
+- Foto-Ablauf `report/studio-31`: 2 von 2.

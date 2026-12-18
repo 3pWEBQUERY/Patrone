@@ -120,6 +120,7 @@ export const EXPORT_PARTS = [
   'conversations',
   'polls',
   'comments',
+  'forum',
   'emails',
   'notifications',
   'reports',

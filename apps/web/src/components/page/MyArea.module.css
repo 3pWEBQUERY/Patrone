@@ -906,3 +906,15 @@
 .headLogo {
   margin-top: 16px;
 }
+
+/* The forum in edit mode: kept in the studio (F-94). */
+.forumNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.forumNote p {
+  margin: 0;
+  color: var(--muted);
+}

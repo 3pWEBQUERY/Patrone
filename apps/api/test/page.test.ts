@@ -482,7 +482,7 @@ describe('sections: moving, hiding and adding (MB-2, S-3)', () => {
     expect(stored.areasOn).toEqual(['tips']);
   });
 
-  it('keeps «Über mich» and refuses courses, the forum, «Termine» and repeats', async () => {
+  it('keeps «Über mich» and refuses courses, «Termine» and repeats', async () => {
     const { who, creatorId } = await creator();
     await refused(who, creatorId, '/sections', { sections: ['posts'] }, 'about_required');
     await refused(
@@ -490,13 +490,6 @@ describe('sections: moving, hiding and adding (MB-2, S-3)', () => {
       creatorId,
       '/sections',
       { sections: ['about', 'courses'] },
-      'section_unavailable',
-    );
-    await refused(
-      who,
-      creatorId,
-      '/sections',
-      { sections: ['about', 'forum'] },
       'section_unavailable',
     );
     await refused(

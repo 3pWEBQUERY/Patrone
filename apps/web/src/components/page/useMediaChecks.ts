@@ -16,11 +16,15 @@ export function useMediaChecks(
   creatorId: string,
   pending: readonly string[],
   onDone: (id: string, status: MediaStatus, rejection: string | null) => void,
+  /** Where to ask; the forum's pictures are asked for at their own path (F-94). */
+  pathOf: (id: string) => string = (id) => `/v1/creators/${creatorId}/media/${id}`,
 ): void {
   const key = [...new Set(pending)].sort().join(',');
   const latest = useRef(onDone);
+  const path = useRef(pathOf);
   useEffect(() => {
     latest.current = onDone;
+    path.current = pathOf;
   });
   useEffect(() => {
     if (key === '') return;
@@ -32,15 +36,16 @@ export function useMediaChecks(
       tries += 1;
       if (tries > POLL_TRIES) clearInterval(timer);
       for (const id of open) {
-        void callApi<{ status: MediaStatus; rejection: string | null }>(
-          `/v1/creators/${creatorId}/media/${id}`,
-        ).then((result) => {
-          if (stopped || !result.ok || !open.has(id)) return;
-          const { status, rejection } = result.data;
-          if (status === 'processing' || status === 'awaiting_upload') return;
-          open.delete(id);
-          latest.current(id, status, rejection);
-        });
+        void callApi<{ status: MediaStatus; rejection?: string | null }>(path.current(id)).then(
+          (result) => {
+            if (stopped || !result.ok || !open.has(id)) return;
+            const { status } = result.data;
+            const rejection = result.data.rejection ?? null;
+            if (status === 'processing' || status === 'awaiting_upload') return;
+            open.delete(id);
+            latest.current(id, status, rejection);
+          },
+        );
       }
     }, POLL_MS);
     return () => {

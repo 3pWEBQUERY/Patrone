@@ -15,6 +15,8 @@ export const RESOURCE_TYPES = [
   'pass',
   'attachment',
   'broadcast',
+  'forum',
+  'forum_topic',
 ] as const;
 export type ResourceType = (typeof RESOURCE_TYPES)[number];
 
