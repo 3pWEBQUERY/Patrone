@@ -1,0 +1,729 @@
+/*
+ * The forum (F-94), after image 7 of 16.12.2026: the areas in a card on
+ * the left, the topics as cards with their arrows on the right. On a
+ * phone the areas stand above the topics.
+ */
+
+.board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (min-width: 900px) {
+  .board {
+    grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+    gap: 24px;
+  }
+}
+
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.problem {
+  margin: 0;
+  color: var(--bad);
+  font-weight: 550;
+}
+
+/* ── Areas ─────────────────────────────────────────────────────────── */
+
+.areas {
+  display: grid;
+  gap: 10px;
+  padding: 20px 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-l);
+  background: var(--surface);
+}
+.areas h3 {
+  margin: 0 8px 4px;
+  font-size: 19px;
+  font-weight: 600;
+}
+.areaList {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.areaRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.area {
+  display: flex;
+  flex: 1 1 auto;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+.area:hover {
+  background: var(--paper);
+}
+.area[aria-pressed='true'] {
+  background: var(--paper-2);
+  font-weight: 550;
+}
+.count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.count svg {
+  width: 17px;
+  height: 17px;
+}
+.areaTools {
+  display: inline-flex;
+  flex: none;
+}
+.tool {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.tool:hover:not(:disabled) {
+  background: var(--paper-2);
+}
+.tool:disabled {
+  color: var(--disabled-text);
+  cursor: default;
+}
+.tool svg {
+  width: 17px;
+  height: 17px;
+}
+.addArea {
+  justify-self: start;
+  margin: 6px 8px 0;
+}
+
+/* ── Topics ────────────────────────────────────────────────────────── */
+
+.main {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.startButton {
+  margin-left: auto;
+}
+.period {
+  display: inline-flex;
+}
+.select {
+  height: 40px;
+  padding: 0 36px 0 13px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--surface)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23242333' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    right 12px center / 14px no-repeat;
+  color: var(--ink);
+  appearance: none;
+  font: inherit;
+  font-size: 15px;
+}
+.form .select {
+  max-width: 100%;
+  height: 52px;
+  font-size: 16.5px;
+}
+.select:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px #24233324;
+}
+.description {
+  margin: 0;
+  color: var(--body-2);
+  line-height: 1.5;
+}
+.refusal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--corner-s);
+  background: var(--paper-2);
+  font-size: 15px;
+}
+.refusal > svg {
+  width: 18px;
+  height: 18px;
+}
+.topics {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.topic {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 16px 18px 16px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-l);
+  background: var(--surface);
+}
+.topicMain {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+.chip,
+.chipQuiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--paper-2);
+  font-size: 14px;
+}
+.chipQuiet {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+}
+.chipQuiet svg {
+  width: 14px;
+  height: 14px;
+}
+.topicTitle {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.topicTitle a {
+  color: inherit;
+  text-decoration: none;
+}
+.topicTitle a:hover {
+  text-decoration: underline;
+}
+.topic[data-locked] .topicTitle {
+  color: var(--body-2);
+}
+.excerpt {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--body-2);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+.byline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.byline b {
+  font-weight: 500;
+}
+.byline svg {
+  width: 15px;
+  height: 15px;
+}
+.thumb {
+  width: 86px;
+  height: 86px;
+  border-radius: var(--corner-s);
+  object-fit: cover;
+}
+@media (max-width: 520px) {
+  .topic {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .thumb {
+    grid-column: 2;
+    width: 100%;
+    height: auto;
+    max-height: 200px;
+  }
+}
+.more {
+  justify-self: start;
+}
+
+/* The arrows and the score (FO-4). */
+.votes {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 44px;
+}
+.votesCompact {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.arrow {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.arrow:hover {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+.arrow[aria-pressed='true'] {
+  color: var(--ink);
+}
+.arrow[aria-pressed='true'] .arrowShape {
+  fill: var(--accent);
+  stroke: var(--ink);
+}
+.arrowSpace {
+  height: 28px;
+}
+.arrowShape {
+  width: 14px;
+  height: 11px;
+  fill: currentColor;
+  stroke: transparent;
+  stroke-width: 1.2;
+}
+.score {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.votesCompact .score {
+  font-size: 14.5px;
+}
+
+/* ── A topic ───────────────────────────────────────────────────────── */
+
+.detail {
+  display: grid;
+  gap: 16px;
+  padding: 18px 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-l);
+  background: var(--surface);
+}
+.back {
+  justify-self: start;
+}
+.detailHead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.detailTitle {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.detailTitle:focus {
+  outline: none;
+}
+.detailTitle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.link a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.link {
+  margin: 0;
+}
+.link svg {
+  width: 17px;
+  height: 17px;
+}
+.pictures {
+  display: grid;
+  gap: 10px;
+}
+.pictures img {
+  width: 100%;
+  height: auto;
+  border-radius: var(--corner-s);
+}
+.detailActions {
+  margin: 0;
+}
+
+.poll {
+  display: grid;
+  gap: 8px;
+}
+.poll ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pollOption {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+button.pollOption {
+  cursor: pointer;
+}
+button.pollOption:hover {
+  border-color: var(--ink);
+}
+.pollOption[aria-pressed='true'] {
+  border-color: var(--ink);
+}
+.pollBar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--paper-2);
+}
+.pollLabel,
+.pollShare {
+  position: relative;
+}
+.pollLabel {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pollMine {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+}
+.pollShare {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pollTotal {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+
+/* ── Answers (FO-5) ────────────────────────────────────────────────── */
+
+.replies {
+  display: grid;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.repliesHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.repliesHead h4 {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.replyList {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.replyList .replyList {
+  margin-top: 10px;
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
+}
+@media (max-width: 520px) {
+  .replyList .replyList .replyList .replyList {
+    padding-left: 8px;
+  }
+}
+.reply {
+  display: grid;
+  gap: 4px;
+}
+.replyHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 14px;
+}
+.replyHead b {
+  font-weight: 600;
+}
+.replyHead time {
+  color: var(--muted);
+}
+.replyBody {
+  margin: 0;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.replyGone {
+  margin: 0;
+  color: var(--muted);
+  font-style: italic;
+}
+.replyActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+.replyForm {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ── «Thema erstellen» ─────────────────────────────────────────────── */
+
+.form {
+  display: grid;
+  gap: 18px;
+}
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+.field:focus {
+  outline: none;
+}
+.label {
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.error {
+  margin: 0;
+  color: var(--bad);
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+.uploads {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.uploads li {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+.uploads img {
+  width: 52px;
+  height: 52px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.uploadName {
+  overflow: hidden;
+  font-size: 14.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.options {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.options:focus {
+  outline: none;
+}
+.option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+.option .tool {
+  margin-bottom: 10px;
+}
+
+/* ── «Aus dem Forum» on «Start» ────────────────────────────────────── */
+
+.teaser {
+  display: grid;
+  gap: 12px;
+}
+.teaser ol {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.teaser li {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  font-size: 15px;
+}
+.teaserScore {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+.teaserScore svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* «Einzelne Stufen» in the studio's dialog. */
+.tierPick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15.5px;
+}
+.tierPick input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ink);
+}
+
+/* «Zum Forum» and «Mitglied werden» on the page. */
+.toForum {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  color: var(--ink);
+  font-weight: 550;
+}
+.toForum svg {
+  width: 16px;
+  height: 16px;
+}
+.joinLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 14.5px;
+  font-weight: 600;
+  text-decoration: none;
+}

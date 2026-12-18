@@ -110,6 +110,15 @@ interface Removed {
    */
   readonly comments: number;
   readonly hearts: number;
+  /**
+   * Topics and answers the person wrote in forums as a fan: their words go,
+   * the answers to them keep their place; their votes go, and the pictures
+   * they sent to a topic go to the trash (F-94).
+   */
+  readonly forumTopics: number;
+  readonly forumReplies: number;
+  readonly forumVotes: number;
+  readonly forumPictures: number;
   readonly inboxBlocks: number;
   readonly guestAddresses: number;
   readonly exportsExpired: number;
@@ -289,6 +298,27 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             data: { body: null, removedAt: at, pinnedAt: null },
           });
           const hearts = await tx.postHeart.deleteMany({ where: { userId } });
+          const forumTopics = await tx.forumTopic.updateMany({
+            where: { authorId: userId, asCreator: false, removedAt: null },
+            data: { removedAt: at, title: null, body: null, linkUrl: null },
+          });
+          const forumReplies = await tx.forumReply.updateMany({
+            where: { authorId: userId, asCreator: false, removedAt: null },
+            data: { removedAt: at, body: null },
+          });
+          const topicVotes = await tx.forumTopicVote.deleteMany({ where: { userId } });
+          const replyVotes = await tx.forumReplyVote.deleteMany({ where: { userId } });
+          // What they sent to forums, used or not; what the team showed under
+          // the page's name stays the page's.
+          const forumPictures = await tx.media.updateMany({
+            where: {
+              uploadedBy: userId,
+              purpose: 'forum_image',
+              deletedAt: null,
+              NOT: { forumTopics: { some: { topic: { asCreator: true } } } },
+            },
+            data: { deletedAt: at },
+          });
           const inboxBlocks = await tx.inboxBlock.deleteMany({ where: { userId } });
           const guestOrders = await tx.order.updateMany({
             where: { guestEmail: user.email },
@@ -321,6 +351,10 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             messageTexts: sentTexts.count + waitingTexts.count,
             comments: comments.count,
             hearts: hearts.count,
+            forumTopics: forumTopics.count,
+            forumReplies: forumReplies.count,
+            forumVotes: topicVotes.count + replyVotes.count,
+            forumPictures: forumPictures.count,
             inboxBlocks: inboxBlocks.count,
             guestAddresses: guestOrders.count + guestMemberships.count,
             exportsExpired: exportsExpired.count,

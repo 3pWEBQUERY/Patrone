@@ -1,0 +1,455 @@
+/**
+ * The forum of a page (F-94, PRD FO-1 ff.) as the browser holds it: what
+ * the API answered, the paths it asks, and how a new, a deleted or a
+ * further branch of answers changes what is shown without asking again.
+ *
+ * Who may read, start and answer is decided by the one access check on
+ * the server (rule 1); the browser only shows what it was handed.
+ */
+
+import type {
+  BestPeriod,
+  ForumAccess,
+  ForumAudience,
+  ReplyOrder,
+  TopicKind,
+  TopicOrder,
+} from '@aera/domain';
+
+// ── What the API hands out ─────────────────────────────────────────────
+
+/** Why a viewer may not do something in an area; null where they may. */
+export type ForumRefusal = 'sign_in_required' | 'no_entitlement' | null;
+
+export interface FanForum {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  /** Not everyone may read it: shown with a lock. */
+  readonly locked: boolean;
+  readonly topics: number;
+  readonly read: ForumRefusal;
+  readonly start: ForumRefusal;
+  readonly reply: ForumRefusal;
+}
+
+export interface ForumMe {
+  readonly signedIn: boolean;
+  /** Writes under the page's name. */
+  readonly team: boolean;
+  /** Chosen before a fan's first topic or answer; null until then. */
+  readonly displayName: string | null;
+}
+
+export interface ForumLimits {
+  readonly titleMaxLength: number;
+  readonly bodyMaxLength: number;
+  readonly replyMaxLength: number;
+  readonly imagesMax: number;
+  readonly pollOptionsMax: number;
+  readonly pollOptionMaxLength: number;
+  readonly pictureMaxBytes: number;
+}
+
+export interface ForumsView {
+  readonly forums: readonly FanForum[];
+  readonly me: ForumMe;
+  readonly limits: ForumLimits;
+}
+
+export interface ForumAuthor {
+  /** The display name, or the page's name for the team; null once the account is gone. */
+  readonly name: string | null;
+  readonly creator: boolean;
+}
+
+export type Vote = 1 | -1 | null;
+
+export interface TopicSummary {
+  readonly id: string;
+  readonly forumId: string;
+  readonly kind: TopicKind;
+  readonly title: string;
+  readonly author: ForumAuthor;
+  readonly createdAt: string;
+  readonly replyCount: number;
+  readonly lastReplyAt: string | null;
+  readonly score: number;
+  /** The viewer may not read its area: the title and the numbers only (M-13). */
+  readonly locked: boolean;
+  readonly excerpt: string | null;
+  readonly picture: { readonly id: string } | null;
+  readonly linkHost: string | null;
+  readonly myVote: Vote;
+  readonly mine: boolean;
+}
+
+export interface TopicsView {
+  readonly topics: readonly TopicSummary[];
+  readonly next: string | null;
+}
+
+export interface PollView {
+  readonly options: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly votes: number;
+  }[];
+  readonly total: number;
+  readonly myOptionId: string | null;
+}
+
+export interface TopicView extends TopicSummary {
+  readonly body: string;
+  readonly linkUrl: string | null;
+  readonly pictures: readonly {
+    readonly id: string;
+    readonly width: number | null;
+    readonly height: number | null;
+  }[];
+  readonly poll: PollView | null;
+  readonly votesUp: number;
+  readonly votesDown: number;
+  readonly canReply: boolean;
+  readonly canVote: boolean;
+  readonly canDelete: boolean;
+  readonly forum: { readonly id: string; readonly name: string };
+}
+
+/** An answer; the API sends the tree flat, each answer after the one it answers. */
+export interface ReplyView {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly depth: number;
+  readonly author: ForumAuthor;
+  /** Null for a deleted answer that keeps its place for the answers to it. */
+  readonly body: string | null;
+  readonly createdAt: string;
+  readonly score: number;
+  readonly replyCount: number;
+  readonly myVote: Vote;
+  readonly mine: boolean;
+  readonly canDelete: boolean;
+  /** Answers below that are not shown: «Weitere Antworten» opens them. */
+  readonly more: boolean;
+}
+
+export interface RepliesView {
+  readonly replies: readonly ReplyView[];
+  readonly next: string | null;
+}
+
+/** An area as the team sees it in the studio. */
+export interface StudioForum {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly access: ForumAccess;
+  readonly locked: boolean;
+  readonly topics: number;
+}
+
+export type MediaStatus = 'awaiting_upload' | 'processing' | 'ready' | 'rejected';
+
+// ── Paths ──────────────────────────────────────────────────────────────
+
+export const forumPaths = {
+  studio: (creatorId: string) => `/v1/creators/${creatorId}/studio/forums`,
+  studioArea: (creatorId: string, forumId: string) =>
+    `/v1/creators/${creatorId}/studio/forums/${forumId}`,
+  studioOrder: (creatorId: string) => `/v1/creators/${creatorId}/studio/forums/order`,
+  forums: (creatorId: string) => `/v1/creators/${creatorId}/forum`,
+  topics: (
+    creatorId: string,
+    query: {
+      forum: string | null;
+      order: TopicOrder;
+      period: BestPeriod;
+      cursor?: string | null;
+    },
+  ) => {
+    const params = new URLSearchParams();
+    if (query.forum !== null) params.set('forum', query.forum);
+    params.set('order', query.order);
+    if (query.order === 'best') params.set('period', query.period);
+    if (query.cursor !== undefined && query.cursor !== null) params.set('cursor', query.cursor);
+    return `/v1/creators/${creatorId}/forum/topics?${params.toString()}`;
+  },
+  newTopic: (creatorId: string) => `/v1/creators/${creatorId}/forum/topics`,
+  topic: (creatorId: string, topicId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}`,
+  topicVote: (creatorId: string, topicId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/vote`,
+  poll: (creatorId: string, topicId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/poll`,
+  replies: (
+    creatorId: string,
+    topicId: string,
+    query: { order: ReplyOrder; parent?: string | null; cursor?: string | null },
+  ) => {
+    const params = new URLSearchParams({ order: query.order });
+    if (query.parent !== undefined && query.parent !== null) params.set('parent', query.parent);
+    if (query.cursor !== undefined && query.cursor !== null) params.set('cursor', query.cursor);
+    return `/v1/creators/${creatorId}/forum/topics/${topicId}/replies?${params.toString()}`;
+  },
+  newReply: (creatorId: string, topicId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/replies`,
+  reply: (creatorId: string, topicId: string, replyId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/replies/${replyId}`,
+  replyVote: (creatorId: string, topicId: string, replyId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/replies/${replyId}/vote`,
+  media: (creatorId: string) => `/v1/creators/${creatorId}/forum/media`,
+  mediaOne: (creatorId: string, mediaId: string) =>
+    `/v1/creators/${creatorId}/forum/media/${mediaId}`,
+  picture: (creatorId: string, mediaId: string, variant: 'w480' | 'w960' | 'w1600') =>
+    `/v1/creators/${creatorId}/media/${mediaId}/files/${variant}`,
+};
+
+/** The anchor that opens a topic on the page: /forum#thema-<id>. */
+export const TOPIC_ANCHOR_PREFIX = 'thema-';
+
+export function topicAnchor(topicId: string): string {
+  return `${TOPIC_ANCHOR_PREFIX}${topicId}`;
+}
+
+/** The topic a location hash names; null for any other hash. */
+export function topicOfHash(hash: string): string | null {
+  const value = hash.replace(/^#/, '');
+  if (!value.startsWith(TOPIC_ANCHOR_PREFIX)) return null;
+  const id = value.slice(TOPIC_ANCHOR_PREFIX.length);
+  return /^[0-9a-f-]{36}$/.test(id) ? id : null;
+}
+
+// ── Lists that change in the browser ───────────────────────────────────
+
+/** A further page of topics joins the list; what is shown already stays once. */
+export function withTopicsPage(view: TopicsView, page: TopicsView): TopicsView {
+  const known = new Set(view.topics.map((topic) => topic.id));
+  return {
+    next: page.next,
+    topics: [...view.topics, ...page.topics.filter((t) => !known.has(t.id))],
+  };
+}
+
+/** The score and the viewer's vote after voting `value` (0 takes the vote back). */
+export function afterVote(
+  current: { readonly score: number; readonly myVote: Vote },
+  value: 1 | -1 | 0,
+): { score: number; myVote: Vote } {
+  const before = current.myVote ?? 0;
+  return { score: current.score - before + value, myVote: value === 0 ? null : value };
+}
+
+/** The vote a click on «up» or «down» sends: the same arrow again takes the vote back. */
+export function voteFor(current: Vote, arrow: 1 | -1): 1 | -1 | 0 {
+  return current === arrow ? 0 : arrow;
+}
+
+export interface ReplyNode {
+  readonly reply: ReplyView;
+  readonly children: readonly ReplyNode[];
+}
+
+/** The flat list as a tree; an answer whose parent is not in the list stands at the top. */
+export function replyTree(replies: readonly ReplyView[]): ReplyNode[] {
+  const children = new Map<string | null, ReplyView[]>();
+  const ids = new Set(replies.map((reply) => reply.id));
+  for (const reply of replies) {
+    const parent = reply.parentId !== null && ids.has(reply.parentId) ? reply.parentId : null;
+    const list = children.get(parent) ?? [];
+    list.push(reply);
+    children.set(parent, list);
+  }
+  const build = (parent: string | null): ReplyNode[] =>
+    (children.get(parent) ?? []).map((reply) => ({ reply, children: build(reply.id) }));
+  return build(null);
+}
+
+/** The ids of every answer below `id` in the flat list. */
+function descendantsOf(replies: readonly ReplyView[], id: string): Set<string> {
+  const below = new Set<string>();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const reply of replies) {
+      if (reply.parentId !== null && (reply.parentId === id || below.has(reply.parentId))) {
+        if (!below.has(reply.id)) {
+          below.add(reply.id);
+          grew = true;
+        }
+      }
+    }
+  }
+  return below;
+}
+
+/** A further page of answers to the topic joins the list; what is shown stays once. */
+export function withRepliesPage(view: RepliesView, page: RepliesView): RepliesView {
+  const known = new Set(view.replies.map((reply) => reply.id));
+  return {
+    next: page.next,
+    replies: [...view.replies, ...page.replies.filter((reply) => !known.has(reply.id))],
+  };
+}
+
+/**
+ * «Weitere Antworten» on an answer: what the API sent below it takes the
+ * place of what was shown below it, and the answer has nothing more hidden.
+ */
+export function withBranch(
+  view: RepliesView,
+  parentId: string,
+  branch: readonly ReplyView[],
+): RepliesView {
+  const below = descendantsOf(view.replies, parentId);
+  const replies: ReplyView[] = [];
+  for (const reply of view.replies) {
+    if (below.has(reply.id)) continue;
+    if (reply.id === parentId) {
+      replies.push({ ...reply, more: false }, ...branch);
+      continue;
+    }
+    replies.push(reply);
+  }
+  return { ...view, replies };
+}
+
+/**
+ * An answer just written: under the answer it answers, after what is
+ * shown below it; an answer to the topic goes first, where its writer
+ * sees it.
+ */
+export function withReply(view: RepliesView, reply: ReplyView): RepliesView {
+  if (reply.parentId === null) return { ...view, replies: [reply, ...view.replies] };
+  const index = view.replies.findIndex((entry) => entry.id === reply.parentId);
+  if (index < 0) return { ...view, replies: [reply, ...view.replies] };
+  const below = descendantsOf(view.replies, reply.parentId);
+  let end = index + 1;
+  while (end < view.replies.length && below.has(view.replies[end]?.id ?? '')) end += 1;
+  const replies = view.replies.map((entry) =>
+    entry.id === reply.parentId ? { ...entry, replyCount: entry.replyCount + 1 } : entry,
+  );
+  return { ...view, replies: [...replies.slice(0, end), reply, ...replies.slice(end)] };
+}
+
+/**
+ * An answer deleted: it keeps its place without words while answers are
+ * below it, else it goes; a parent without words left with nothing below
+ * goes too.
+ */
+export function withoutReply(view: RepliesView, replyId: string): RepliesView {
+  const target = view.replies.find((reply) => reply.id === replyId);
+  if (target === undefined) return view;
+  let replies = view.replies.map((reply) =>
+    reply.id === replyId
+      ? {
+          ...reply,
+          body: null,
+          canDelete: false,
+          mine: false,
+          author: { name: null, creator: false },
+        }
+      : reply,
+  );
+  // Prune answers without words that have nothing below them, from the leaves up.
+  let pruned = true;
+  while (pruned) {
+    pruned = false;
+    const parents = new Set(replies.map((reply) => reply.parentId));
+    const kept = replies.filter(
+      (reply) => reply.body !== null || parents.has(reply.id) || reply.more,
+    );
+    if (kept.length !== replies.length) {
+      replies = kept;
+      pruned = true;
+    }
+  }
+  if (target.parentId !== null) {
+    replies = replies.map((reply) =>
+      reply.id === target.parentId
+        ? { ...reply, replyCount: Math.max(0, reply.replyCount - 1) }
+        : reply,
+    );
+  }
+  return { ...view, replies };
+}
+
+// ── Areas in the studio ────────────────────────────────────────────────
+
+/** An area moved one place up or down; the list as it stays when it cannot move. */
+export function movedForums<T extends { readonly id: string }>(
+  forums: readonly T[],
+  id: string,
+  delta: -1 | 1,
+): T[] {
+  const index = forums.findIndex((forum) => forum.id === id);
+  const target = index + delta;
+  if (index < 0 || target < 0 || target >= forums.length) return [...forums];
+  const next = [...forums];
+  const [moved] = next.splice(index, 1);
+  if (moved !== undefined) next.splice(target, 0, moved);
+  return next;
+}
+
+/** The access of an area as the studio's dialog edits it. */
+export interface AccessDraft {
+  readonly read: { readonly audience: ForumAudience; readonly tierIds: readonly string[] };
+  readonly start: { readonly audience: ForumAudience; readonly tierIds: readonly string[] };
+  readonly reply: { readonly audience: ForumAudience; readonly tierIds: readonly string[] };
+}
+
+/** What the API takes: tiers only for «Einzelne Stufen». */
+export function accessBody(draft: AccessDraft): ForumAccess {
+  const gate = (value: AccessDraft['read']) => ({
+    audience: value.audience,
+    tierIds: value.audience === 'tiers' ? [...value.tierIds] : [],
+  });
+  return { read: gate(draft.read), start: gate(draft.start), reply: gate(draft.reply) };
+}
+
+// ── Errors ─────────────────────────────────────────────────────────────
+
+/** The codes of the forum the dialogs explain in their own words. */
+export const FORUM_ERRORS = [
+  'forum_name_empty',
+  'forum_name_too_long',
+  'forum_description_too_long',
+  'forum_tiers_missing',
+  'forum_tier_unknown',
+  'forum_tiers_unexpected',
+  'forum_wider_than_read',
+  'forum_no_paid_tier',
+  'forum_not_empty',
+  'topic_title_empty',
+  'topic_title_too_long',
+  'topic_body_empty',
+  'topic_body_too_long',
+  'topic_images_too_few',
+  'topic_images_too_many',
+  'topic_images_unknown',
+  'topic_link_empty',
+  'topic_link_invalid',
+  'topic_link_too_long',
+  'topic_poll_too_few',
+  'topic_poll_too_many',
+  'topic_poll_too_long',
+  'topic_poll_repeated',
+  'topic_poll_invalid',
+  'reply_empty',
+  'reply_too_long',
+  'reply_parent_unknown',
+  'reply_too_deep',
+  'vote_own',
+  'poll_option_unknown',
+  'display_name_missing',
+] as const;
+export type ForumError = (typeof FORUM_ERRORS)[number];
+
+export function isForumError(code: string): code is ForumError {
+  return (FORUM_ERRORS as readonly string[]).includes(code);
+}
+
+/** A poll's share for one answer, rounded to whole percent; 0 before anyone voted. */
+export function pollShare(votes: number, total: number): number {
+  return total === 0 ? 0 : Math.round((votes / total) * 100);
+}

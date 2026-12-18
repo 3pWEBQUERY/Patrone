@@ -412,12 +412,12 @@ describe('steps 2 to 5', () => {
   it('check the areas', async () => {
     const { who } = await opened();
     await step(who, 'types', { types: ['community'] });
-    await expectRefusal(who, 'areas', { on: ['forum'], off: [] }, 422, 'area_unavailable');
+    await expectRefusal(who, 'areas', { on: ['courses'], off: [] }, 422, 'area_unavailable');
     await expectRefusal(who, 'areas', { on: ['posts'], off: ['posts'] }, 422, 'areas_conflict');
-    // Community suggests membership and the forum; the forum comes later.
-    await expectRefusal(who, 'areas', { on: [], off: ['membership'] }, 422, 'no_area');
+    // Community suggests membership and the forum (F-94).
+    await expectRefusal(who, 'areas', { on: [], off: ['membership', 'forum'] }, 422, 'no_area');
     const state = await step(who, 'areas', { on: [], off: [] });
-    expect(state.creator?.areasOn).toEqual(['membership']);
+    expect(state.creator?.areasOn).toEqual(['membership', 'forum']);
   });
 
   it('show only the creator’s own pictures, made for their place', async () => {

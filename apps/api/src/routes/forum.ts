@@ -1,0 +1,1634 @@
+import { z } from 'zod';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import type { FastifyRequest } from 'fastify';
+import type { ApiConfig } from '@aera/config';
+import { isUuid, type Database, type TenantDb } from '@aera/db';
+import {
+  BEST_PERIODS,
+  bestSince,
+  FORUM_AUDIENCES,
+  FORUM_DESCRIPTION_MAX_LENGTH,
+  FORUM_NAME_MAX_LENGTH,
+  forumAccessProblem,
+  forumDescriptionProblem,
+  forumNameProblem,
+  isForumLocked,
+  linkUrlProblem,
+  normalizeForumDescription,
+  normalizeForumName,
+  normalizeLinkUrl,
+  normalizeReply,
+  normalizeTopicBody,
+  normalizeTopicTitle,
+  POLL_OPTION_MAX_LENGTH,
+  POLL_OPTIONS_MAX,
+  pollOptionsProblem,
+  REPLIES_PAGE_SIZE,
+  REPLY_DEPTH_SHOWN,
+  REPLY_MAX_LENGTH,
+  REPLY_ORDERS,
+  replyDepth,
+  replyProblem,
+  singleLine,
+  TOPIC_BODY_MAX_LENGTH,
+  TOPIC_IMAGES_MAX,
+  TOPIC_KINDS,
+  TOPIC_ORDERS,
+  TOPIC_TITLE_MAX_LENGTH,
+  topicBodyProblem,
+  topicImagesProblem,
+  topicTitleProblem,
+  TOPICS_PAGE_SIZE,
+  type ForumAudience,
+  type ReplyOrder,
+  type TopicKind,
+  type TopicOrder,
+} from '@aera/domain';
+import { PICTURE_TYPES, maxBytes } from '@aera/media';
+import { uploadKey, type Storage } from '@aera/storage';
+import { viewerFor, type AccessResult, type ForumRights } from '@aera/access';
+import { withinLimit, type Limiter } from '../auth/limiter.js';
+import { viewerOf } from '../auth/session.js';
+import { ApiError, TooManyAttemptsError } from '../errors.js';
+import type { MediaJobs } from '../media-jobs.js';
+import { notFound } from '../page-view.js';
+import { requireSwitchOn } from '../switches.js';
+
+/**
+ * The forum of a page (§31 part 6a, F-94; PRD FO-1 to FO-6).
+ *
+ * - The team keeps areas in the studio: name, description, and who may
+ *   read, start topics and answer (FO-2). An area is deleted once empty.
+ * - Fans read, start topics, answer, vote and vote in polls as the one
+ *   access check allows (rule 1). Writing always needs an account; writing
+ *   is never open wider than reading.
+ * - Whoever may not read an area sees its name and its topics' titles only
+ *   (M-13, FO-17): the server sends no words, pictures, links or answers.
+ * - A fan writes under the display name of their first comment; the team
+ *   under the page's name (FO-9).
+ * - Authors delete their own topics and answers. Deleted ones keep their
+ *   place without words while answers hang on them.
+ * - Pictures of a topic are uploaded by its author first, checked by the
+ *   worker, and then named when the topic is created.
+ */
+
+export interface ForumRouteDeps {
+  config: ApiConfig;
+  db: Database;
+  limiter: Limiter;
+  storage: Storage;
+  jobs: MediaJobs;
+  now: () => Date;
+}
+
+const DAY_SECONDS = 24 * 60 * 60;
+
+const creatorParams = z.object({ creatorId: z.string() });
+const forumParams = creatorParams.extend({ forumId: z.string() });
+const topicParams = creatorParams.extend({ topicId: z.string() });
+const replyParams = topicParams.extend({ replyId: z.string() });
+const mediaParams = creatorParams.extend({ mediaId: z.string() });
+
+const gateView = z.object({
+  audience: z.enum(FORUM_AUDIENCES),
+  /** The paid tiers of the audience «tiers»; empty otherwise. */
+  tierIds: z.array(z.string()),
+});
+
+const accessView = z.object({ read: gateView, start: gateView, reply: gateView });
+
+const studioForumView = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  access: accessView,
+  /** Not everyone may read it: shown with a lock. */
+  locked: z.boolean(),
+  /** Topics not deleted. */
+  topics: z.number().int(),
+});
+
+const forumBody = z.object({
+  name: z.string().max(FORUM_NAME_MAX_LENGTH * 4),
+  description: z.string().max(FORUM_DESCRIPTION_MAX_LENGTH * 4),
+  access: accessView,
+});
+
+/** Why a viewer may not do something; null where they may. */
+const refusal = z.enum(['sign_in_required', 'no_entitlement']).nullable();
+
+const fanForumView = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  locked: z.boolean(),
+  topics: z.number().int(),
+  read: refusal,
+  start: refusal,
+  reply: refusal,
+});
+
+const forumsView = z.object({
+  forums: z.array(fanForumView),
+  me: z.object({
+    signedIn: z.boolean(),
+    /** Writes under the page's name. */
+    team: z.boolean(),
+    /** Needed before a fan's first topic or answer; null until chosen. */
+    displayName: z.string().nullable(),
+  }),
+  limits: z.object({
+    titleMaxLength: z.number().int(),
+    bodyMaxLength: z.number().int(),
+    replyMaxLength: z.number().int(),
+    imagesMax: z.number().int(),
+    pollOptionsMax: z.number().int(),
+    pollOptionMaxLength: z.number().int(),
+    pictureMaxBytes: z.number().int(),
+  }),
+});
+
+const author = z.object({
+  /** The display name, or the page's name for the team; null once deleted. */
+  name: z.string().nullable(),
+  /** Written by the team under the page's name (FO-9). */
+  creator: z.boolean(),
+});
+
+const vote = z.union([z.literal(1), z.literal(-1)]).nullable();
+
+const topicSummary = z.object({
+  id: z.string(),
+  forumId: z.string(),
+  kind: z.enum(TOPIC_KINDS),
+  title: z.string(),
+  author,
+  createdAt: z.date(),
+  replyCount: z.number().int(),
+  lastReplyAt: z.date().nullable(),
+  score: z.number().int(),
+  /** The area may not be read by this viewer: the title only (M-13). */
+  locked: z.boolean(),
+  /** The start of the words; null when locked. */
+  excerpt: z.string().nullable(),
+  /** The first picture of a picture topic; null when locked. */
+  picture: z.object({ id: z.string() }).nullable(),
+  /** The host a link topic points to; null when locked. */
+  linkHost: z.string().nullable(),
+  myVote: vote,
+  mine: z.boolean(),
+});
+
+const topicsView = z.object({
+  topics: z.array(topicSummary),
+  /** Pass as `cursor` for the next topics; null at the end. */
+  next: z.string().nullable(),
+});
+
+const pollView = z.object({
+  options: z.array(z.object({ id: z.string(), label: z.string(), votes: z.number().int() })),
+  total: z.number().int(),
+  myOptionId: z.string().nullable(),
+});
+
+const topicView = topicSummary.extend({
+  body: z.string(),
+  linkUrl: z.string().nullable(),
+  pictures: z.array(
+    z.object({
+      id: z.string(),
+      width: z.number().int().nullable(),
+      height: z.number().int().nullable(),
+    }),
+  ),
+  poll: pollView.nullable(),
+  votesUp: z.number().int(),
+  votesDown: z.number().int(),
+  canReply: z.boolean(),
+  canVote: z.boolean(),
+  canDelete: z.boolean(),
+  forum: z.object({ id: z.string(), name: z.string() }),
+});
+
+/**
+ * An answer. The tree comes flat, each answer after the one it answers
+ * (depth first); `parentId` and `depth` place it.
+ */
+const replyView = z.object({
+  id: z.string(),
+  parentId: z.string().nullable(),
+  depth: z.number().int(),
+  author,
+  /** Null for a deleted answer that keeps its place for the answers to it. */
+  body: z.string().nullable(),
+  createdAt: z.date(),
+  score: z.number().int(),
+  replyCount: z.number().int(),
+  myVote: vote,
+  mine: z.boolean(),
+  canDelete: z.boolean(),
+  /** Answers below the shown depth or past those loaded: open them on their own (FO-5). */
+  more: z.boolean(),
+});
+
+type ReplyView = z.infer<typeof replyView>;
+
+const repliesView = z.object({
+  replies: z.array(replyView),
+  next: z.string().nullable(),
+});
+
+const offsetCursor = z
+  .string()
+  .regex(/^\d{1,6}$/)
+  .optional();
+
+const topicsQuery = z.object({
+  forum: z.string().optional(),
+  order: z.enum(TOPIC_ORDERS).default('popular'),
+  /** For «Beste» (FO-6). */
+  period: z.enum(BEST_PERIODS).default('all'),
+  cursor: offsetCursor,
+});
+
+const repliesQuery = z.object({
+  order: z.enum(REPLY_ORDERS).default('best'),
+  /** Opens the answers below this one (the continuation link, FO-5). */
+  parent: z.string().optional(),
+  cursor: offsetCursor,
+});
+
+const newTopic = z.object({
+  forumId: z.string(),
+  kind: z.enum(TOPIC_KINDS),
+  title: z.string().max(TOPIC_TITLE_MAX_LENGTH * 4),
+  body: z
+    .string()
+    .max(TOPIC_BODY_MAX_LENGTH * 4)
+    .default(''),
+  linkUrl: z.string().max(8192).optional(),
+  mediaIds: z
+    .array(z.string())
+    .max(TOPIC_IMAGES_MAX * 2)
+    .default([]),
+  pollOptions: z
+    .array(z.string().max(POLL_OPTION_MAX_LENGTH * 4))
+    .max(POLL_OPTIONS_MAX * 2)
+    .default([]),
+});
+
+const newReply = z.object({
+  body: z.string().max(REPLY_MAX_LENGTH * 4),
+  /** The answer this answers; none for an answer to the topic. */
+  parentId: z.string().optional(),
+});
+
+const voteBody = z.object({ value: z.union([z.literal(1), z.literal(-1), z.literal(0)]) });
+const voteView = z.object({ score: z.number().int(), myVote: vote });
+
+const uploadRequest = z.object({
+  fileName: z.string().trim().min(1).max(255),
+  contentType: z.string().trim().min(1).max(255),
+  byteSize: z.number().int().positive(),
+});
+
+const uploadView = z.object({
+  id: z.string(),
+  status: z.enum(['awaiting_upload', 'processing', 'ready', 'rejected']),
+});
+
+const uploadResponse = z.object({
+  media: uploadView,
+  upload: z.object({
+    url: z.string(),
+    method: z.literal('PUT'),
+    headers: z.record(z.string(), z.string()),
+    expiresAt: z.date(),
+  }),
+});
+
+const AREA_SELECT = {
+  id: true,
+  name: true,
+  description: true,
+  readAudience: true,
+  readTierIds: true,
+  startAudience: true,
+  startTierIds: true,
+  replyAudience: true,
+  replyTierIds: true,
+  _count: { select: { topics: { where: { removedAt: null } } } },
+} as const;
+
+interface AreaRow {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly readAudience: ForumAudience;
+  readonly readTierIds: string[];
+  readonly startAudience: ForumAudience;
+  readonly startTierIds: string[];
+  readonly replyAudience: ForumAudience;
+  readonly replyTierIds: string[];
+  readonly _count: { readonly topics: number };
+}
+
+function accessOf(row: AreaRow): z.infer<typeof accessView> {
+  return {
+    read: { audience: row.readAudience, tierIds: row.readTierIds },
+    start: { audience: row.startAudience, tierIds: row.startTierIds },
+    reply: { audience: row.replyAudience, tierIds: row.replyTierIds },
+  };
+}
+
+const TOPIC_SELECT = {
+  id: true,
+  forumId: true,
+  kind: true,
+  title: true,
+  body: true,
+  linkUrl: true,
+  authorId: true,
+  asCreator: true,
+  createdAt: true,
+  replyCount: true,
+  lastReplyAt: true,
+  score: true,
+  votesUp: true,
+  votesDown: true,
+  author: { select: { displayName: true } },
+  media: {
+    orderBy: { position: 'asc' },
+    select: {
+      media: { select: { id: true, status: true, deletedAt: true, width: true, height: true } },
+    },
+  },
+} as const;
+
+interface TopicRow {
+  readonly id: string;
+  readonly forumId: string;
+  readonly kind: TopicKind;
+  readonly title: string | null;
+  readonly body: string | null;
+  readonly linkUrl: string | null;
+  readonly authorId: string;
+  readonly asCreator: boolean;
+  readonly createdAt: Date;
+  readonly replyCount: number;
+  readonly lastReplyAt: Date | null;
+  readonly score: number;
+  readonly votesUp: number;
+  readonly votesDown: number;
+  readonly author: { readonly displayName: string | null };
+  readonly media: readonly {
+    readonly media: {
+      readonly id: string;
+      readonly status: string;
+      readonly deletedAt: Date | null;
+      readonly width: number | null;
+      readonly height: number | null;
+    };
+  }[];
+}
+
+const REPLY_SELECT = {
+  id: true,
+  parentId: true,
+  depth: true,
+  authorId: true,
+  asCreator: true,
+  body: true,
+  createdAt: true,
+  score: true,
+  replyCount: true,
+  author: { select: { displayName: true } },
+} as const;
+
+interface ReplyRow {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly depth: number;
+  readonly authorId: string;
+  readonly asCreator: boolean;
+  readonly body: string | null;
+  readonly createdAt: Date;
+  readonly score: number;
+  readonly replyCount: number;
+  readonly author: { readonly displayName: string | null };
+}
+
+const EXCERPT_LENGTH = 200;
+
+/** The start of a text, cut at a word where it is long. */
+function excerptOf(text: string): string {
+  const chars = [...text.replace(/\s+/g, ' ').trim()];
+  if (chars.length <= EXCERPT_LENGTH) return chars.join('');
+  const cut = chars.slice(0, EXCERPT_LENGTH).join('');
+  const space = cut.lastIndexOf(' ');
+  return `${(space > EXCERPT_LENGTH / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+function hostOf(url: string | null): string | null {
+  if (url === null) return null;
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return null;
+  }
+}
+
+function refusalOf(result: AccessResult): 'sign_in_required' | 'no_entitlement' | null {
+  if (result.allowed) return null;
+  return result.reason === 'sign_in_required' ? 'sign_in_required' : 'no_entitlement';
+}
+
+/** Topics in the order chosen (FO-6). */
+function topicOrderBy(order: TopicOrder) {
+  switch (order) {
+    case 'popular':
+      return [{ popularRank: 'desc' as const }, { id: 'desc' as const }];
+    case 'new':
+    case 'unanswered':
+      return [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+    case 'best':
+      return [{ score: 'desc' as const }, { createdAt: 'desc' as const }, { id: 'desc' as const }];
+    case 'controversial':
+      return [
+        { controversy: 'desc' as const },
+        { createdAt: 'desc' as const },
+        { id: 'desc' as const },
+      ];
+  }
+}
+
+/** Answers in the order chosen (FO-6). */
+function replyOrderBy(order: ReplyOrder) {
+  switch (order) {
+    case 'best':
+      return [{ score: 'desc' as const }, { createdAt: 'asc' as const }, { id: 'asc' as const }];
+    case 'new':
+      return [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+    case 'old':
+      return [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
+  }
+}
+
+/** At most so many answers are loaded per level below the first. */
+const REPLIES_PER_LEVEL = 200;
+
+export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, deps) => {
+  const { config, db, limiter, storage, jobs, now } = deps;
+  const conflict = (code: string, message: string) => new ApiError(409, code, message);
+  const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
+
+  /** The creator's data, for its team only; anyone else finds nothing. */
+  async function teamOf(request: FastifyRequest, creatorId: string): Promise<TenantDb> {
+    if (!isUuid(creatorId)) throw notFound();
+    const role = await app.access.actsFor(viewerFor(viewerOf(request)), creatorId);
+    if (role === null) throw notFound();
+    return db.forCreator(creatorId);
+  }
+
+  /** Who reads: signed in or not, and whether on the page's team. */
+  async function readerOf(request: FastifyRequest, creatorId: string) {
+    if (!isUuid(creatorId)) throw notFound();
+    const viewer = viewerFor(request.viewer);
+    const userId = viewer.kind === 'user' ? viewer.userId : null;
+    const team = userId !== null && (await app.access.actsFor(viewer, creatorId)) !== null;
+    return { viewer, userId, team, tenant: db.forCreator(creatorId) };
+  }
+
+  type Reader = Awaited<ReturnType<typeof readerOf>>;
+
+  function signedIn(reader: Reader): string {
+    if (reader.userId === null) throw new ApiError(401, 'unauthenticated', 'Sign in first');
+    return reader.userId;
+  }
+
+  /** The rights of this reader in each of these areas; areas not there are left out. */
+  async function rightsIn(
+    reader: Reader,
+    creatorId: string,
+    forumIds: readonly string[],
+  ): Promise<Map<string, ForumRights>> {
+    const answers = await app.access.forumRights(reader.viewer, creatorId, forumIds);
+    return new Map(
+      [...answers].filter(
+        ([, rights]) => rights.read.allowed || rights.read.reason !== 'not_found',
+      ),
+    );
+  }
+
+  /** The rights in one area; 404 where it is not there for this reader. */
+  async function rightsOf(reader: Reader, creatorId: string, forumId: string) {
+    if (!isUuid(forumId)) throw notFound();
+    const rights = (await rightsIn(reader, creatorId, [forumId])).get(forumId);
+    if (rights === undefined) throw notFound();
+    return rights;
+  }
+
+  /** Refuses what the access check refused, as the client should tell it. */
+  function require(result: AccessResult): void {
+    if (result.allowed) return;
+    if (result.reason === 'sign_in_required') {
+      throw new ApiError(401, 'unauthenticated', 'Sign in first');
+    }
+    if (result.reason === 'no_entitlement') {
+      throw new ApiError(403, 'no_access', 'No access to this area');
+    }
+    throw notFound();
+  }
+
+  /** A fan is named before writing; the team writes under the page's name. */
+  async function writerName(reader: Reader, userId: string): Promise<void> {
+    if (reader.team) return;
+    if ((await db.accounts.displayNameOf(userId)) === null) {
+      throw conflict('display_name_missing', 'Choose a display name first');
+    }
+  }
+
+  async function pageName(tenant: TenantDb, creatorId: string): Promise<string | null> {
+    const page = await tenant.page.findUnique({ where: { creatorId }, select: { name: true } });
+    return page?.name ?? null;
+  }
+
+  function authorOf(
+    row: { asCreator: boolean; author: { displayName: string | null } },
+    removed: boolean,
+    page: string | null,
+  ) {
+    return {
+      name: removed ? null : row.asCreator ? page : row.author.displayName,
+      creator: row.asCreator,
+    };
+  }
+
+  /** The topic as a reader sees it in a list: the title only where the area is locked. */
+  function summaryOf(
+    row: TopicRow,
+    readable: boolean,
+    reader: Reader,
+    page: string | null,
+    myVote: 1 | -1 | null,
+  ): z.infer<typeof topicSummary> {
+    const picture = row.media.find(
+      ({ media }) => media.status === 'ready' && media.deletedAt === null,
+    );
+    return {
+      id: row.id,
+      forumId: row.forumId,
+      kind: row.kind,
+      title: row.title ?? '',
+      author: authorOf(row, false, page),
+      createdAt: row.createdAt,
+      replyCount: row.replyCount,
+      lastReplyAt: row.lastReplyAt,
+      score: row.score,
+      locked: !readable,
+      excerpt: readable && row.body !== null && row.body !== '' ? excerptOf(row.body) : null,
+      picture: readable && picture !== undefined ? { id: picture.media.id } : null,
+      linkHost: readable ? hostOf(row.linkUrl) : null,
+      myVote: readable ? myVote : null,
+      mine: reader.userId !== null && row.authorId === reader.userId,
+    };
+  }
+
+  async function myTopicVotes(tenant: TenantDb, userId: string | null, ids: readonly string[]) {
+    if (userId === null || ids.length === 0) return new Map<string, 1 | -1>();
+    const rows = await tenant.forumTopicVote.findMany({
+      where: { userId, topicId: { in: [...ids] } },
+      select: { topicId: true, value: true },
+    });
+    return new Map(rows.map((row) => [row.topicId, row.value === 1 ? 1 : -1] as const));
+  }
+
+  /** A topic that is not deleted, with the reader's rights in its area. */
+  async function topicOf(reader: Reader, creatorId: string, topicId: string) {
+    if (!isUuid(topicId)) throw notFound();
+    const topic = await reader.tenant.forumTopic.findFirst({
+      where: { id: topicId, removedAt: null },
+      select: TOPIC_SELECT,
+    });
+    if (topic === null) throw notFound();
+    const rights = await rightsOf(reader, creatorId, topic.forumId);
+    return { topic, rights };
+  }
+
+  // ── The studio: areas ──────────────────────────────────────────────
+
+  async function studioForums(tenant: TenantDb) {
+    const rows = await tenant.forum.findMany({
+      orderBy: [{ position: 'asc' }, { id: 'asc' }],
+      select: AREA_SELECT,
+    });
+    return rows.map((row) => {
+      const access = accessOf(row);
+      return {
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        access,
+        locked: isForumLocked(access),
+        topics: row._count.topics,
+      };
+    });
+  }
+
+  /** Checks an area as sent; the tiers an area already names may stay in the trash. */
+  async function checkedArea(tenant: TenantDb, body: z.infer<typeof forumBody>, kept: string[]) {
+    const name = forumNameProblem(body.name);
+    if (name !== null) throw unprocessable(`forum_name_${name}`, 'Check the name');
+    const description = forumDescriptionProblem(body.description);
+    if (description !== null) {
+      throw unprocessable(`forum_description_${description}`, 'Check the description');
+    }
+    const live = await tenant.tier.findMany({ where: { kind: 'paid' }, select: { id: true } });
+    const paid = [...new Set([...live.map((tier) => tier.id), ...kept])];
+    const problem = forumAccessProblem(body.access, paid);
+    if (problem !== null) throw unprocessable(`forum_${problem}`, 'Check who may read and write');
+    return {
+      name: normalizeForumName(body.name),
+      description: normalizeForumDescription(body.description),
+      readAudience: body.access.read.audience,
+      readTierIds: body.access.read.tierIds,
+      startAudience: body.access.start.audience,
+      startTierIds: body.access.start.tierIds,
+      replyAudience: body.access.reply.audience,
+      replyTierIds: body.access.reply.tierIds,
+    };
+  }
+
+  app.get(
+    '/v1/creators/:creatorId/studio/forums',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'The areas of the forum with who may read and write (FO-1, FO-2)',
+        params: creatorParams,
+        response: { 200: z.object({ forums: z.array(studioForumView) }) },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const tenant = await teamOf(request, request.params.creatorId);
+      return { forums: await studioForums(tenant) };
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/studio/forums',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Adds an area at the end of the list (FO-1)',
+        params: creatorParams,
+        body: forumBody,
+        response: { 201: studioForumView },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const data = await checkedArea(tenant, request.body, []);
+      const created = await tenant.transaction(async (tx) => {
+        const last = await tx.forum.findFirst({
+          orderBy: { position: 'desc' },
+          select: { position: true },
+        });
+        return tx.forum.create({
+          data: { creatorId, position: (last?.position ?? -1) + 1, ...data },
+          select: AREA_SELECT,
+        });
+      });
+      const access = accessOf(created);
+      return reply.code(201).send({
+        id: created.id,
+        name: created.name,
+        description: created.description,
+        access,
+        locked: isForumLocked(access),
+        topics: 0,
+      });
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/studio/forums/:forumId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Changes an area: its name, description and who may read and write (FO-2)',
+        params: forumParams,
+        body: forumBody,
+        response: { 200: studioForumView },
+      },
+    },
+    async (request) => {
+      const { creatorId, forumId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      if (!isUuid(forumId)) throw notFound();
+      const found = await tenant.forum.findUnique({ where: { id: forumId }, select: AREA_SELECT });
+      if (found === null) throw notFound();
+      const kept = [...found.readTierIds, ...found.startTierIds, ...found.replyTierIds];
+      const data = await checkedArea(tenant, request.body, kept);
+      const saved = await tenant.forum.update({
+        where: { id: forumId },
+        data,
+        select: AREA_SELECT,
+      });
+      const access = accessOf(saved);
+      return {
+        id: saved.id,
+        name: saved.name,
+        description: saved.description,
+        access,
+        locked: isForumLocked(access),
+        topics: saved._count.topics,
+      };
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/studio/forums/order',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Puts the areas in this order; every area once',
+        params: creatorParams,
+        body: z.object({ forumIds: z.array(z.string()).max(1000) }),
+        response: { 200: z.object({ forums: z.array(studioForumView) }) },
+      },
+    },
+    async (request) => {
+      const { creatorId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const { forumIds } = request.body;
+      await tenant.transaction(async (tx) => {
+        const rows = await tx.forum.findMany({ select: { id: true } });
+        const have = new Set(rows.map((row) => row.id));
+        if (
+          forumIds.length !== have.size ||
+          new Set(forumIds).size !== forumIds.length ||
+          !forumIds.every((id) => have.has(id))
+        ) {
+          throw unprocessable('forum_order_invalid', 'Name every area once');
+        }
+        for (const [position, id] of forumIds.entries()) {
+          await tx.forum.update({ where: { id }, data: { position } });
+        }
+      });
+      return { forums: await studioForums(tenant) };
+    },
+  );
+
+  app.delete(
+    '/v1/creators/:creatorId/studio/forums/:forumId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Deletes an area without topics',
+        params: forumParams,
+        response: { 204: z.null().describe('No content') },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, forumId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      if (!isUuid(forumId)) throw notFound();
+      const found = await tenant.forum.findUnique({
+        where: { id: forumId },
+        select: { id: true, _count: { select: { topics: true } } },
+      });
+      if (found === null) throw notFound();
+      // Topics, deleted ones too, keep their votes and answers: the area stays.
+      if (found._count.topics > 0) {
+        throw conflict('forum_not_empty', 'Only an area without topics can be deleted');
+      }
+      await tenant.forum.delete({ where: { id: forumId } });
+      return reply.code(204).send(null);
+    },
+  );
+
+  // ── Fans: areas and topics ─────────────────────────────────────────
+
+  app.get(
+    '/v1/creators/:creatorId/forum',
+    {
+      config: { auth: 'public', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'The areas this viewer sees, and what they may do in each (FO-2, M-13)',
+        params: creatorParams,
+        response: { 200: forumsView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const rows = await reader.tenant.forum.findMany({
+        orderBy: [{ position: 'asc' }, { id: 'asc' }],
+        select: AREA_SELECT,
+      });
+      const [rights, displayName] = await Promise.all([
+        rightsIn(
+          reader,
+          creatorId,
+          rows.map((row) => row.id),
+        ),
+        reader.userId === null ? Promise.resolve(null) : db.accounts.displayNameOf(reader.userId),
+      ]);
+      return {
+        forums: rows.flatMap((row) => {
+          const found = rights.get(row.id);
+          if (found === undefined) return [];
+          return [
+            {
+              id: row.id,
+              name: row.name,
+              description: row.description,
+              locked: isForumLocked(accessOf(row)),
+              topics: row._count.topics,
+              read: refusalOf(found.read),
+              start: refusalOf(found.start),
+              reply: refusalOf(found.reply),
+            },
+          ];
+        }),
+        me: { signedIn: reader.userId !== null, team: reader.team, displayName },
+        limits: {
+          titleMaxLength: TOPIC_TITLE_MAX_LENGTH,
+          bodyMaxLength: TOPIC_BODY_MAX_LENGTH,
+          replyMaxLength: REPLY_MAX_LENGTH,
+          imagesMax: TOPIC_IMAGES_MAX,
+          pollOptionsMax: POLL_OPTIONS_MAX,
+          pollOptionMaxLength: POLL_OPTION_MAX_LENGTH,
+          pictureMaxBytes: maxBytes('forum_image', config.media),
+        },
+      };
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/forum/topics',
+    {
+      config: { auth: 'public', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Topics of one area or of all, in the order chosen (FO-6)',
+        params: creatorParams,
+        querystring: topicsQuery,
+        response: { 200: topicsView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId } = request.params;
+      const { forum, order, period, cursor } = request.query;
+      if (forum !== undefined && !isUuid(forum)) throw notFound();
+      const reader = await readerOf(request, creatorId);
+      const ids =
+        forum === undefined
+          ? (await reader.tenant.forum.findMany({ select: { id: true } })).map((row) => row.id)
+          : [forum];
+      const rights = await rightsIn(reader, creatorId, ids);
+      if (forum !== undefined && !rights.has(forum)) throw notFound();
+      const offset = cursor === undefined ? 0 : Number(cursor);
+      const since = order === 'best' ? bestSince(now(), period) : null;
+      const rows = await reader.tenant.forumTopic.findMany({
+        where: {
+          forumId: { in: [...rights.keys()] },
+          removedAt: null,
+          ...(order === 'unanswered' ? { replyCount: 0 } : {}),
+          ...(since === null ? {} : { createdAt: { gte: since } }),
+        },
+        orderBy: topicOrderBy(order),
+        skip: offset,
+        take: TOPICS_PAGE_SIZE + 1,
+        select: TOPIC_SELECT,
+      });
+      const page = rows.slice(0, TOPICS_PAGE_SIZE);
+      const [name, votes] = await Promise.all([
+        pageName(reader.tenant, creatorId),
+        myTopicVotes(
+          reader.tenant,
+          reader.userId,
+          page.map((row) => row.id),
+        ),
+      ]);
+      return {
+        topics: page.map((row) =>
+          summaryOf(
+            row,
+            rights.get(row.forumId)?.read.allowed === true,
+            reader,
+            name,
+            votes.get(row.id) ?? null,
+          ),
+        ),
+        next: rows.length > TOPICS_PAGE_SIZE ? String(offset + TOPICS_PAGE_SIZE) : null,
+      };
+    },
+  );
+
+  async function topicViewOf(
+    reader: Reader,
+    creatorId: string,
+    topic: TopicRow,
+    rights: ForumRights,
+  ): Promise<z.infer<typeof topicView>> {
+    const [name, votes, area, options, counts, mine] = await Promise.all([
+      pageName(reader.tenant, creatorId),
+      myTopicVotes(reader.tenant, reader.userId, [topic.id]),
+      reader.tenant.forum.findUniqueOrThrow({
+        where: { id: topic.forumId },
+        select: { id: true, name: true },
+      }),
+      topic.kind === 'poll'
+        ? reader.tenant.forumPollOption.findMany({
+            where: { topicId: topic.id },
+            orderBy: { position: 'asc' },
+            select: { id: true, label: true },
+          })
+        : Promise.resolve([]),
+      topic.kind === 'poll'
+        ? reader.tenant.forumPollVote.groupBy({
+            by: ['optionId'],
+            where: { topicId: topic.id },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      topic.kind === 'poll' && reader.userId !== null
+        ? reader.tenant.forumPollVote.findUnique({
+            where: { topicId_userId: { topicId: topic.id, userId: reader.userId } },
+            select: { optionId: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    const tally = new Map(counts.map((count) => [count.optionId, count._count._all]));
+    const own = reader.userId !== null && topic.authorId === reader.userId;
+    return {
+      ...summaryOf(topic, true, reader, name, votes.get(topic.id) ?? null),
+      body: topic.body ?? '',
+      linkUrl: topic.linkUrl,
+      pictures: topic.media
+        .filter(({ media }) => media.status === 'ready' && media.deletedAt === null)
+        .map(({ media }) => ({ id: media.id, width: media.width, height: media.height })),
+      poll:
+        topic.kind === 'poll'
+          ? {
+              options: options.map((option) => ({
+                id: option.id,
+                label: option.label,
+                votes: tally.get(option.id) ?? 0,
+              })),
+              total: [...tally.values()].reduce((sum, count) => sum + count, 0),
+              myOptionId: mine?.optionId ?? null,
+            }
+          : null,
+      votesUp: topic.votesUp,
+      votesDown: topic.votesDown,
+      canReply: rights.reply.allowed,
+      canVote: rights.reply.allowed && !own,
+      canDelete: own,
+      forum: area,
+    };
+  }
+
+  app.get(
+    '/v1/creators/:creatorId/forum/topics/:topicId',
+    {
+      config: { auth: 'public', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'A topic with its words, pictures and poll, for whoever may read its area',
+        params: topicParams,
+        response: { 200: topicView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId, topicId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const { topic, rights } = await topicOf(reader, creatorId, topicId);
+      require(rights.read);
+      return topicViewOf(reader, creatorId, topic, rights);
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/forum/topics',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Starts a topic: text, pictures, a link or a poll (FO-3)',
+        params: creatorParams,
+        body: newTopic,
+        response: { 201: topicView },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const body = request.body;
+      const rights = await rightsOf(reader, creatorId, body.forumId);
+      require(rights.start);
+      await requireSwitchOn(db, 'forum');
+      await writerName(reader, userId);
+
+      const title = topicTitleProblem(body.title);
+      if (title !== null) throw unprocessable(`topic_title_${title}`, 'Check the title');
+      const text = topicBodyProblem(body.kind, body.body);
+      if (text !== null) throw unprocessable(`topic_body_${text}`, 'Check the text');
+      if (body.kind !== 'image' && body.mediaIds.length > 0) {
+        throw unprocessable('topic_images_unexpected', 'Only a picture topic has pictures');
+      }
+      if (body.kind !== 'link' && body.linkUrl !== undefined) {
+        throw unprocessable('topic_link_unexpected', 'Only a link topic has a link');
+      }
+      if (body.kind !== 'poll' && body.pollOptions.length > 0) {
+        throw unprocessable('topic_poll_unexpected', 'Only a poll topic has answers');
+      }
+      const images = topicImagesProblem(body.kind, body.mediaIds.length);
+      if (images !== null) throw unprocessable(`topic_images_${images}`, 'Check the pictures');
+      if (body.kind === 'link') {
+        const link = linkUrlProblem(body.linkUrl ?? '');
+        if (link !== null) throw unprocessable(`topic_link_${link}`, 'Check the link');
+      }
+      const options = body.pollOptions.map((option) => singleLine(option));
+      if (body.kind === 'poll') {
+        const poll = pollOptionsProblem(options);
+        if (poll !== null) throw unprocessable(`topic_poll_${poll}`, 'Check the answers');
+      }
+      const mediaIds = body.mediaIds;
+      if (
+        new Set(mediaIds).size !== mediaIds.length ||
+        !mediaIds.every((id) => isUuid(id)) ||
+        (mediaIds.length > 0 &&
+          (await reader.tenant.media.count({
+            where: {
+              id: { in: mediaIds },
+              purpose: 'forum_image',
+              status: 'ready',
+              uploadedBy: userId,
+              forumTopics: { none: {} },
+            },
+          })) !== mediaIds.length)
+      ) {
+        throw unprocessable('topic_images_unknown', 'Upload the pictures first');
+      }
+      // Against floods of topics from one account.
+      await withinLimit(limiter, `forum-topic:${userId}`, config.forum.topicsPerUserPerHour);
+      const created = await reader.tenant.transaction(async (tx) => {
+        const topic = await tx.forumTopic.create({
+          data: {
+            creatorId,
+            forumId: body.forumId,
+            authorId: userId,
+            asCreator: reader.team,
+            kind: body.kind,
+            title: normalizeTopicTitle(body.title),
+            body: normalizeTopicBody(body.body),
+            linkUrl: body.kind === 'link' ? normalizeLinkUrl(body.linkUrl ?? '') : null,
+            createdAt: now(),
+          },
+          select: { id: true },
+        });
+        for (const [position, mediaId] of mediaIds.entries()) {
+          await tx.forumTopicMedia.create({
+            data: { creatorId, topicId: topic.id, mediaId, position },
+          });
+        }
+        if (body.kind === 'poll') {
+          for (const [position, label] of options.entries()) {
+            await tx.forumPollOption.create({
+              data: { creatorId, topicId: topic.id, position, label },
+            });
+          }
+        }
+        return topic;
+      });
+      const topic = await reader.tenant.forumTopic.findUniqueOrThrow({
+        where: { id: created.id },
+        select: TOPIC_SELECT,
+      });
+      return reply.code(201).send(await topicViewOf(reader, creatorId, topic, rights));
+    },
+  );
+
+  app.delete(
+    '/v1/creators/:creatorId/forum/topics/:topicId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Deletes one’s own topic; its answers stay hidden with it',
+        params: topicParams,
+        response: { 204: z.null().describe('No content') },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, topicId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      if (!isUuid(topicId)) throw notFound();
+      // One's own topic can go also once the area is no longer open to one.
+      const found = await reader.tenant.forumTopic.findFirst({
+        where: { id: topicId, authorId: userId, removedAt: null },
+        select: { id: true, media: { select: { mediaId: true } } },
+      });
+      if (found === null) throw notFound();
+      const at = now();
+      await reader.tenant.forumTopic.update({
+        where: { id: found.id },
+        data: { removedAt: at, title: null, body: null, linkUrl: null },
+      });
+      // Its pictures go to the trash with it.
+      for (const { mediaId } of found.media) {
+        const trashed = await reader.tenant.media.updateMany({
+          where: { id: mediaId },
+          data: { deletedAt: at },
+        });
+        if (trashed.count > 0) await jobs.enqueue({ kind: 'relocate', creatorId, mediaId });
+      }
+      return reply.code(204).send(null);
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/forum/topics/:topicId/vote',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Votes a topic up or down, or takes the vote back (FO-4)',
+        params: topicParams,
+        body: voteBody,
+        response: { 200: voteView },
+      },
+    },
+    async (request) => {
+      const { creatorId, topicId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const { topic, rights } = await topicOf(reader, creatorId, topicId);
+      require(rights.reply);
+      await requireSwitchOn(db, 'forum');
+      if (topic.authorId === userId) throw unprocessable('vote_own', 'Not on one’s own topic');
+      const { value } = request.body;
+      if (value === 0) {
+        await reader.tenant.forumTopicVote.deleteMany({ where: { topicId, userId } });
+      } else {
+        await reader.tenant.forumTopicVote.upsert({
+          where: { topicId_userId: { topicId, userId } },
+          create: { creatorId, topicId, userId, value },
+          update: { value },
+        });
+      }
+      const saved = await reader.tenant.forumTopic.findUniqueOrThrow({
+        where: { id: topicId },
+        select: { score: true },
+      });
+      return { score: saved.score, myVote: value === 0 ? null : value };
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/forum/topics/:topicId/poll',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Votes in the poll of a topic, or changes the vote (FO-3)',
+        params: topicParams,
+        body: z.object({ optionId: z.string() }),
+        response: { 200: pollView },
+      },
+    },
+    async (request) => {
+      const { creatorId, topicId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const { topic, rights } = await topicOf(reader, creatorId, topicId);
+      require(rights.reply);
+      await requireSwitchOn(db, 'forum');
+      const { optionId } = request.body;
+      const option =
+        topic.kind === 'poll' && isUuid(optionId)
+          ? await reader.tenant.forumPollOption.findFirst({
+              where: { id: optionId, topicId },
+              select: { id: true },
+            })
+          : null;
+      if (option === null)
+        throw unprocessable('poll_option_unknown', 'Choose an answer of the poll');
+      await reader.tenant.forumPollVote.upsert({
+        where: { topicId_userId: { topicId, userId } },
+        create: { creatorId, topicId, userId, optionId },
+        update: { optionId },
+      });
+      const view = await topicViewOf(reader, creatorId, topic, rights);
+      if (view.poll === null) throw notFound();
+      return view.poll;
+    },
+  );
+
+  // ── Answers (FO-5) ─────────────────────────────────────────────────
+
+  app.get(
+    '/v1/creators/:creatorId/forum/topics/:topicId/replies',
+    {
+      config: { auth: 'public', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'The answers of a topic, as a tree a few levels deep (FO-5, FO-6)',
+        params: topicParams,
+        querystring: repliesQuery,
+        response: { 200: repliesView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId, topicId } = request.params;
+      const { order, parent, cursor } = request.query;
+      const reader = await readerOf(request, creatorId);
+      const { rights } = await topicOf(reader, creatorId, topicId);
+      require(rights.read);
+      const { tenant } = reader;
+      let parentId: string | null = null;
+      if (parent !== undefined) {
+        const found = isUuid(parent)
+          ? await tenant.forumReply.findFirst({
+              where: { id: parent, topicId },
+              select: { id: true },
+            })
+          : null;
+        if (found === null) throw notFound();
+        parentId = found.id;
+      }
+      const offset = cursor === undefined ? 0 : Number(cursor);
+      const orderBy = replyOrderBy(order);
+      const first = await tenant.forumReply.findMany({
+        where: { topicId, parentId },
+        orderBy,
+        skip: offset,
+        take: REPLIES_PAGE_SIZE + 1,
+        select: REPLY_SELECT,
+      });
+      const levels: ReplyRow[][] = [first.slice(0, REPLIES_PAGE_SIZE)];
+      // Further levels down to the depth shown; deeper ones open on their own.
+      for (let level = 1; level < REPLY_DEPTH_SHOWN; level += 1) {
+        const above = levels[level - 1] ?? [];
+        if (above.length === 0) break;
+        const ids = above.filter((row) => row.replyCount > 0 || row.body === null);
+        if (ids.length === 0) break;
+        levels.push(
+          await tenant.forumReply.findMany({
+            where: { topicId, parentId: { in: ids.map((row) => row.id) } },
+            orderBy,
+            take: REPLIES_PER_LEVEL,
+            select: REPLY_SELECT,
+          }),
+        );
+      }
+      const all = levels.flat();
+      const [name, votes] = await Promise.all([
+        pageName(tenant, creatorId),
+        reader.userId === null || all.length === 0
+          ? Promise.resolve([])
+          : tenant.forumReplyVote.findMany({
+              where: { userId: reader.userId, replyId: { in: all.map((row) => row.id) } },
+              select: { replyId: true, value: true },
+            }),
+      ]);
+      const myVotes = new Map(votes.map((row) => [row.replyId, row.value === 1 ? 1 : -1] as const));
+      const lastLevel = levels.length - 1;
+      const build = (rows: readonly ReplyRow[], level: number): ReplyView[] =>
+        rows.flatMap((row) => {
+          const below = levels[level + 1] ?? [];
+          const children =
+            level < lastLevel
+              ? build(
+                  below.filter((child) => child.parentId === row.id),
+                  level + 1,
+                )
+              : [];
+          const removed = row.body === null;
+          const direct = children.filter((child) => child.parentId === row.id);
+          const unshown = row.replyCount > direct.filter((child) => child.body !== null).length;
+          // A deleted answer shows only while answers to it are there.
+          if (removed && children.length === 0 && !unshown) return [];
+          const mine = reader.userId !== null && row.authorId === reader.userId;
+          return [
+            {
+              id: row.id,
+              parentId: row.parentId,
+              depth: row.depth,
+              author: authorOf(row, removed, name),
+              body: row.body,
+              createdAt: row.createdAt,
+              score: row.score,
+              replyCount: row.replyCount,
+              myVote: myVotes.get(row.id) ?? null,
+              mine,
+              canDelete: mine && !removed,
+              more: unshown,
+            },
+            ...children,
+          ];
+        });
+      return {
+        replies: build(levels[0] ?? [], 0),
+        next: first.length > REPLIES_PAGE_SIZE ? String(offset + REPLIES_PAGE_SIZE) : null,
+      };
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/forum/topics/:topicId/replies',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Answers a topic or another answer (FO-5)',
+        params: topicParams,
+        body: newReply,
+        response: { 201: replyView },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, topicId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const { rights } = await topicOf(reader, creatorId, topicId);
+      require(rights.reply);
+      await requireSwitchOn(db, 'forum');
+      await writerName(reader, userId);
+      const problem = replyProblem(request.body.body);
+      if (problem !== null) throw unprocessable(`reply_${problem}`, 'Check the answer');
+      const { tenant } = reader;
+      let depth = replyDepth(null);
+      const { parentId } = request.body;
+      if (parentId !== undefined) {
+        const parent = isUuid(parentId)
+          ? await tenant.forumReply.findFirst({
+              where: { id: parentId, topicId, removedAt: null },
+              select: { depth: true },
+            })
+          : null;
+        if (parent === null) throw unprocessable('reply_parent_unknown', 'Answer an answer here');
+        depth = replyDepth(parent.depth);
+      }
+      if (depth === null) throw unprocessable('reply_too_deep', 'Answer higher up');
+      await withinLimit(limiter, `forum-reply:${userId}`, config.forum.repliesPerUserPerHour);
+      const row = await tenant.forumReply.create({
+        data: {
+          creatorId,
+          topicId,
+          authorId: userId,
+          asCreator: reader.team,
+          depth,
+          body: normalizeReply(request.body.body),
+          createdAt: now(),
+          ...(parentId === undefined ? {} : { parentId }),
+        },
+        select: REPLY_SELECT,
+      });
+      const name = await pageName(tenant, creatorId);
+      return reply.code(201).send({
+        id: row.id,
+        parentId: row.parentId,
+        depth: row.depth,
+        author: authorOf(row, false, name),
+        body: row.body,
+        createdAt: row.createdAt,
+        score: row.score,
+        replyCount: 0,
+        myVote: null,
+        mine: true,
+        canDelete: true,
+        more: false,
+      });
+    },
+  );
+
+  app.delete(
+    '/v1/creators/:creatorId/forum/topics/:topicId/replies/:replyId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Deletes one’s own answer; answers to it keep their place',
+        params: replyParams,
+        response: { 204: z.null().describe('No content') },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, topicId, replyId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      if (!isUuid(topicId) || !isUuid(replyId)) throw notFound();
+      const found = await reader.tenant.forumReply.findFirst({
+        where: { id: replyId, topicId, authorId: userId, removedAt: null },
+        select: { id: true },
+      });
+      if (found === null) throw notFound();
+      await reader.tenant.forumReply.update({
+        where: { id: found.id },
+        data: { removedAt: now(), body: null },
+      });
+      return reply.code(204).send(null);
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/forum/topics/:topicId/replies/:replyId/vote',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Votes an answer up or down, or takes the vote back (FO-4)',
+        params: replyParams,
+        body: voteBody,
+        response: { 200: voteView },
+      },
+    },
+    async (request) => {
+      const { creatorId, topicId, replyId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const { rights } = await topicOf(reader, creatorId, topicId);
+      require(rights.reply);
+      await requireSwitchOn(db, 'forum');
+      const { tenant } = reader;
+      const found = isUuid(replyId)
+        ? await tenant.forumReply.findFirst({
+            where: { id: replyId, topicId, removedAt: null },
+            select: { id: true, authorId: true },
+          })
+        : null;
+      if (found === null) throw notFound();
+      if (found.authorId === userId) throw unprocessable('vote_own', 'Not on one’s own answer');
+      const { value } = request.body;
+      if (value === 0) {
+        await tenant.forumReplyVote.deleteMany({ where: { replyId, userId } });
+      } else {
+        await tenant.forumReplyVote.upsert({
+          where: { replyId_userId: { replyId, userId } },
+          create: { creatorId, replyId, userId, value },
+          update: { value },
+        });
+      }
+      const saved = await tenant.forumReply.findUniqueOrThrow({
+        where: { id: replyId },
+        select: { score: true },
+      });
+      return { score: saved.score, myVote: value === 0 ? null : value };
+    },
+  );
+
+  // ── Pictures of a topic ────────────────────────────────────────────
+
+  app.post(
+    '/v1/creators/:creatorId/forum/media',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Starts the upload of a picture for a topic: a signed link to the bucket',
+        params: creatorParams,
+        body: uploadRequest,
+        response: { 201: uploadResponse },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const areas = await reader.tenant.forum.findMany({ select: { id: true } });
+      const rights = await rightsIn(
+        reader,
+        creatorId,
+        areas.map((area) => area.id),
+      );
+      // Only who may start a topic somewhere here uploads its pictures.
+      if (![...rights.values()].some((right) => right.start.allowed)) {
+        throw new ApiError(403, 'no_access', 'You may not start a topic here');
+      }
+      await requireSwitchOn(db, 'uploads');
+      await requireSwitchOn(db, 'forum');
+      const { fileName, contentType, byteSize } = request.body;
+      if (!(PICTURE_TYPES as readonly string[]).includes(contentType)) {
+        throw new ApiError(415, 'wrong_type', 'Pictures must be JPEG, PNG or WebP');
+      }
+      if (byteSize > maxBytes('forum_image', config.media)) {
+        throw new ApiError(413, 'too_large', 'The file is larger than allowed');
+      }
+      const limit = await limiter.hit(
+        `forum-picture:${userId}`,
+        config.forum.picturesPerUserPerDay,
+        DAY_SECONDS,
+      );
+      if (!limit.allowed) throw new TooManyAttemptsError(limit.retryAfterSeconds);
+      const at = now();
+      const ttl = config.media.uploadLinkTtlSeconds;
+      const media = await reader.tenant.media.create({
+        data: {
+          creatorId,
+          uploadedBy: userId,
+          purpose: 'forum_image',
+          fileName,
+          declaredType: contentType,
+          byteSize: BigInt(byteSize),
+          createdAt: at,
+          uploadExpiresAt: new Date(at.getTime() + ttl * 1000),
+        },
+        select: { id: true, status: true },
+      });
+      const upload = await storage.signUpload({
+        key: uploadKey(creatorId, media.id),
+        byteSize,
+        contentType,
+        expiresInSeconds: ttl,
+      });
+      return reply.code(201).send({ media, upload });
+    },
+  );
+
+  /** A picture this person uploaded for a topic. */
+  async function ownPicture(reader: Reader, userId: string, mediaId: string) {
+    if (!isUuid(mediaId)) throw notFound();
+    const media = await reader.tenant.media.findFirst({
+      where: { id: mediaId, purpose: 'forum_image', uploadedBy: userId },
+      select: { id: true, status: true },
+    });
+    if (media === null) throw notFound();
+    return media;
+  }
+
+  app.post(
+    '/v1/creators/:creatorId/forum/media/:mediaId/complete',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Says the picture is in the bucket; the worker checks it',
+        params: mediaParams,
+        response: { 200: uploadView, 202: uploadView },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, mediaId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const media = await ownPicture(reader, userId, mediaId);
+      switch (media.status) {
+        case 'ready':
+          return reply.code(200).send(media);
+        case 'rejected':
+          throw conflict('upload_rejected', 'The file was refused; upload it again');
+        case 'awaiting_upload': {
+          if ((await storage.stat(uploadKey(creatorId, mediaId))) === null) {
+            throw conflict('upload_missing', 'The file has not arrived yet');
+          }
+          await reader.tenant.media.updateMany({
+            where: { id: mediaId, status: 'awaiting_upload' },
+            data: { status: 'processing' },
+          });
+          break;
+        }
+        case 'processing':
+          break;
+      }
+      await jobs.enqueue({ kind: 'process', creatorId, mediaId });
+      return reply.code(202).send(await ownPicture(reader, userId, mediaId));
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/forum/media/:mediaId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Whether the worker has checked the picture',
+        params: mediaParams,
+        response: { 200: uploadView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId, mediaId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      return ownPicture(reader, signedIn(reader), mediaId);
+    },
+  );
+};

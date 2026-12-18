@@ -43,6 +43,7 @@ import {
   useState,
   type CSSProperties,
   type FormEvent,
+  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type RefObject,
@@ -124,6 +125,7 @@ import {
   useBroadcastHistory,
 } from './Broadcasts';
 import { PromosCard } from './Promos';
+import { StudioForumPanel } from '../forum/StudioForum';
 import { ExportLink, Head, Kpi, NO_FIGURE, None, ReadTable } from './parts';
 import styles from './Studio.module.css';
 
@@ -165,6 +167,10 @@ export interface StudioProps {
   onPost: (post: EditedPost | null, replace?: boolean) => void;
   /** Saving, the price templates and deleting of posts, as on the page. */
   postActions: StudioPostActions;
+  /** «Forenthema» in «Erstellen»: open «Thema erstellen» in the forum (F-94). */
+  startTopic?: boolean;
+  /** The studio opened it; asked once only. */
+  onTopicStarted?: () => void;
   /** The editor holds changes not saved yet: leaving asks first. */
   onDirty: (dirty: boolean) => void;
   /** An open task of the checklist: done on the page. */
@@ -1520,32 +1526,103 @@ function CommunityArea({
   view,
   csrfToken,
   conversation,
+  startTopic = false,
+  onTopicStarted,
 }: PanelProps & { conversation: string | null }) {
   const t = useTranslations('studio');
+  const forumT = useTranslations('forum');
   const [writing, setWriting] = useState(false);
   const [history, setHistory] = useBroadcastHistory(view.creatorId);
+  const forumOn = studio.areasOn.includes('forum');
+  const inboxOn = studio.areasOn.includes('inbox');
+  // Image 7 of 16.12.2026: «Forum» and «Postfach» as tabs; a conversation opens the inbox.
+  // «Forenthema» in «Erstellen» (F-94) opens the forum's tab with «Thema erstellen».
+  const wanted = startTopic && forumOn;
+  const [tab, setTab] = useState<CommunityTab>(
+    forumOn && (wanted || conversation === null) ? 'forum' : 'inbox',
+  );
+  const [compose, setCompose] = useState(wanted ? 1 : 0);
+  const [seenWanted, setSeenWanted] = useState(wanted);
+  if (wanted !== seenWanted) {
+    setSeenWanted(wanted);
+    if (wanted) {
+      setTab('forum');
+      setCompose((now) => now + 1);
+    }
+  }
+  useEffect(() => {
+    if (startTopic) onTopicStarted?.();
+  }, [startTopic, onTopicStarted]);
+  const tabs: CommunityTab[] = forumOn ? ['forum', 'inbox'] : ['inbox'];
+  const shown: CommunityTab = forumOn ? tab : 'inbox';
+  const paidTiers = view.tiers
+    .filter((tier) => tier.kind === 'paid')
+    .map((tier) => ({ id: tier.id, name: tier.name }));
+  const broadcast = (
+    <Button variant="line" size="small" onClick={() => setWriting(true)}>
+      <Icon name="pen" />
+      {t('broadcasts.write')}
+    </Button>
+  );
   return (
     <>
       <Head
         heading={heading}
         title={t('nav.community')}
-        sub={t('subtitle.community')}
+        sub={t(forumOn ? 'subtitle.communityForum' : 'subtitle.community')}
         action={
-          <Button variant="line" size="small" onClick={() => setWriting(true)}>
-            <Icon name="pen" />
-            {t('broadcasts.write')}
-          </Button>
+          shown === 'forum' ? (
+            <span className={styles.headActions}>
+              {broadcast}
+              <Button
+                size="small"
+                variant="black"
+                data-studio-forum-start=""
+                onClick={() => setCompose((now) => now + 1)}
+              >
+                {forumT('start')}
+              </Button>
+            </span>
+          ) : (
+            broadcast
+          )
         }
       />
-      {studio.areasOn.includes('inbox') && (
-        <StudioInbox
-          view={view}
-          csrfToken={csrfToken}
-          initialOpenId={conversation}
-          onOpen={(open) => setStudio(withInbox(studio, open))}
+      {tabs.length > 1 && (
+        <CommunityTabs
+          tabs={tabs}
+          value={shown}
+          inboxOpen={inboxOn ? studio.inbox.open : 0}
+          onChange={setTab}
         />
       )}
-      <BroadcastHistory view={view} history={history} onHistory={setHistory} />
+      <div
+        id={`community-${shown}`}
+        role={tabs.length > 1 ? 'tabpanel' : undefined}
+        aria-labelledby={tabs.length > 1 ? `community-tab-${shown}` : undefined}
+        className={styles.communityPanel}
+      >
+        {shown === 'forum' ? (
+          <StudioForumPanel
+            creatorId={view.creatorId}
+            csrfToken={csrfToken}
+            paidTiers={paidTiers}
+            composeSignal={compose}
+          />
+        ) : (
+          <>
+            {inboxOn && (
+              <StudioInbox
+                view={view}
+                csrfToken={csrfToken}
+                initialOpenId={conversation}
+                onOpen={(open) => setStudio(withInbox(studio, open))}
+              />
+            )}
+            <BroadcastHistory view={view} history={history} onHistory={setHistory} />
+          </>
+        )}
+      </div>
       {writing && (
         <BroadcastDialog
           view={view}
@@ -1556,6 +1633,67 @@ function CommunityArea({
         />
       )}
     </>
+  );
+}
+
+type CommunityTab = 'forum' | 'inbox';
+
+/** «Forum» and «Postfach» (image 7): tabs, moved between with the arrow keys. */
+function CommunityTabs({
+  tabs,
+  value,
+  inboxOpen,
+  onChange,
+}: {
+  tabs: readonly CommunityTab[];
+  value: CommunityTab;
+  /** Conversations waiting for an answer, beside «Postfach» (image 7). */
+  inboxOpen: number;
+  onChange: (tab: CommunityTab) => void;
+}) {
+  const t = useTranslations('forum.tabs');
+  const list = useRef<HTMLDivElement>(null);
+  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = tabs.indexOf(value);
+    const next =
+      event.key === 'ArrowRight'
+        ? tabs[(index + 1) % tabs.length]
+        : event.key === 'ArrowLeft'
+          ? tabs[(index - 1 + tabs.length) % tabs.length]
+          : event.key === 'Home'
+            ? tabs[0]
+            : event.key === 'End'
+              ? tabs[tabs.length - 1]
+              : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    onChange(next);
+    list.current?.querySelector<HTMLElement>(`#community-tab-${next}`)?.focus();
+  };
+  return (
+    <div
+      ref={list}
+      className={styles.subTabs}
+      role="tablist"
+      aria-label={t('label')}
+      onKeyDown={onKey}
+    >
+      {tabs.map((tab) => (
+        <button
+          key={tab}
+          id={`community-tab-${tab}`}
+          type="button"
+          role="tab"
+          aria-selected={tab === value}
+          aria-controls={`community-${tab}`}
+          tabIndex={tab === value ? 0 : -1}
+          onClick={() => onChange(tab)}
+        >
+          {t(tab)}
+          {tab === 'inbox' && inboxOpen > 0 && <span className={styles.tabCount}>{inboxOpen}</span>}
+        </button>
+      ))}
+    </div>
   );
 }
 

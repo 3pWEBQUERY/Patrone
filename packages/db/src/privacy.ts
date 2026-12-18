@@ -117,6 +117,49 @@ export interface PersonalData {
     readonly removedAt: Date | null;
     readonly lockedAt: Date | null;
   }[];
+  /**
+   * What the person wrote in forums (F-94), a deleted topic or answer
+   * without its words, their votes and their votes in forum polls.
+   */
+  readonly forum: {
+    readonly topics: readonly {
+      readonly id: string;
+      readonly creatorId: string;
+      readonly forumId: string;
+      readonly asCreator: boolean;
+      readonly kind: string;
+      readonly title: string | null;
+      readonly body: string | null;
+      readonly linkUrl: string | null;
+      readonly createdAt: Date;
+      readonly removedAt: Date | null;
+    }[];
+    readonly replies: readonly {
+      readonly id: string;
+      readonly creatorId: string;
+      readonly topicId: string;
+      readonly parentId: string | null;
+      readonly asCreator: boolean;
+      readonly body: string | null;
+      readonly createdAt: Date;
+      readonly removedAt: Date | null;
+    }[];
+    readonly votes: readonly {
+      readonly creatorId: string;
+      readonly topicId: string | null;
+      readonly replyId: string | null;
+      readonly value: number;
+      readonly createdAt: Date;
+      readonly updatedAt: Date;
+    }[];
+    readonly pollVotes: readonly {
+      readonly creatorId: string;
+      readonly topicId: string;
+      readonly optionId: string;
+      readonly createdAt: Date;
+      readonly updatedAt: Date;
+    }[];
+  };
   /** Posts the person gave a heart (F-46). */
   readonly hearts: readonly {
     readonly creatorId: string;
@@ -614,6 +657,79 @@ export function createPrivacy(
         }),
       ]);
 
+      // What they wrote in forums, with their votes (F-94).
+      const [forumTopics, forumReplies, topicVotes, replyVotes, forumPollVotes] = await Promise.all(
+        [
+          client.forumTopic.findMany({
+            where: { authorId: userId },
+            select: {
+              id: true,
+              creatorId: true,
+              forumId: true,
+              asCreator: true,
+              kind: true,
+              title: true,
+              body: true,
+              linkUrl: true,
+              createdAt: true,
+              removedAt: true,
+            },
+            orderBy: [oldestFirst, { id: 'asc' }],
+          }),
+          client.forumReply.findMany({
+            where: { authorId: userId },
+            select: {
+              id: true,
+              creatorId: true,
+              topicId: true,
+              parentId: true,
+              asCreator: true,
+              body: true,
+              createdAt: true,
+              removedAt: true,
+            },
+            orderBy: [oldestFirst, { id: 'asc' }],
+          }),
+          client.forumTopicVote.findMany({
+            where: { userId },
+            select: {
+              creatorId: true,
+              topicId: true,
+              value: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+            orderBy: [oldestFirst, { topicId: 'asc' }],
+          }),
+          client.forumReplyVote.findMany({
+            where: { userId },
+            select: {
+              creatorId: true,
+              replyId: true,
+              value: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+            orderBy: [oldestFirst, { replyId: 'asc' }],
+          }),
+          client.forumPollVote.findMany({
+            where: { userId },
+            select: {
+              creatorId: true,
+              topicId: true,
+              optionId: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+            orderBy: [oldestFirst, { topicId: 'asc' }],
+          }),
+        ],
+      );
+      const forumVotes = [
+        ...topicVotes.map((row) => ({ ...row, replyId: null })),
+        ...replyVotes.map((row) => ({ ...row, topicId: null })),
+      ].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
       const named = new Set<string>([
         ...creators.map((row) => row.creatorId),
         ...consents.map((row) => row.creatorId),
@@ -622,6 +738,10 @@ export function createPrivacy(
         ...pollVotes.map((row) => row.creatorId),
         ...comments.map((row) => row.creatorId),
         ...hearts.map((row) => row.creatorId),
+        ...forumTopics.map((row) => row.creatorId),
+        ...forumReplies.map((row) => row.creatorId),
+        ...forumVotes.map((row) => row.creatorId),
+        ...forumPollVotes.map((row) => row.creatorId),
         ...emails.map((row) => row.creatorId),
         ...broadcasts.map((row) => row.creatorId),
         ...notifications.map((row) => row.creatorId),
@@ -657,6 +777,12 @@ export function createPrivacy(
         pollVotes,
         comments,
         hearts,
+        forum: {
+          topics: forumTopics,
+          replies: forumReplies,
+          votes: forumVotes,
+          pollVotes: forumPollVotes,
+        },
         emails: emails.map(({ mailing, ...row }) => ({ ...row, postId: mailing.postId })),
         broadcasts: broadcasts.map(({ broadcast, ...row }) => ({ ...row, body: broadcast.body })),
         notifications,

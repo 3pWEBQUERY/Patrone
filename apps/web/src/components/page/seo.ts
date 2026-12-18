@@ -160,6 +160,7 @@ export function linkEntries(
         return section.posts.length > 0 ? [{ kind: 'posts', href: TAB_PATHS.posts }] : [];
       case 'about':
       case 'faq':
+      case 'forum':
         return [];
     }
   });

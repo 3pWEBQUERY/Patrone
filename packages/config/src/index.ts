@@ -259,6 +259,11 @@ export const apiSchema = platformSchema.extend({
   MODERATION_APPEAL_MONTHS: positiveInt.max(60).default(6),
   // F-93, point 4: broadcasts a page may send per day (Zurich); posts not counted.
   BROADCASTS_PER_DAY: positiveInt.max(100).default(3),
+  // F-94: topics and answers one account may write in forums per hour, and
+  // pictures it may send to forums per day, against floods. Example values.
+  FORUM_TOPICS_PER_USER_PER_HOUR: positiveInt.default(10),
+  FORUM_REPLIES_PER_USER_PER_HOUR: positiveInt.default(60),
+  FORUM_PICTURES_PER_USER_PER_DAY: positiveInt.max(1000).default(30),
   // F-75, point 7: where the Studio sends a creator whose payouts are held;
   // without it the Studio gives the reason alone.
   SUPPORT_EMAIL: z.preprocess((value) => (value === '' ? undefined : value), z.email().optional()),
@@ -558,6 +563,15 @@ export interface ApiConfig extends PlatformConfig {
   origins: { keepDays: number; clicksPerIpPerHour: number; visitsPerIpPerHour: number };
   /** Broadcasts of a page (F-93, point 4): how many it may send per day in Zurich. */
   broadcasts: { perDay: number };
+  /**
+   * The forum (F-94): topics and answers one account may write per hour,
+   * pictures it may send per day.
+   */
+  forum: {
+    topicsPerUserPerHour: number;
+    repliesPerUserPerHour: number;
+    picturesPerUserPerDay: number;
+  };
   /** The support's address the Studio names (F-75, point 7); null while none is set. */
   supportEmail: string | null;
   stripe: StripeConfig | null;
@@ -1133,6 +1147,11 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
     },
     comments: { perUserPerHour: parsed.COMMENTS_PER_USER_PER_HOUR },
     broadcasts: { perDay: parsed.BROADCASTS_PER_DAY },
+    forum: {
+      topicsPerUserPerHour: parsed.FORUM_TOPICS_PER_USER_PER_HOUR,
+      repliesPerUserPerHour: parsed.FORUM_REPLIES_PER_USER_PER_HOUR,
+      picturesPerUserPerDay: parsed.FORUM_PICTURES_PER_USER_PER_DAY,
+    },
     postViews: { perIpPerHour: parsed.POST_VIEWS_PER_IP_PER_HOUR },
     pages: { popularTierDays: parsed.POPULAR_TIER_DAYS },
     origins: {

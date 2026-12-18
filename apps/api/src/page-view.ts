@@ -314,6 +314,8 @@ const fanSection = z.discriminatedUnion('kind', [
     messageMaxLength: z.number().int(),
   }),
   z.object({ kind: z.literal('faq'), entries: z.array(faqEntryView) }),
+  /** The forum loads on its own tab (F-94); the page only says it has areas. */
+  z.object({ kind: z.literal('forum'), forums: z.number().int() }),
 ]);
 
 export const publicView = z.object({
@@ -414,7 +416,7 @@ export async function showSection(
 /** Everything the editor and the fan view are made of. */
 export async function loadPage(tenant: TenantDb, currencies: readonly string[]) {
   const { creatorId } = tenant;
-  const [creator, page, theme, offers, tips, order, faq, hiddenRows] = await Promise.all([
+  const [creator, page, theme, offers, tips, order, faq, hiddenRows, forums] = await Promise.all([
     tenant.creator.findUniqueOrThrow({
       where: { id: creatorId },
       select: { slug: true, types: true, areasOn: true, areasOff: true, plan: true },
@@ -451,6 +453,7 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
     readSectionOrder(tenant),
     readFaq(tenant),
     readHiddenSections(tenant),
+    tenant.forum.count(),
   ]);
   if (page === null) throw notFound();
   const choices = areaChoices(creator.areasOn, creator.areasOff);
@@ -474,6 +477,8 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
     /** What fans see: the sections on the page without the hidden ones. */
     sections: onPage.filter((section) => !hidden.includes(section)),
     faq,
+    /** The areas of the forum (F-94). */
+    forums,
     offers,
     tips: tipsOf(tips, offers.currency),
   };
@@ -680,6 +685,7 @@ export function fanViewOf(
     posts: posts.posts.length + (posts.next === null ? 0 : 1),
     products: products.length,
     faq: loaded.faq.length,
+    forums: loaded.forums,
   };
   const sections = loaded.sections
     .filter((section) => isVisibleForFans(section, content))
@@ -723,6 +729,8 @@ export function fanViewOf(
               entries: loaded.faq.map(({ id, question, answer }) => ({ id, question, answer })),
             },
           ];
+        case 'forum':
+          return [{ kind: 'forum', forums: loaded.forums }];
         default:
           return [];
       }

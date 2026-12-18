@@ -164,7 +164,7 @@ describe('areas', () => {
     expect(on(['art'])).toEqual(['posts', 'membership', 'shop']);
     expect(on(['text'])).toEqual(['posts', 'membership']);
     expect(on(['knowledge'])).toEqual(['posts', 'membership', 'inbox']);
-    expect(on(['community'])).toEqual(['membership']);
+    expect(on(['community'])).toEqual(['membership', 'forum']);
     expect(on(['other'])).toEqual(['posts']);
     expect(on([])).toEqual([]);
   });
@@ -175,7 +175,9 @@ describe('areas', () => {
   });
 
   it('never opens later areas or, under 18, the inbox', () => {
-    expect(isAreaOn('forum', ['community'], { forum: true }, { minor: false })).toBe(false);
+    // The forum came with section 31, part 6 (F-94).
+    expect(isAreaOn('forum', ['community'], {}, { minor: false })).toBe(true);
+    expect(isAreaOn('forum', ['community'], { forum: false }, { minor: true })).toBe(false);
     expect(isAreaOn('courses', [], { courses: true }, { minor: false })).toBe(false);
     expect(isAreaOn('inbox', ['knowledge'], { inbox: true }, { minor: true })).toBe(false);
     expect(isAreaOpen('inbox', { minor: false })).toBe(true);

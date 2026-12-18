@@ -16,6 +16,7 @@ export const MEDIA_PURPOSES = [
   'video',
   'logo',
   'product_image',
+  'forum_image',
 ] as const;
 export type MediaPurpose = (typeof MEDIA_PURPOSES)[number];
 
@@ -36,6 +37,7 @@ const PICTURE_PURPOSES: ReadonlySet<MediaPurpose> = new Set([
   'image',
   'logo',
   'product_image',
+  'forum_image',
 ]);
 
 export function isPicturePurpose(purpose: MediaPurpose): boolean {
@@ -157,6 +159,16 @@ export const VARIANTS: Readonly<Record<MediaPurpose, readonly VariantSpec[]>> = 
   product_image: [
     { name: 'w480', fit: 'width', size: 480 },
     { name: 'w960', fit: 'width', size: 960 },
+  ],
+  /**
+   * A picture of a forum topic (F-94), sent by a fan or the team. Seen as
+   * its topic is; a locked area shows only titles (M-13), so it needs no
+   * frosted glass.
+   */
+  forum_image: [
+    { name: 'w480', fit: 'width', size: 480 },
+    { name: 'w960', fit: 'width', size: 960 },
+    { name: 'w1600', fit: 'width', size: 1600 },
   ],
 };
 

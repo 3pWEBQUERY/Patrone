@@ -1941,3 +1941,64 @@
   font-weight: 550;
   color: var(--bad);
 }
+
+/* «Community»: «Forum» and «Postfach» as tabs (image 7 of 16.12.2026). */
+.subTabs {
+  display: flex;
+  gap: 26px;
+  margin-bottom: 22px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  scrollbar-width: none;
+}
+.subTabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 2px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.subTabs button:hover {
+  color: var(--ink);
+}
+.subTabs button[aria-selected='true'] {
+  color: var(--ink);
+}
+.subTabs button[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2.5px;
+  background: var(--ink);
+}
+.tabCount {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.headActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.communityPanel {
+  display: grid;
+  gap: 22px;
+}

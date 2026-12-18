@@ -456,6 +456,11 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'reiter.spec.ts',
         test: 'the tabs are views with their own address',
       },
+      {
+        state: '«Forum»: areas, a closed area, a topic with answers (F-94)',
+        spec: 'forum.spec.ts',
+        test: 'the team sets up areas, fans read what they may and answer',
+      },
     ],
   },
   {
@@ -605,6 +610,11 @@ export const PAGES: readonly PageEntry[] = [
         state: 'the inbox and an answer',
         spec: 'postfach.spec.ts',
         test: 'an answer in time plans the creator’s share',
+      },
+      {
+        state: '«Community» › «Forum»: areas, the area dialog, a poll (F-94)',
+        spec: 'forum.spec.ts',
+        test: 'the team sets up areas, fans read what they may and answer',
       },
       {
         state: 'a failed payment of a member',

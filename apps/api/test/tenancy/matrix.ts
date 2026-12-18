@@ -117,6 +117,235 @@ function streamProbes(): Readonly<Record<string, MatrixEntry>> {
 }
 
 /**
+ * A's forum (F-94): its area is for A's members on a draft page, so only
+ * A's team reaches it. Outsiders find neither the area, nor its topics,
+ * answers, poll or pictures, and cannot write, vote or delete there; B's
+ * own studio does not take A's area.
+ */
+function forumProbes(): Readonly<Record<string, MatrixEntry>> {
+  const base = (world: World, creatorId = world.a.creatorId) => `/v1/creators/${creatorId}`;
+  const both = (world: World) => [world.a.creatorId, world.b.creatorId];
+  const area = (world: World) => ({
+    name: 'Bereich',
+    description: '',
+    access: {
+      read: { audience: 'tiers', tierIds: [world.a.tierId] },
+      start: { audience: 'tiers', tierIds: [world.a.tierId] },
+      reply: { audience: 'tiers', tierIds: [world.a.tierId] },
+    },
+  });
+  const topic = (world: World, creatorId: string) =>
+    `${base(world, creatorId)}/forum/topics/${world.a.forumTopicId}`;
+  const entries: Record<string, MatrixEntry> = {
+    'POST /v1/creators/:creatorId/studio/forums': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // An area in A's forum, or in B's with A's tier.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/forums`,
+          payload: area(world),
+        })),
+    },
+    'PUT /v1/creators/:creatorId/studio/forums/:forumId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${base(world, creatorId)}/studio/forums/${world.a.forumId}`,
+          payload: area(world),
+        })),
+    },
+    'PUT /v1/creators/:creatorId/studio/forums/order': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${base(world, creatorId)}/studio/forums/order`,
+          payload: { forumIds: [world.a.forumId] },
+        })),
+    },
+    'DELETE /v1/creators/:creatorId/studio/forums/:forumId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'DELETE' as const,
+          url: `${base(world, creatorId)}/studio/forums/${world.a.forumId}`,
+        })),
+    },
+    'POST /v1/creators/:creatorId/forum/topics': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // A topic in A's area, or one in B's forum with the picture of A's fan.
+      probes: (world) =>
+        both(world).flatMap((creatorId) => [
+          {
+            method: 'POST' as const,
+            url: `${base(world, creatorId)}/forum/topics`,
+            payload: { forumId: world.a.forumId, kind: 'text', title: 'Titel', body: 'Text' },
+          },
+          {
+            method: 'POST' as const,
+            url: `${base(world, creatorId)}/forum/topics`,
+            payload: {
+              forumId: world.a.forumId,
+              kind: 'image',
+              title: 'Titel',
+              mediaIds: [world.a.forumPictureId],
+            },
+          },
+        ]),
+    },
+    'DELETE /v1/creators/:creatorId/forum/topics/:topicId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'DELETE' as const,
+          url: topic(world, creatorId),
+        })),
+    },
+    'PUT /v1/creators/:creatorId/forum/topics/:topicId/vote': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // A vote would tell the score of the topic.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${topic(world, creatorId)}/vote`,
+          payload: { value: 1 },
+        })),
+    },
+    'PUT /v1/creators/:creatorId/forum/topics/:topicId/poll': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // A vote in A's poll would show its answers and their counts.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${base(world, creatorId)}/forum/topics/${world.a.forumPollId}/poll`,
+          payload: { optionId: world.a.forumOptionId },
+        })),
+    },
+    'POST /v1/creators/:creatorId/forum/topics/:topicId/replies': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).flatMap((creatorId) => [
+          {
+            method: 'POST' as const,
+            url: `${topic(world, creatorId)}/replies`,
+            payload: { body: 'Antwort' },
+          },
+          {
+            method: 'POST' as const,
+            url: `${topic(world, creatorId)}/replies`,
+            payload: { body: 'Antwort', parentId: world.a.forumReplyId },
+          },
+        ]),
+    },
+    'DELETE /v1/creators/:creatorId/forum/topics/:topicId/replies/:replyId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'DELETE' as const,
+          url: `${topic(world, creatorId)}/replies/${world.a.forumReplyId}`,
+        })),
+    },
+    'PUT /v1/creators/:creatorId/forum/topics/:topicId/replies/:replyId/vote': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${topic(world, creatorId)}/replies/${world.a.forumReplyId}/vote`,
+          payload: { value: -1 },
+        })),
+    },
+    'POST /v1/creators/:creatorId/forum/media': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // A picture for A's forum, where outsiders may start nothing.
+      probes: (world) => [
+        {
+          method: 'POST',
+          url: `${base(world)}/forum/media`,
+          payload: { fileName: 'bild.jpg', contentType: 'image/jpeg', byteSize: 1000 },
+        },
+      ],
+    },
+    'POST /v1/creators/:creatorId/forum/media/:mediaId/complete': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // The picture of A's fan, named by someone else.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/forum/media/${world.a.forumPictureId}/complete`,
+        })),
+    },
+  };
+  for (const method of ['GET', 'HEAD'] as const) {
+    entries[`${method} /v1/creators/:creatorId/studio/forums`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [{ method, url: `${base(world)}/studio/forums` }],
+    };
+    entries[`${method} /v1/creators/:creatorId/forum`] = {
+      tenancy: 'creator',
+      auth: 'public',
+      probes: (world) =>
+        both(world).map((creatorId) => ({ method, url: `${base(world, creatorId)}/forum` })),
+    };
+    entries[`${method} /v1/creators/:creatorId/forum/topics`] = {
+      tenancy: 'creator',
+      auth: 'public',
+      probes: (world) =>
+        both(world).flatMap((creatorId) => [
+          { method, url: `${base(world, creatorId)}/forum/topics` },
+          {
+            method,
+            url: `${base(world, creatorId)}/forum/topics?forum=${world.a.forumId}&order=new`,
+          },
+        ]),
+    };
+    entries[`${method} /v1/creators/:creatorId/forum/topics/:topicId`] = {
+      tenancy: 'creator',
+      auth: 'public',
+      probes: (world) =>
+        both(world).flatMap((creatorId) => [
+          { method, url: topic(world, creatorId) },
+          { method, url: `${base(world, creatorId)}/forum/topics/${world.a.forumPollId}` },
+        ]),
+    };
+    entries[`${method} /v1/creators/:creatorId/forum/topics/:topicId/replies`] = {
+      tenancy: 'creator',
+      auth: 'public',
+      probes: (world) =>
+        both(world).flatMap((creatorId) => [
+          { method, url: `${topic(world, creatorId)}/replies` },
+          { method, url: `${topic(world, creatorId)}/replies?parent=${world.a.forumReplyId}` },
+        ]),
+    };
+    entries[`${method} /v1/creators/:creatorId/forum/media/:mediaId`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/forum/media/${world.a.forumPictureId}`,
+        })),
+    };
+  }
+  return entries;
+}
+
+/**
  * A fan's inbox at A (section 24): outsiders find neither A's page, which is
  * a draft, nor the conversation of A's fan, and write nothing there. The
  * sockets are asked for plainly; the upgrade itself is probed in inbox.test.ts.
@@ -1115,6 +1344,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
   },
   ...inboxProbes(),
   ...streamProbes(),
+  ...forumProbes(),
   'POST /v1/creators/:creatorId/subscriptions': {
     tenancy: 'creator',
     auth: 'public',

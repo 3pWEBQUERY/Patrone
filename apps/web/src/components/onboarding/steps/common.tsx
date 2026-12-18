@@ -2,7 +2,7 @@
 
 import { Display, Icon } from '@aera/ui';
 import { useTranslations } from 'next-intl';
-import { useEffect, useEffectEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useEffectEvent, type ReactNode, type RefObject } from 'react';
 import styles from '../Onboarding.module.css';
 
 /** The large two-line title of a step; the flow focuses it when the step opens. */
@@ -34,13 +34,17 @@ export function Dock({ onBack, children }: { onBack?: () => void; children: Reac
 /** Errors that are not about a field: the texts of the sign-in pages (section 3). */
 export function useGeneralError(): (code: string) => string {
   const t = useTranslations('auth.errors');
-  return (code: string) => {
-    if (code === 'network') return t('network');
-    if (code === 'rate_limited') return t('rate_limited');
-    if (code === 'switched_off') return t('switched_off');
-    if (code === 'locked') return t('locked');
-    return t('unknown');
-  };
+  // Stable while the language stays: callers list it among an effect's dependencies.
+  return useCallback(
+    (code: string) => {
+      if (code === 'network') return t('network');
+      if (code === 'rate_limited') return t('rate_limited');
+      if (code === 'switched_off') return t('switched_off');
+      if (code === 'locked') return t('locked');
+      return t('unknown');
+    },
+    [t],
+  );
 }
 
 /** Error of a save that did not go on, shown below the step's fields. */

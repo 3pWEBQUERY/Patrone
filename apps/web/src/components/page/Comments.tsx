@@ -67,6 +67,15 @@ interface Place {
 const CommentsContext = createContext<Place | null>(null);
 
 /**
+ * Where the visitor writes on the page's own host: their token and the way
+ * to sign in; null in the preview of «Mein Bereich». The forum writes
+ * under the same rules (F-94).
+ */
+export function useWritingPlace(): Place | null {
+  return useContext(CommentsContext);
+}
+
+/**
  * Lets the page on its own host offer hearts and comments. Without it (the
  * preview in «Mein Bereich») the numbers show and nothing can be done.
  */
@@ -612,8 +621,8 @@ function DeleteDialog({
   );
 }
 
-/** The display name, asked for at a fan's first comment. */
-function NameDialog({
+/** The display name, asked for at a fan's first comment or forum topic. */
+export function NameDialog({
   csrfToken,
   onDone,
 }: {

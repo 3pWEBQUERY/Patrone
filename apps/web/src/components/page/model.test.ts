@@ -119,10 +119,10 @@ describe('sections', () => {
     expect(absentSections(['about', 'posts', 'tips'])).toEqual([
       'membership',
       'shop',
-      // F-05: the FAQ can be added; «Termine» comes later, with courses and the forum.
+      // F-05: the FAQ can be added; F-94: the forum too. Courses and «Termine» come later.
+      'forum',
       'faq',
       'courses',
-      'forum',
       'events',
     ]);
     expect(absentSections(['tips'])).not.toContain('about');

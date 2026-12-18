@@ -247,6 +247,8 @@ function Editor({
   const [about, setAbout] = useState(initial.about);
   const [mode, setMode] = useState<Mode>(initialMode);
   const [studioArea, setStudioArea] = useState<StudioArea>(initialArea);
+  // «Forenthema» in «Erstellen» asks the studio's forum for «Thema erstellen» (F-94).
+  const [topicWanted, setTopicWanted] = useState(false);
   const [studioPost, setStudioPost] = useState<EditedPost | null>(initialPost);
   // «Beitrag bearbeiten» holds changes not saved yet: leaving asks first (F-87).
   const editorDirty = useRef(false);
@@ -1631,6 +1633,16 @@ function Editor({
     setNext((current) => (current === null ? null : { ...current, inbox: open.count })),
   );
 
+  /** «Forenthema» in «Erstellen»: «Thema erstellen» in the studio's forum (F-94). */
+  function startTopic() {
+    guarded(() => {
+      flushText();
+      setMode('studio');
+      goPlace('community', null, false);
+      setTopicWanted(true);
+    });
+  }
+
   function openNext(target: NextTarget) {
     guarded(() => {
       flushText();
@@ -1683,9 +1695,11 @@ function Editor({
         mode={loadingFan ? 'fan' : mode}
         onMode={(next) => void changeMode(next)}
         onCreate={(kind) => {
-          if (kind === 'post' && mode === 'studio') goPost('new');
+          if (kind === 'topic') startTopic();
+          else if (kind === 'post' && mode === 'studio') goPost('new');
           else openDialog(kind, null);
         }}
+        forum={view.sections.includes('forum')}
         save={saving}
         live={view.status === 'live'}
         // One highlighted action per view: once the page can go live, «Erstellen» steps back.
@@ -1744,6 +1758,8 @@ function Editor({
             onPage={() => void changeMode('page')}
             onAreasChanged={() => void reloadPage()}
             payoutsSynced={payoutsSynced}
+            startTopic={topicWanted}
+            onTopicStarted={() => setTopicWanted(false)}
           />
         ) : (
           <div
@@ -1904,6 +1920,14 @@ function Editor({
                       onKeepTier={(id) => void keepTier(id)}
                       onFaq={(id) => openDialog('faq', id)}
                       onFaqMove={moveFaq}
+                      onForum={() =>
+                        guarded(() => {
+                          flushText();
+                          setMode('studio');
+                          goPlace('community', null, false);
+                          toast.announce(t('modeStudioAnnounce'));
+                        })
+                      }
                       posts={
                         <EditorPosts
                           posts={view.posts}
@@ -2101,6 +2125,7 @@ function SectionBody({
   onKeepTier,
   onFaq,
   onFaqMove,
+  onForum,
   posts,
 }: {
   section: PageSection;
@@ -2116,11 +2141,14 @@ function SectionBody({
   /** Opens the dialog of a question of the FAQ; null for a new one. */
   onFaq: (id: string | null) => void;
   onFaqMove: (id: string, delta: -1 | 1) => void;
+  /** Opens «Community» in the studio, where the forum is kept (F-94). */
+  onForum: () => void;
   /** The section «Beiträge» with its cards. */
   posts: ReactNode;
 }) {
   const t = useTranslations('page');
   const offers = useTranslations('offers');
+  const forumT = useTranslations('forum');
   const locale = useLocale();
   switch (section) {
     case 'about':
@@ -2270,10 +2298,19 @@ function SectionBody({
       );
     case 'faq':
       return <FaqEditor entries={view.faq} onEdit={onFaq} onMove={onFaqMove} />;
-    case 'courses':
     case 'forum':
+      // Areas and topics are kept in the studio (F-94).
+      return (
+        <div className={styles.forumNote}>
+          <p>{forumT('editNote')}</p>
+          <Button variant="line" size="small" onClick={onForum}>
+            {forumT('editAction')}
+          </Button>
+        </div>
+      );
+    case 'courses':
     case 'events':
-      // None can be put on the page before its stage (F-03, F-05); the API refuses them.
+      // Neither can be put on the page before its stage (F-03, F-05); the API refuses them.
       return null;
   }
 }

@@ -94,6 +94,14 @@ const SCOPE_FIELD = {
   StreamAlertSettings: 'creatorId',
   StreamAlert: 'creatorId',
   FraudWarning: 'creatorId',
+  Forum: 'creatorId',
+  ForumTopic: 'creatorId',
+  ForumTopicMedia: 'creatorId',
+  ForumPollOption: 'creatorId',
+  ForumPollVote: 'creatorId',
+  ForumReply: 'creatorId',
+  ForumTopicVote: 'creatorId',
+  ForumReplyVote: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -138,6 +146,14 @@ export const TENANT_DELEGATES = [
   'postMailingRecipient',
   'broadcast',
   'broadcastRecipient',
+  'forum',
+  'forumTopic',
+  'forumTopicMedia',
+  'forumPollOption',
+  'forumPollVote',
+  'forumReply',
+  'forumTopicVote',
+  'forumReplyVote',
   'notificationPref',
   'memberNote',
   'playbackPosition',
@@ -261,6 +277,14 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   StreamAlertSettings: 'creator',
   StreamAlert: 'creator',
   FraudWarning: 'creator',
+  Forum: 'creator',
+  ForumTopic: 'creator',
+  ForumTopicMedia: 'creator',
+  ForumPollOption: 'creator',
+  ForumPollVote: 'creator',
+  ForumReply: 'creator',
+  ForumTopicVote: 'creator',
+  ForumReplyVote: 'creator',
 };
 
 /**

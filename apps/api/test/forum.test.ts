@@ -1,0 +1,1125 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import pg from 'pg';
+import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
+import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { REPLY_DEPTH_MAX } from '@aera/domain';
+import { createTestApp, type TestApp } from './helpers.js';
+import { ANONYMOUS, as, signIn, type Identity } from './sign-in.js';
+
+/** The value, which the test has just made sure is there. */
+function present<T>(value: T | undefined | null): T {
+  if (value === undefined || value === null) throw new Error('Expected a value');
+  return value;
+}
+
+/**
+ * The forum through the API (§31 part 6a, F-94; PRD FO-1 to FO-6). The one
+ * access check decides who reads an area, starts topics and answers there;
+ * whoever may not read it sees its titles only (M-13).
+ */
+
+let testDb: TestDatabase;
+let client: PrismaClient;
+let db: Database;
+let test: TestApp;
+let clock = new Date();
+
+const MINUTE = 60 * 1000;
+const tick = (minutes = 1) => {
+  clock = new Date(clock.getTime() + minutes * MINUTE);
+};
+
+beforeAll(async () => {
+  testDb = await createTestDatabase();
+  client = createPrismaClient(testDb.url, { maxConnections: 4 });
+  db = databaseFromClient(client);
+  test = await createTestApp(
+    {
+      rateLimitPerMinute: 5000,
+      forum: { topicsPerUserPerHour: 25, repliesPerUserPerHour: 100, picturesPerUserPerDay: 3 },
+    },
+    {
+      db,
+      pool: new pg.Pool({ connectionString: testDb.url, max: 2 }),
+      now: () => clock,
+    },
+  );
+  await test.app.ready();
+});
+
+afterAll(async () => {
+  await test.close();
+  await client.$disconnect();
+  await testDb.drop();
+});
+
+let counter = 0;
+const unique = (prefix: string) =>
+  `${prefix}-${(counter++).toString(36)}-${Date.now().toString(36)}`;
+let people = 0;
+const nextAddress = () => {
+  people += 1;
+  return `198.47.${Math.floor(people / 250)}.${(people % 250) + 1}`;
+};
+
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+function send(who: Identity, method: Method, url: string, payload?: object) {
+  return test.app.inject(as(who, { method, url, ...(payload ? { payload } : {}) }));
+}
+
+async function ok<T>(who: Identity, method: Method, url: string, payload?: object): Promise<T> {
+  const response = await send(who, method, url, payload);
+  expect(response.statusCode, response.body).toBeLessThan(300);
+  return response.statusCode === 204 ? (null as T) : response.json<T>();
+}
+
+async function refused(
+  who: Identity,
+  method: Method,
+  url: string,
+  payload: object | undefined,
+  status: number,
+  code: string,
+) {
+  const response = await send(who, method, url, payload);
+  expect(response.statusCode, `${code}: ${response.body}`).toBe(status);
+  expect(response.json()).toMatchObject({ error: { code } });
+  return response;
+}
+
+interface Page {
+  who: Identity;
+  ownerId: string;
+  creatorId: string;
+  address: string;
+  freeTierId: string;
+  paidTierId: string;
+}
+
+/** A creator with a live page, the area «Forum» on, a free and a paid tier. */
+async function creator(options: { forum?: boolean; live?: boolean } = {}): Promise<Page> {
+  const email = `${unique('creator')}@example.test`;
+  const who = await signIn(test, email, { remoteAddress: nextAddress() });
+  const address = unique('forum');
+  const put = async (path: string, payload: object) => {
+    const response = await test.app.inject(
+      as(who, { method: 'PUT', url: `/v1/onboarding/${path}`, payload }),
+    );
+    if (response.statusCode !== 200) {
+      throw new Error(`${path} answered ${response.statusCode}: ${response.body}`);
+    }
+    return response.json<{ creator: { id: string } }>();
+  };
+  const opened = await put('name', {
+    name: 'Mara Lindqvist',
+    address,
+    birthDate: { day: '2', month: '4', year: '1990' },
+    measurementConsent: false,
+    patreonMovePlanned: false,
+  });
+  await put('types', { types: ['other'] });
+  await put(
+    'areas',
+    options.forum === false ? { on: [], off: ['forum'] } : { on: ['forum'], off: [] },
+  );
+  await put('look', { accentColor: '#2c46b8', avatarId: null, coverId: null });
+  await put('offer', { kind: 'none', continue: true });
+  const creatorId = opened.creator.id;
+  if (options.live !== false) {
+    await client.page.update({ where: { creatorId }, data: { publishedAt: new Date() } });
+  }
+  await ok(who, 'POST', `/v1/creators/${creatorId}/tiers`, {
+    kind: 'free',
+    name: 'Follower',
+    benefits: [],
+    seatLimit: null,
+    prices: [],
+  });
+  const paid = await ok<{ id: string }>(who, 'POST', `/v1/creators/${creatorId}/tiers`, {
+    name: 'Atelier',
+    benefits: [],
+    seatLimit: null,
+    prices: [{ currency: 'CHF', interval: 'month', amount: 500, converted: false }],
+  });
+  const [free, owner] = await Promise.all([
+    client.tier.findFirstOrThrow({ where: { creatorId, kind: 'free' }, select: { id: true } }),
+    client.user.findUniqueOrThrow({ where: { email }, select: { id: true } }),
+  ]);
+  return { who, ownerId: owner.id, creatorId, address, freeTierId: free.id, paidTierId: paid.id };
+}
+
+async function fan(name?: string): Promise<{ who: Identity; userId: string }> {
+  const email = `${unique('fan')}@example.test`;
+  const who = await signIn(test, email, { remoteAddress: nextAddress() });
+  const user = await client.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
+  if (name !== undefined) await ok(who, 'PUT', '/v1/me/profile', { displayName: name });
+  return { who, userId: user.id };
+}
+
+async function follower(page: Page, name = unique('Fan').slice(0, 30)) {
+  const person = await fan(name);
+  await ok(person.who, 'PUT', `/v1/creators/${page.creatorId}/follow`);
+  return person;
+}
+
+async function member(page: Page, name = unique('Mitglied').slice(0, 30)) {
+  const person = await fan(name);
+  await client.entitlement.create({
+    data: {
+      userId: person.userId,
+      creatorId: page.creatorId,
+      resourceType: 'tier',
+      resourceId: page.paidTierId,
+      sourceType: 'manual',
+      startsAt: new Date(clock.getTime() - 60 * MINUTE),
+    },
+  });
+  return person;
+}
+
+type Audience = 'public' | 'followers' | 'members' | 'tiers';
+const gate = (audience: Audience, tierIds: string[] = []) => ({ audience, tierIds });
+
+interface StudioForum {
+  id: string;
+  name: string;
+  description: string;
+  locked: boolean;
+  topics: number;
+  access: Record<'read' | 'start' | 'reply', { audience: Audience; tierIds: string[] }>;
+}
+
+async function area(
+  page: Page,
+  read: Audience = 'public',
+  write: Audience = 'followers',
+  name = unique('Bereich').slice(0, 40),
+): Promise<string> {
+  const tiers = (audience: Audience) => (audience === 'tiers' ? [page.paidTierId] : []);
+  const created = await ok<StudioForum>(page.who, 'POST', studio(page), {
+    name,
+    description: 'Fragen und Antworten',
+    access: {
+      read: gate(read, tiers(read)),
+      start: gate(write, tiers(write)),
+      reply: gate(write, tiers(write)),
+    },
+  });
+  return created.id;
+}
+
+const studio = (page: Page) => `/v1/creators/${page.creatorId}/studio/forums`;
+const forumUrl = (page: Page) => `/v1/creators/${page.creatorId}/forum`;
+const topicsUrl = (page: Page) => `${forumUrl(page)}/topics`;
+const topicUrl = (page: Page, topicId: string) => `${topicsUrl(page)}/${topicId}`;
+const repliesUrl = (page: Page, topicId: string) => `${topicUrl(page, topicId)}/replies`;
+
+interface FanForum {
+  id: string;
+  name: string;
+  locked: boolean;
+  topics: number;
+  read: string | null;
+  start: string | null;
+  reply: string | null;
+}
+
+interface Topic {
+  id: string;
+  forumId: string;
+  kind: string;
+  title: string;
+  author: { name: string | null; creator: boolean };
+  replyCount: number;
+  score: number;
+  locked: boolean;
+  excerpt: string | null;
+  picture: { id: string } | null;
+  linkHost: string | null;
+  myVote: 1 | -1 | null;
+  mine: boolean;
+}
+
+interface TopicDetail extends Topic {
+  body: string;
+  linkUrl: string | null;
+  pictures: { id: string }[];
+  poll: {
+    options: { id: string; label: string; votes: number }[];
+    total: number;
+    myOptionId: string | null;
+  } | null;
+  canReply: boolean;
+  canVote: boolean;
+  canDelete: boolean;
+}
+
+interface Reply {
+  id: string;
+  parentId: string | null;
+  depth: number;
+  author: { name: string | null; creator: boolean };
+  body: string | null;
+  score: number;
+  replyCount: number;
+  mine: boolean;
+  canDelete: boolean;
+  more: boolean;
+}
+
+async function startTopic(
+  who: Identity,
+  page: Page,
+  forumId: string,
+  payload: Record<string, unknown> = {},
+): Promise<TopicDetail> {
+  tick();
+  const response = await send(who, 'POST', topicsUrl(page), {
+    forumId,
+    kind: 'text',
+    title: unique('Thema').slice(0, 40),
+    body: 'Wie mischt ihr eure Farben?',
+    ...payload,
+  });
+  expect(response.statusCode, response.body).toBe(201);
+  return response.json<TopicDetail>();
+}
+
+async function answer(
+  who: Identity,
+  page: Page,
+  topicId: string,
+  body: string,
+  parentId?: string,
+): Promise<Reply> {
+  tick();
+  const response = await send(who, 'POST', repliesUrl(page, topicId), {
+    body,
+    ...(parentId === undefined ? {} : { parentId }),
+  });
+  expect(response.statusCode, response.body).toBe(201);
+  return response.json<Reply>();
+}
+
+async function topics(who: Identity, page: Page, query = ''): Promise<Topic[]> {
+  return (await ok<{ topics: Topic[] }>(who, 'GET', `${topicsUrl(page)}${query}`)).topics;
+}
+
+/** A picture uploaded for a topic, as the worker leaves it once checked. */
+async function picture(who: Identity, page: Page): Promise<string> {
+  const started = await ok<{ media: { id: string } }>(who, 'POST', `${forumUrl(page)}/media`, {
+    fileName: 'bild.jpg',
+    contentType: 'image/jpeg',
+    byteSize: 2048,
+  });
+  const id = started.media.id;
+  await client.media.update({ where: { id }, data: { status: 'processing' } });
+  await client.media.update({
+    where: { id },
+    data: {
+      status: 'ready',
+      contentType: 'image/jpeg',
+      width: 800,
+      height: 600,
+      processedAt: clock,
+      variants: [{ name: 'w480', contentType: 'image/webp', byteSize: 512 }],
+    },
+  });
+  return id;
+}
+
+describe('areas in the studio (FO-1, FO-2)', () => {
+  it('are added, changed, put in order and deleted while empty, by the team only', async () => {
+    const page = await creator();
+    expect(await ok(page.who, 'GET', studio(page))).toEqual({ forums: [] });
+    const first = await ok<StudioForum>(page.who, 'POST', studio(page), {
+      name: '  Fragen \n an Mara ',
+      description: 'Alles rund ums Atelier',
+      access: { read: gate('public'), start: gate('followers'), reply: gate('followers') },
+    });
+    expect(first).toMatchObject({ name: 'Fragen an Mara', locked: false, topics: 0 });
+    const second = await area(page, 'tiers', 'tiers', 'Nur Atelier');
+    const listed = await ok<{ forums: StudioForum[] }>(page.who, 'GET', studio(page));
+    expect(listed.forums.map((forum) => [forum.name, forum.locked])).toEqual([
+      ['Fragen an Mara', false],
+      ['Nur Atelier', true],
+    ]);
+    expect(listed.forums[1]?.access.read).toEqual(gate('tiers', [page.paidTierId]));
+
+    const changed = await ok<StudioForum>(page.who, 'PUT', `${studio(page)}/${first.id}`, {
+      name: 'Fragen',
+      description: '',
+      access: { read: gate('followers'), start: gate('members'), reply: gate('followers') },
+    });
+    expect(changed).toMatchObject({ name: 'Fragen', description: '', locked: true });
+
+    const reordered = await ok<{ forums: StudioForum[] }>(
+      page.who,
+      'PUT',
+      `${studio(page)}/order`,
+      {
+        forumIds: [second, first.id],
+      },
+    );
+    expect(reordered.forums.map((forum) => forum.id)).toEqual([second, first.id]);
+    await refused(
+      page.who,
+      'PUT',
+      `${studio(page)}/order`,
+      { forumIds: [second] },
+      422,
+      'forum_order_invalid',
+    );
+
+    // An area with a topic stays; an empty one goes.
+    const writer = await member(page);
+    await startTopic(writer.who, page, second);
+    await refused(
+      page.who,
+      'DELETE',
+      `${studio(page)}/${second}`,
+      undefined,
+      409,
+      'forum_not_empty',
+    );
+    await ok(page.who, 'DELETE', `${studio(page)}/${first.id}`);
+    expect(
+      (await ok<{ forums: StudioForum[] }>(page.who, 'GET', studio(page))).forums,
+    ).toHaveLength(1);
+
+    // Nobody outside the team finds them.
+    const outsider = await fan('Aussen');
+    await refused(outsider.who, 'GET', studio(page), undefined, 404, 'not_found');
+    await refused(outsider.who, 'DELETE', `${studio(page)}/${second}`, undefined, 404, 'not_found');
+    await refused(ANONYMOUS, 'GET', studio(page), undefined, 401, 'unauthenticated');
+  });
+
+  it('check the name, the description and who may read and write', async () => {
+    const page = await creator();
+    const body = (overrides: Record<string, unknown>) => ({
+      name: 'Bereich',
+      description: '',
+      access: { read: gate('public'), start: gate('followers'), reply: gate('followers') },
+      ...overrides,
+    });
+    await refused(page.who, 'POST', studio(page), body({ name: ' ' }), 422, 'forum_name_empty');
+    await refused(
+      page.who,
+      'POST',
+      studio(page),
+      body({ name: 'x'.repeat(61) }),
+      422,
+      'forum_name_too_long',
+    );
+    await refused(
+      page.who,
+      'POST',
+      studio(page),
+      body({ description: 'x'.repeat(301) }),
+      422,
+      'forum_description_too_long',
+    );
+    // Writing is never open wider than reading.
+    await refused(
+      page.who,
+      'POST',
+      studio(page),
+      body({ access: { read: gate('members'), start: gate('followers'), reply: gate('members') } }),
+      422,
+      'forum_wider_than_read',
+    );
+    await refused(
+      page.who,
+      'POST',
+      studio(page),
+      body({ access: { read: gate('tiers'), start: gate('tiers'), reply: gate('tiers') } }),
+      422,
+      'forum_tiers_missing',
+    );
+    await refused(
+      page.who,
+      'POST',
+      studio(page),
+      body({
+        access: {
+          read: gate('tiers', [page.freeTierId]),
+          start: gate('tiers', [page.freeTierId]),
+          reply: gate('tiers', [page.freeTierId]),
+        },
+      }),
+      422,
+      'forum_tier_unknown',
+    );
+    // A tier in the trash keeps its area, but no new area takes it.
+    const kept = await area(page, 'tiers', 'tiers');
+    await ok(page.who, 'DELETE', `/v1/creators/${page.creatorId}/tiers/${page.paidTierId}`);
+    const access = {
+      read: gate('tiers', [page.paidTierId]),
+      start: gate('tiers', [page.paidTierId]),
+      reply: gate('tiers', [page.paidTierId]),
+    };
+    await ok(page.who, 'PUT', `${studio(page)}/${kept}`, body({ access }));
+    await refused(page.who, 'POST', studio(page), body({ access }), 422, 'forum_no_paid_tier');
+  });
+});
+
+describe('what fans see of the forum (FO-2, M-13)', () => {
+  it('lists the areas with a lock and what each viewer may do', async () => {
+    const page = await creator();
+    const open = await area(page, 'public', 'followers', 'Offen');
+    const atelier = await area(page, 'tiers', 'tiers', 'Atelier');
+    const followerArea = await area(page, 'followers', 'followers', 'Folgende');
+    const list = async (who: Identity) =>
+      (await ok<{ forums: FanForum[] }>(who, 'GET', forumUrl(page))).forums;
+
+    expect(await list(ANONYMOUS)).toEqual([
+      expect.objectContaining({
+        id: open,
+        locked: false,
+        read: null,
+        start: 'sign_in_required',
+        reply: 'sign_in_required',
+      }),
+      expect.objectContaining({ id: atelier, locked: true, read: 'sign_in_required' }),
+      expect.objectContaining({ id: followerArea, locked: true, read: 'sign_in_required' }),
+    ]);
+    const reader = await fan('Leserin');
+    expect((await list(reader.who)).map((forum) => [forum.read, forum.start])).toEqual([
+      [null, 'no_entitlement'],
+      ['no_entitlement', 'no_entitlement'],
+      ['no_entitlement', 'no_entitlement'],
+    ]);
+    const following = await follower(page);
+    expect((await list(following.who)).map((forum) => [forum.read, forum.start])).toEqual([
+      [null, null],
+      ['no_entitlement', 'no_entitlement'],
+      [null, null],
+    ]);
+    const atelierMember = await member(page);
+    expect((await list(atelierMember.who)).map((forum) => forum.read)).toEqual([null, null, null]);
+    const me = await ok<{ me: object; limits: { imagesMax: number } }>(
+      atelierMember.who,
+      'GET',
+      forumUrl(page),
+    );
+    expect(me.me).toMatchObject({ signedIn: true, team: false });
+    expect(me.limits.imagesMax).toBe(10);
+    expect((await ok<{ me: object }>(page.who, 'GET', forumUrl(page))).me).toMatchObject({
+      team: true,
+      displayName: null,
+    });
+  });
+
+  it('keeps the forum of a draft page, and one switched off, to its team', async () => {
+    for (const options of [{ live: false }, { forum: false }]) {
+      const page = await creator(options);
+      const forumId = await area(page);
+      const topic = await startTopic(page.who, page, forumId);
+      const reader = await member(page);
+      expect((await ok<{ forums: FanForum[] }>(reader.who, 'GET', forumUrl(page))).forums).toEqual(
+        [],
+      );
+      expect(await topics(reader.who, page)).toEqual([]);
+      await refused(reader.who, 'GET', topicUrl(page, topic.id), undefined, 404, 'not_found');
+      await refused(
+        reader.who,
+        'GET',
+        `${topicsUrl(page)}?forum=${forumId}`,
+        undefined,
+        404,
+        'not_found',
+      );
+      expect(await topics(page.who, page)).toHaveLength(1);
+    }
+  });
+
+  it('shows the titles of a locked area and nothing more', async () => {
+    const page = await creator();
+    const atelier = await area(page, 'tiers', 'tiers');
+    const writer = await member(page, 'Jonas K.');
+    const topic = await startTopic(writer.who, page, atelier, {
+      title: 'Meine Palette',
+      body: 'Geheime Mischung aus Ocker und Umbra',
+    });
+    await answer(writer.who, page, topic.id, 'Nachtrag');
+    const outsider = await fan('Aussen');
+    const [seen] = await topics(outsider.who, page);
+    expect(seen).toMatchObject({
+      id: topic.id,
+      title: 'Meine Palette',
+      locked: true,
+      excerpt: null,
+      picture: null,
+      replyCount: 1,
+      author: { name: 'Jonas K.', creator: false },
+    });
+    expect(JSON.stringify(await topics(ANONYMOUS, page))).not.toContain('Ocker');
+    await refused(outsider.who, 'GET', topicUrl(page, topic.id), undefined, 403, 'no_access');
+    await refused(ANONYMOUS, 'GET', topicUrl(page, topic.id), undefined, 401, 'unauthenticated');
+    await refused(outsider.who, 'GET', repliesUrl(page, topic.id), undefined, 403, 'no_access');
+    const [opened] = await topics(writer.who, page);
+    expect(opened).toMatchObject({
+      locked: false,
+      excerpt: 'Geheime Mischung aus Ocker und Umbra',
+    });
+  });
+
+  it('shows the forum as a section of the page while it has areas', async () => {
+    const page = await creator();
+    const sections = async () =>
+      (
+        await ok<{ sections: { kind: string; forums?: number }[] }>(
+          ANONYMOUS,
+          'GET',
+          `/v1/pages/${page.address}`,
+        )
+      ).sections;
+    expect((await sections()).some((section) => section.kind === 'forum')).toBe(false);
+    await area(page);
+    expect(await sections()).toContainEqual({ kind: 'forum', forums: 1 });
+  });
+});
+
+describe('topics (FO-3)', () => {
+  it('are started by whoever may, under their name or the page’s', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const url = topicsUrl(page);
+    const payload = { forumId, kind: 'text', title: 'Hallo', body: 'Erste Frage' };
+    await refused(ANONYMOUS, 'POST', url, payload, 401, 'unauthenticated');
+    const reader = await fan('Leserin');
+    await refused(reader.who, 'POST', url, payload, 403, 'no_access');
+    const nameless = await fan();
+    await ok(nameless.who, 'PUT', `/v1/creators/${page.creatorId}/follow`);
+    await refused(nameless.who, 'POST', url, payload, 409, 'display_name_missing');
+    const writer = await follower(page, 'Mia');
+    const topic = await startTopic(writer.who, page, forumId, { title: '  Erste \n Frage ' });
+    expect(topic).toMatchObject({
+      title: 'Erste Frage',
+      author: { name: 'Mia', creator: false },
+      mine: true,
+      canDelete: true,
+      canVote: false,
+      canReply: true,
+      score: 0,
+    });
+    const team = await startTopic(page.who, page, forumId);
+    expect(team.author).toEqual({ name: 'Mara Lindqvist', creator: true });
+    await refused(
+      writer.who,
+      'POST',
+      url,
+      { ...payload, forumId: '019b0000-0000-7000-8000-000000000000' },
+      404,
+      'not_found',
+    );
+  });
+
+  it('check their title, words, link, poll and pictures', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const writer = await follower(page);
+    const url = topicsUrl(page);
+    const base = { forumId, kind: 'text', title: 'Titel', body: 'Text' };
+    const cases: [Record<string, unknown>, string][] = [
+      [{ title: ' ' }, 'topic_title_empty'],
+      [{ title: 'x'.repeat(121) }, 'topic_title_too_long'],
+      [{ body: '' }, 'topic_body_empty'],
+      [{ kind: 'link', body: '', linkUrl: 'ftp://beispiel.ch' }, 'topic_link_invalid'],
+      [{ kind: 'link', body: '' }, 'topic_link_empty'],
+      [{ kind: 'text', linkUrl: 'https://beispiel.ch' }, 'topic_link_unexpected'],
+      [{ kind: 'poll', body: '', pollOptions: ['Ja'] }, 'topic_poll_too_few'],
+      [{ kind: 'poll', body: '', pollOptions: ['Ja', 'ja'] }, 'topic_poll_repeated'],
+      [{ kind: 'text', pollOptions: ['Ja', 'Nein'] }, 'topic_poll_unexpected'],
+      [{ kind: 'image', body: '' }, 'topic_images_too_few'],
+      [
+        { kind: 'text', mediaIds: ['019b0000-0000-7000-8000-000000000000'] },
+        'topic_images_unexpected',
+      ],
+      [
+        { kind: 'image', body: '', mediaIds: ['019b0000-0000-7000-8000-000000000000'] },
+        'topic_images_unknown',
+      ],
+    ];
+    for (const [overrides, code] of cases) {
+      await refused(writer.who, 'POST', url, { ...base, ...overrides }, 422, code);
+    }
+    const link = await startTopic(writer.who, page, forumId, {
+      kind: 'link',
+      body: '',
+      linkUrl: ' https://Beispiel.ch/farben ',
+    });
+    expect(link).toMatchObject({ linkUrl: 'https://beispiel.ch/farben', linkHost: 'beispiel.ch' });
+    const poll = await startTopic(writer.who, page, forumId, {
+      kind: 'poll',
+      body: 'Welche Farbe?',
+      pollOptions: [' Blau ', 'Rot'],
+    });
+    expect(poll.poll?.options.map((option) => option.label)).toEqual(['Blau', 'Rot']);
+    expect(poll.poll?.total).toBe(0);
+  });
+
+  it('take pictures their author uploaded and the worker checked', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const writer = await follower(page);
+    const media = `${forumUrl(page)}/media`;
+    const upload = { fileName: 'bild.jpg', contentType: 'image/jpeg', byteSize: 2048 };
+
+    // Only who may start a topic here uploads its pictures.
+    const reader = await fan('Leserin');
+    await refused(reader.who, 'POST', media, upload, 403, 'no_access');
+    await refused(
+      writer.who,
+      'POST',
+      media,
+      { ...upload, contentType: 'image/gif' },
+      415,
+      'wrong_type',
+    );
+    await refused(
+      writer.who,
+      'POST',
+      media,
+      { ...upload, byteSize: 1024 * 1024 * 1024 },
+      413,
+      'too_large',
+    );
+    const started = await ok<{ media: { id: string; status: string }; upload: { url: string } }>(
+      writer.who,
+      'POST',
+      media,
+      upload,
+    );
+    expect(started.media.status).toBe('awaiting_upload');
+    await refused(
+      writer.who,
+      'POST',
+      `${media}/${started.media.id}/complete`,
+      undefined,
+      409,
+      'upload_missing',
+    );
+    // Someone else's picture is not there for them.
+    const other = await follower(page);
+    await refused(other.who, 'GET', `${media}/${started.media.id}`, undefined, 404, 'not_found');
+    // A fan's picture stays out of the creator's library.
+    const library = await ok<{ media: { id: string }[] }>(
+      page.who,
+      'GET',
+      `/v1/creators/${page.creatorId}/media`,
+    );
+    expect(library.media.map((file) => file.id)).not.toContain(started.media.id);
+
+    const first = await picture(writer.who, page);
+    const second = await picture(writer.who, page);
+    // So many pictures a day, and no more.
+    await refused(writer.who, 'POST', media, upload, 429, 'rate_limited');
+    expect(await ok(writer.who, 'GET', `${media}/${first}`)).toEqual({
+      id: first,
+      status: 'ready',
+    });
+    expect((await ok<{ id: string }>(writer.who, 'POST', `${media}/${first}/complete`)).id).toBe(
+      first,
+    );
+    await refused(
+      other.who,
+      'POST',
+      topicsUrl(page),
+      { forumId, kind: 'image', title: 'Fremd', mediaIds: [first] },
+      422,
+      'topic_images_unknown',
+    );
+    const topic = await startTopic(writer.who, page, forumId, {
+      kind: 'image',
+      body: '',
+      mediaIds: [second, first],
+    });
+    expect(topic.pictures.map((shown) => shown.id)).toEqual([second, first]);
+    expect((await topics(ANONYMOUS, page))[0]?.picture).toEqual({ id: second });
+    // A picture serves one topic only.
+    await refused(
+      writer.who,
+      'POST',
+      topicsUrl(page),
+      { forumId, kind: 'image', title: 'Nochmal', mediaIds: [first] },
+      422,
+      'topic_images_unknown',
+    );
+    // Whoever reads the topic opens its pictures.
+    const file = await send(
+      ANONYMOUS,
+      'GET',
+      `/v1/creators/${page.creatorId}/media/${first}/files/w480`,
+    );
+    expect(file.statusCode).toBe(302);
+
+    // Deleting the topic takes its pictures to the trash.
+    test.mediaJobs.queued.length = 0;
+    await ok(writer.who, 'DELETE', topicUrl(page, topic.id));
+    expect(test.mediaJobs.queued).toHaveLength(2);
+    expect(test.mediaJobs.queued).toEqual(
+      expect.arrayContaining([
+        { kind: 'relocate', creatorId: page.creatorId, mediaId: first },
+        { kind: 'relocate', creatorId: page.creatorId, mediaId: second },
+      ]),
+    );
+    expect(
+      (await send(ANONYMOUS, 'GET', `/v1/creators/${page.creatorId}/media/${first}/files/w480`))
+        .statusCode,
+    ).toBe(404);
+  });
+
+  it('are deleted by their author only, and then shown to nobody', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const writer = await follower(page);
+    const topic = await startTopic(writer.who, page, forumId, { body: 'Geheimnis' });
+    const other = await follower(page);
+    await refused(other.who, 'DELETE', topicUrl(page, topic.id), undefined, 404, 'not_found');
+    await refused(page.who, 'DELETE', topicUrl(page, topic.id), undefined, 404, 'not_found');
+    await ok(writer.who, 'DELETE', topicUrl(page, topic.id));
+    await refused(writer.who, 'DELETE', topicUrl(page, topic.id), undefined, 404, 'not_found');
+    await refused(ANONYMOUS, 'GET', topicUrl(page, topic.id), undefined, 404, 'not_found');
+    expect(await topics(ANONYMOUS, page)).toEqual([]);
+    const row = await client.forumTopic.findUniqueOrThrow({ where: { id: topic.id } });
+    expect(row).toMatchObject({ title: null, body: null, removedAt: clock });
+  });
+
+  it('come in the order chosen (FO-6)', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const writer = await follower(page);
+    const voters = await Promise.all([follower(page), follower(page), follower(page)]);
+    const old = await startTopic(writer.who, page, forumId, { title: 'Alt' });
+    tick(60 * 24 * 10);
+    const loved = await startTopic(writer.who, page, forumId, { title: 'Beliebt' });
+    const argued = await startTopic(writer.who, page, forumId, { title: 'Umstritten' });
+    const fresh = await startTopic(writer.who, page, forumId, { title: 'Neu' });
+    await answer(present(voters[0]).who, page, fresh.id, 'Antwort');
+    const vote = (who: Identity, topicId: string, value: number) =>
+      ok(who, 'PUT', `${topicUrl(page, topicId)}/vote`, { value });
+    for (const voter of voters) await vote(voter.who, loved.id, 1);
+    await vote(present(voters[0]).who, argued.id, 1);
+    await vote(present(voters[1]).who, argued.id, -1);
+    await vote(present(voters[0]).who, old.id, 1);
+    await vote(present(voters[1]).who, old.id, 1);
+    const titles = async (query: string) =>
+      (await topics(ANONYMOUS, page, query)).map((topic) => topic.title);
+
+    expect(await titles('?order=new')).toEqual(['Neu', 'Umstritten', 'Beliebt', 'Alt']);
+    expect(await titles('?order=unanswered')).toEqual(['Umstritten', 'Beliebt', 'Alt']);
+    expect((await titles('?order=popular'))[0]).toBe('Beliebt');
+    expect(await titles('?order=best&period=all')).toEqual(['Beliebt', 'Alt', 'Neu', 'Umstritten']);
+    expect(await titles('?order=best&period=week')).toEqual(['Beliebt', 'Neu', 'Umstritten']);
+    expect((await titles('?order=controversial'))[0]).toBe('Umstritten');
+    expect(await titles(`?order=new&forum=${forumId}`)).toHaveLength(4);
+    await refused(ANONYMOUS, 'GET', `${topicsUrl(page)}?forum=kein`, undefined, 404, 'not_found');
+  });
+
+  it('come a page at a time', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    for (let index = 0; index < 21; index += 1) {
+      await startTopic(page.who, page, forumId, { title: `Thema ${index}` });
+    }
+    const first = await ok<{ topics: Topic[]; next: string | null }>(
+      ANONYMOUS,
+      'GET',
+      `${topicsUrl(page)}?order=new`,
+    );
+    expect(first.topics).toHaveLength(20);
+    expect(first.next).toBe('20');
+    const second = await ok<{ topics: Topic[]; next: string | null }>(
+      ANONYMOUS,
+      'GET',
+      `${topicsUrl(page)}?order=new&cursor=20`,
+    );
+    expect(second.topics.map((topic) => topic.title)).toEqual(['Thema 0']);
+    expect(second.next).toBeNull();
+    // So many topics an hour, and no more.
+    for (let index = 21; index < 25; index += 1) {
+      await startTopic(page.who, page, forumId);
+    }
+    await refused(
+      page.who,
+      'POST',
+      topicsUrl(page),
+      { forumId, kind: 'text', title: 'Zu viel', body: 'Text' },
+      429,
+      'rate_limited',
+    );
+  });
+});
+
+describe('votes (FO-4)', () => {
+  it('go up and down, are taken back, and never on one’s own', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const writer = await follower(page);
+    const voter = await follower(page);
+    const topic = await startTopic(writer.who, page, forumId);
+    const url = `${topicUrl(page, topic.id)}/vote`;
+    await refused(writer.who, 'PUT', url, { value: 1 }, 422, 'vote_own');
+    await refused(ANONYMOUS, 'PUT', url, { value: 1 }, 401, 'unauthenticated');
+    const reader = await fan('Leserin');
+    await refused(reader.who, 'PUT', url, { value: 1 }, 403, 'no_access');
+    expect(await ok(voter.who, 'PUT', url, { value: 1 })).toEqual({ score: 1, myVote: 1 });
+    expect(await ok(voter.who, 'PUT', url, { value: -1 })).toEqual({ score: -1, myVote: -1 });
+    expect((await topics(voter.who, page))[0]?.myVote).toBe(-1);
+    expect(await ok(voter.who, 'PUT', url, { value: 0 })).toEqual({ score: 0, myVote: null });
+
+    const reply = await answer(writer.who, page, topic.id, 'Antwort');
+    const replyVote = `${repliesUrl(page, topic.id)}/${reply.id}/vote`;
+    await refused(writer.who, 'PUT', replyVote, { value: 1 }, 422, 'vote_own');
+    expect(await ok(voter.who, 'PUT', replyVote, { value: 1 })).toEqual({ score: 1, myVote: 1 });
+    const replies = await ok<{ replies: Reply[] }>(voter.who, 'GET', repliesUrl(page, topic.id));
+    expect(replies.replies[0]).toMatchObject({ score: 1, myVote: 1 });
+    expect(await ok(voter.who, 'PUT', replyVote, { value: 0 })).toEqual({ score: 0, myVote: null });
+    await refused(
+      voter.who,
+      'PUT',
+      `${repliesUrl(page, topic.id)}/019b0000-0000-7000-8000-000000000000/vote`,
+      { value: 1 },
+      404,
+      'not_found',
+    );
+  });
+
+  it('in a poll are one per person and can change', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const poll = await startTopic(page.who, page, forumId, {
+      kind: 'poll',
+      body: '',
+      pollOptions: ['Blau', 'Rot'],
+    });
+    const [blue, red] = poll.poll?.options ?? [];
+    const voter = await follower(page);
+    const url = `${topicUrl(page, poll.id)}/poll`;
+    expect(await ok(voter.who, 'PUT', url, { optionId: present(blue).id })).toMatchObject({
+      total: 1,
+      myOptionId: present(blue).id,
+    });
+    expect(await ok(voter.who, 'PUT', url, { optionId: present(red).id })).toMatchObject({
+      total: 1,
+      myOptionId: present(red).id,
+      options: [
+        { label: 'Blau', votes: 0 },
+        { label: 'Rot', votes: 1 },
+      ],
+    });
+    await refused(voter.who, 'PUT', url, { optionId: 'kein' }, 422, 'poll_option_unknown');
+    const text = await startTopic(page.who, page, forumId);
+    await refused(
+      voter.who,
+      'PUT',
+      `${topicUrl(page, text.id)}/poll`,
+      { optionId: present(blue).id },
+      422,
+      'poll_option_unknown',
+    );
+    await refused(ANONYMOUS, 'PUT', url, { optionId: present(blue).id }, 401, 'unauthenticated');
+    const detail = await ok<TopicDetail>(voter.who, 'GET', topicUrl(page, poll.id));
+    expect(detail.poll?.myOptionId).toBe(present(red).id);
+  });
+});
+
+describe('answers (FO-5)', () => {
+  it('nest, show a few levels and open deeper ones on their own', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const writer = await follower(page, 'Mia');
+    const topic = await startTopic(writer.who, page, forumId);
+    const first = await answer(writer.who, page, topic.id, 'Ebene 0');
+    let parent = first.id;
+    const chain = [first];
+    for (let depth = 1; depth <= 6; depth += 1) {
+      const next = await answer(writer.who, page, topic.id, `Ebene ${depth}`, parent);
+      expect(next.depth).toBe(depth);
+      chain.push(next);
+      parent = next.id;
+    }
+    const team = await answer(page.who, page, topic.id, 'Vom Team');
+    expect(team.author).toEqual({ name: 'Mara Lindqvist', creator: true });
+
+    const shown = await ok<{ replies: Reply[] }>(
+      ANONYMOUS,
+      'GET',
+      `${repliesUrl(page, topic.id)}?order=old`,
+    );
+    // Five levels, depth first; the fifth says there is more.
+    expect(shown.replies.map((reply) => reply.body)).toEqual([
+      'Ebene 0',
+      'Ebene 1',
+      'Ebene 2',
+      'Ebene 3',
+      'Ebene 4',
+      'Vom Team',
+    ]);
+    expect(shown.replies[4]).toMatchObject({ depth: 4, more: true, replyCount: 1 });
+    expect(shown.replies[0]).toMatchObject({ more: false, mine: false, canDelete: false });
+    const deeper = await ok<{ replies: Reply[] }>(
+      ANONYMOUS,
+      'GET',
+      `${repliesUrl(page, topic.id)}?parent=${present(chain[4]).id}`,
+    );
+    expect(deeper.replies.map((reply) => reply.body)).toEqual(['Ebene 5', 'Ebene 6']);
+    const newest = await ok<{ replies: Reply[] }>(
+      ANONYMOUS,
+      'GET',
+      `${repliesUrl(page, topic.id)}?order=new`,
+    );
+    expect(newest.replies[0]?.body).toBe('Vom Team');
+    const detail = await ok<TopicDetail>(ANONYMOUS, 'GET', topicUrl(page, topic.id));
+    // All answers of the topic count.
+    expect(detail.replyCount).toBe(8);
+    await refused(
+      ANONYMOUS,
+      'GET',
+      `${repliesUrl(page, topic.id)}?parent=kein`,
+      undefined,
+      404,
+      'not_found',
+    );
+  });
+
+  it('keep the place of a deleted one while answers hang on it', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const writer = await follower(page, 'Mia');
+    const other = await follower(page, 'Leo');
+    const topic = await startTopic(writer.who, page, forumId);
+    const kept = await answer(writer.who, page, topic.id, 'Mit Antwort');
+    await answer(other.who, page, topic.id, 'Darauf', kept.id);
+    const lone = await answer(writer.who, page, topic.id, 'Allein');
+    const url = (replyId: string) => `${repliesUrl(page, topic.id)}/${replyId}`;
+    await refused(other.who, 'DELETE', url(kept.id), undefined, 404, 'not_found');
+    await ok(writer.who, 'DELETE', url(kept.id));
+    await ok(writer.who, 'DELETE', url(lone.id));
+    await refused(writer.who, 'DELETE', url(lone.id), undefined, 404, 'not_found');
+    const shown = await ok<{ replies: Reply[] }>(
+      writer.who,
+      'GET',
+      `${repliesUrl(page, topic.id)}?order=old`,
+    );
+    expect(shown.replies).toEqual([
+      expect.objectContaining({ id: kept.id, body: null, author: { name: null, creator: false } }),
+      expect.objectContaining({ body: 'Darauf', parentId: kept.id }),
+    ]);
+    // A deleted answer takes no answers.
+    await refused(
+      other.who,
+      'POST',
+      repliesUrl(page, topic.id),
+      { body: 'Noch', parentId: kept.id },
+      422,
+      'reply_parent_unknown',
+    );
+  });
+
+  it('check their words, their depth and who may write', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'members');
+    const writer = await member(page);
+    const topic = await startTopic(writer.who, page, forumId);
+    const url = repliesUrl(page, topic.id);
+    await refused(writer.who, 'POST', url, { body: ' ' }, 422, 'reply_empty');
+    await refused(writer.who, 'POST', url, { body: 'x'.repeat(2001) }, 422, 'reply_too_long');
+    const following = await follower(page);
+    await refused(following.who, 'POST', url, { body: 'Hallo' }, 403, 'no_access');
+    await refused(ANONYMOUS, 'POST', url, { body: 'Hallo' }, 401, 'unauthenticated');
+    let parent: string | undefined;
+    for (let depth = 0; depth <= REPLY_DEPTH_MAX; depth += 1) {
+      parent = (await answer(writer.who, page, topic.id, `Tiefe ${depth}`, parent)).id;
+    }
+    await refused(
+      writer.who,
+      'POST',
+      url,
+      { body: 'Zu tief', parentId: parent },
+      422,
+      'reply_too_deep',
+    );
+  });
+
+  it('page through the first level', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const topic = await startTopic(page.who, page, forumId);
+    for (let index = 0; index < 51; index += 1) {
+      await answer(page.who, page, topic.id, `Antwort ${index}`);
+    }
+    const first = await ok<{ replies: Reply[]; next: string | null }>(
+      ANONYMOUS,
+      'GET',
+      `${repliesUrl(page, topic.id)}?order=old`,
+    );
+    expect(first.replies).toHaveLength(50);
+    const rest = await ok<{ replies: Reply[]; next: string | null }>(
+      ANONYMOUS,
+      'GET',
+      `${repliesUrl(page, topic.id)}?order=old&cursor=${first.next}`,
+    );
+    expect(rest.replies.map((reply) => reply.body)).toEqual(['Antwort 50']);
+    expect(rest.next).toBeNull();
+  });
+});
+
+describe('the platform switch «forum» (A-9)', () => {
+  it('stops writing and voting, and leaves the forum readable', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const writer = await follower(page);
+    const voter = await follower(page);
+    const topic = await startTopic(writer.who, page, forumId);
+    const switchTo = (enabled: boolean) =>
+      db.featureFlags.set({
+        key: 'forum',
+        enabled,
+        description: 'Im Forum schreiben',
+        actorUserId: page.ownerId,
+        reason: 'Test',
+      });
+    await switchTo(false);
+    try {
+      await refused(
+        writer.who,
+        'POST',
+        topicsUrl(page),
+        { forumId, kind: 'text', title: 'Neu', body: 'Text' },
+        503,
+        'switched_off',
+      );
+      await refused(
+        writer.who,
+        'POST',
+        repliesUrl(page, topic.id),
+        { body: 'Hi' },
+        503,
+        'switched_off',
+      );
+      await refused(
+        voter.who,
+        'PUT',
+        `${topicUrl(page, topic.id)}/vote`,
+        { value: 1 },
+        503,
+        'switched_off',
+      );
+      await refused(
+        writer.who,
+        'POST',
+        `${forumUrl(page)}/media`,
+        { fileName: 'a.jpg', contentType: 'image/jpeg', byteSize: 100 },
+        503,
+        'switched_off',
+      );
+      expect(await topics(ANONYMOUS, page)).toHaveLength(1);
+      await ok(ANONYMOUS, 'GET', topicUrl(page, topic.id));
+    } finally {
+      await switchTo(true);
+    }
+  });
+});

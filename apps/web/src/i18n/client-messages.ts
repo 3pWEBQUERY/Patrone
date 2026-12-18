@@ -21,6 +21,7 @@ export const PAGE_HOST_NAMESPACES = [
   'common',
   'errorPage',
   'follow',
+  'forum',
   'glass',
   'join',
   'moderation',

@@ -36,6 +36,7 @@ import {
   type TenantDb,
 } from '@aera/db';
 import { isPublicVariant } from '@aera/media';
+import { forumGatesOf, paidTierIdsOf } from './forum.js';
 import { creatorIsMinor } from './inbox.js';
 
 /**
@@ -355,6 +356,18 @@ export interface AccessControl {
    */
   writeTerms(viewer: Viewer, creatorId: string): Promise<WriteTerms>;
   /**
+   * What the viewer may do in these areas of the creator's forum (F-94,
+   * FO-2): read them, start a topic and answer, each by the area's own
+   * rules. Writing needs signing in, never a guest's purchase key, and
+   * reading: whoever may write may read. The team may do all three. An
+   * area the creator does not have is not found.
+   */
+  forumRights(
+    viewer: Viewer,
+    creatorId: string,
+    forumIds: readonly string[],
+  ): Promise<ReadonlyMap<string, ForumRights>>;
+  /**
    * The page a browser source for stream alerts follows (section 25, F-74
    * points 1 and 8): the one whose link in use has this token hash, while
    * the page is not locked (A-4) and its area «Stream» is on; with the
@@ -374,6 +387,13 @@ export interface AccessControl {
    * content under review, or a picture of a page under review.
    */
   reviewMedia(viewer: Viewer, file: MediaFileRef, requestId?: string): Promise<AccessResult>;
+}
+
+/** What a viewer may do in an area of a forum. */
+export interface ForumRights {
+  readonly read: AccessResult;
+  readonly start: AccessResult;
+  readonly reply: AccessResult;
 }
 
 /** Which members of a creator to list (ST-4). */
@@ -470,18 +490,6 @@ interface PageGate {
   readonly closing: readonly string[] | null;
 }
 
-/** The creator's paid tiers, those in the trash included: they keep their members. */
-async function paidTierIds(tenant: TenantDb): Promise<string[]> {
-  const [live, trashed] = await Promise.all([
-    tenant.tier.findMany({ where: { kind: 'paid' }, select: { id: true } }),
-    tenant.tier.findMany({
-      where: { kind: 'paid', deletedAt: { not: null } },
-      select: { id: true },
-    }),
-  ]);
-  return [...new Set([...live, ...trashed].map((tier) => tier.id))];
-}
-
 async function pageGate(tenant: TenantDb): Promise<PageGate> {
   const [locked, closure] = await Promise.all([
     pageLocked(tenant),
@@ -490,7 +498,7 @@ async function pageGate(tenant: TenantDb): Promise<PageGate> {
       select: { id: true },
     }),
   ]);
-  return { locked, closing: closure === null ? null : await paidTierIds(tenant) };
+  return { locked, closing: closure === null ? null : await paidTierIdsOf(tenant) };
 }
 
 /**
@@ -1159,13 +1167,51 @@ export function createAccessControl({
       if (viewer.kind !== 'user') return writeTermsOf(writers, { member: false, blocked: false });
       const [facts, tiers, blocks] = await Promise.all([
         factsOf(tenant, viewer, 'tier', [], at, guestDays),
-        paidTierIds(tenant),
+        paidTierIdsOf(tenant),
         tenant.inboxBlock.count({ where: { userId: viewer.userId } }),
       ]);
       return writeTermsOf(writers, {
         member: holdsPaidTier(viewer, facts.entitlements, creatorId, tiers, at),
         blocked: blocks > 0,
       });
+    },
+
+    async forumRights(viewer, creatorId, forumIds) {
+      const none: ForumRights = { read: NOT_FOUND, start: NOT_FOUND, reply: NOT_FOUND };
+      const answers = new Map<string, ForumRights>(forumIds.map((id) => [id, none]));
+      if (!isUuid(creatorId) || !wellFormed(viewer)) return answers;
+      const ids = [...new Set(forumIds.filter(isUuid))];
+      if (ids.length === 0) return answers;
+      const tenant = db.forCreator(creatorId);
+      const at = now();
+      const [gates, gate] = await Promise.all([forumGatesOf(tenant, ids, false), pageGate(tenant)]);
+      if (gates.size === 0) return answers;
+      const facts = await factsOf(tenant, viewer, 'forum', [...gates.keys()], at, guestDays);
+      const decide = (id: string, rules: readonly AccessRule[]) =>
+        decideAccess({
+          viewer,
+          resource: {
+            type: 'forum',
+            id,
+            creatorId,
+            ...onPage({ rules }, 'forum', gate, 'whole'),
+          },
+          ...facts,
+          now: at,
+        });
+      for (const [id, rules] of gates) {
+        const decided = decide(id, rules.read);
+        // An area without a rule (a draft page, the area «Forum» off) is for
+        // the team only; to anyone else it is not there, not even its card.
+        const read = !decided.allowed && rules.read.length === 0 ? NOT_FOUND : decided;
+        const write = (writeRules: readonly AccessRule[]): AccessResult => {
+          if (viewer.kind !== 'user') return { allowed: false, reason: 'sign_in_required' };
+          if (!read.allowed) return read;
+          return decide(id, writeRules);
+        };
+        answers.set(id, { read, start: write(rules.start), reply: write(rules.reply) });
+      }
+      return answers;
     },
 
     async streamAlertSource(tokenHash) {

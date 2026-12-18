@@ -156,6 +156,21 @@ export interface World {
     readonly promoCode: string;
     /** A test alert of A's stream (section 25, F-74). */
     readonly streamAlertId: string;
+    /** A's forum for members (F-94): an area, a fan's picture topic and answer, a poll. */
+    readonly forumId: string;
+    readonly forumName: string;
+    readonly forumDescription: string;
+    readonly forumTopicId: string;
+    readonly forumTopicTitle: string;
+    readonly forumTopicBody: string;
+    readonly forumPictureId: string;
+    readonly forumPictureFileName: string;
+    readonly forumReplyId: string;
+    readonly forumReplyBody: string;
+    readonly forumPollId: string;
+    readonly forumPollTitle: string;
+    readonly forumOptionId: string;
+    readonly forumOptionLabel: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
@@ -304,11 +319,16 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   });
 
   // A protected file and the profile picture, as the worker leaves them.
-  const ready = async (purpose: 'image' | 'avatar' | 'file', fileName: string, names: string[]) => {
+  const ready = async (
+    purpose: 'image' | 'avatar' | 'file' | 'forum_image',
+    fileName: string,
+    names: string[],
+    uploadedBy: string = ownerA.id,
+  ) => {
     const media = await client.media.create({
       data: {
         creatorId: creatorA.id,
-        uploadedBy: ownerA.id,
+        uploadedBy,
         purpose,
         fileName,
         declaredType: 'image/jpeg',
@@ -670,6 +690,70 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     at: new Date(),
   });
 
+  // A's forum (F-94): an area for A's members with a picture topic of A's
+  // fan, an answer to it, and a poll of A's team.
+  const forum = await tenantA.forum.create({
+    data: {
+      creatorId: creatorA.id,
+      name: 'Geheimer-Bereich-A',
+      description: 'Geheime-Bereichsbeschreibung-A',
+      position: 0,
+      readAudience: 'tiers',
+      readTierIds: [tierId],
+      startAudience: 'tiers',
+      startTierIds: [tierId],
+      replyAudience: 'tiers',
+      replyTierIds: [tierId],
+    },
+  });
+  const forumPicture = await ready(
+    'forum_image',
+    'Geheimes-Forumbild-A.jpg',
+    ['original', 'w480'],
+    fanA.id,
+  );
+  const forumTopic = await tenantA.forumTopic.create({
+    data: {
+      creatorId: creatorA.id,
+      forumId: forum.id,
+      authorId: fanA.id,
+      asCreator: false,
+      kind: 'image',
+      title: 'Geheimes-Forumthema-A',
+      body: 'Geheimer-Thementext-A',
+    },
+  });
+  await tenantA.forumTopicMedia.create({
+    data: { creatorId: creatorA.id, topicId: forumTopic.id, mediaId: forumPicture.id, position: 0 },
+  });
+  const forumReply = await tenantA.forumReply.create({
+    data: {
+      creatorId: creatorA.id,
+      topicId: forumTopic.id,
+      authorId: fanA.id,
+      asCreator: false,
+      depth: 0,
+      body: 'Geheime-Forumantwort-A',
+    },
+  });
+  const forumPoll = await tenantA.forumTopic.create({
+    data: {
+      creatorId: creatorA.id,
+      forumId: forum.id,
+      authorId: ownerA.id,
+      asCreator: true,
+      kind: 'poll',
+      title: 'Geheime-Forumumfrage-A',
+      body: '',
+    },
+  });
+  const forumOption = await tenantA.forumPollOption.create({
+    data: { creatorId: creatorA.id, topicId: forumPoll.id, position: 0, label: 'Geheime-Wahl-A' },
+  });
+  await tenantA.forumPollOption.create({
+    data: { creatorId: creatorA.id, topicId: forumPoll.id, position: 1, label: 'Zweite-Wahl-A' },
+  });
+
   const streamToken = newToken();
   await renewStreamAlertLink(tenantA, {
     tokenHash: new Uint8Array(hashToken(streamToken)),
@@ -784,6 +868,20 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     promoCodeId: promo.id,
     promoCode: promo.code,
     streamAlertId: streamAlert.id,
+    forumId: forum.id,
+    forumName: forum.name,
+    forumDescription: forum.description,
+    forumTopicId: forumTopic.id,
+    forumTopicTitle: 'Geheimes-Forumthema-A',
+    forumTopicBody: 'Geheimer-Thementext-A',
+    forumPictureId: forumPicture.id,
+    forumPictureFileName: forumPicture.fileName,
+    forumReplyId: forumReply.id,
+    forumReplyBody: 'Geheime-Forumantwort-A',
+    forumPollId: forumPoll.id,
+    forumPollTitle: 'Geheime-Forumumfrage-A',
+    forumOptionId: forumOption.id,
+    forumOptionLabel: forumOption.label,
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

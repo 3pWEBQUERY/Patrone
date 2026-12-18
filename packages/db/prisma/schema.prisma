@@ -77,6 +77,11 @@ model User {
   mailings              PostMailingRecipient[]
   broadcastsSent        Broadcast[]            @relation("BroadcastSender")
   broadcastsReceived    BroadcastRecipient[]
+  forumTopics           ForumTopic[]           @relation("ForumTopicAuthor")
+  forumReplies          ForumReply[]           @relation("ForumReplyAuthor")
+  forumPollVotes        ForumPollVote[]
+  forumTopicVotes       ForumTopicVote[]
+  forumReplyVotes       ForumReplyVote[]
   notificationPrefs     NotificationPref[]
   memberNotes           MemberNote[]           @relation("MemberNoteAbout")
   memberNotesBy         MemberNote[]           @relation("MemberNoteBy")
@@ -300,6 +305,14 @@ model Creator {
   mailingRecipients    PostMailingRecipient[]
   broadcasts           Broadcast[]
   broadcastRecipients  BroadcastRecipient[]
+  forums               Forum[]
+  forumTopics          ForumTopic[]
+  forumTopicMedia      ForumTopicMedia[]
+  forumPollOptions     ForumPollOption[]
+  forumPollVotes       ForumPollVote[]
+  forumReplies         ForumReply[]
+  forumTopicVotes      ForumTopicVote[]
+  forumReplyVotes      ForumReplyVote[]
   notificationPrefs    NotificationPref[]
   memberNotes          MemberNote[]
   reports              Report[]
@@ -379,6 +392,10 @@ enum ResourceType {
   attachment
   /// A broadcast of a page (F-93): never granted, its recipients see it.
   broadcast
+  /// An area of a forum (F-94): never granted, its audiences read it.
+  forum
+  /// A topic in an area: read with its area.
+  forum_topic
 
   @@map("resource_type")
 }
@@ -578,6 +595,8 @@ enum MediaPurpose {
   logo
   /// The picture of a product on its card (F-91, Bild 3).
   product_image
+  /// A picture of a forum topic (F-94), sent by a fan or the team.
+  forum_image
 
   @@map("media_purpose")
 }
@@ -655,6 +674,8 @@ model Media {
   attachment   MessageAttachment?
   /// Sent with a broadcast (F-93).
   broadcast    Broadcast?
+  /// A picture of a forum topic (F-94).
+  forumTopics  ForumTopicMedia[]
   /// The picture and the sound of a page's stream alerts (section 25).
   alertImageOf StreamAlertSettings[] @relation("StreamAlertImage")
   alertSoundOf StreamAlertSettings[] @relation("StreamAlertSound")
@@ -1859,6 +1880,245 @@ model BroadcastRecipient {
   @@index([userId, createdAt])
   @@index([creatorId])
   @@map("broadcast_recipients")
+}
+
+// ── Forum (BAUPLAN §31 part 6a, PRD FO-1 to FO-6, M-13, F-94) ────────────
+
+/// Who may read an area, start a topic in it or answer there (FO-2), from
+/// the widest: everyone (to write: everyone signed in), the followers (any
+/// tier), the members (any paid tier), some paid tiers.
+enum ForumAudience {
+  public
+  followers
+  members
+  tiers
+
+  @@map("forum_audience")
+}
+
+/// What a topic shows (FO-3); videos wait for the video service (F-22).
+enum ForumTopicKind {
+  text
+  image
+  link
+  poll
+
+  @@map("forum_topic_kind")
+}
+
+/// An area of a page's forum, «Bereich» (FO-1). Starting and answering are
+/// never open to more people than reading (packages/domain, forumAccessProblem).
+model Forum {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  creatorId     String        @map("creator_id") @db.Uuid
+  /// 1 to 60 characters, one line (check constraint).
+  name          String
+  /// Up to 300 characters, one line; empty without one (check constraint).
+  description   String        @default("")
+  /// Its place in the list of areas, from 0.
+  position      Int
+  readAudience  ForumAudience @map("read_audience")
+  /// The paid tiers of the audience `tiers`; empty otherwise (check constraint).
+  readTierIds   String[]      @default([]) @map("read_tier_ids") @db.Uuid
+  startAudience ForumAudience @map("start_audience")
+  startTierIds  String[]      @default([]) @map("start_tier_ids") @db.Uuid
+  replyAudience ForumAudience @map("reply_audience")
+  replyTierIds  String[]      @default([]) @map("reply_tier_ids") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator      @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topics  ForumTopic[]
+
+  @@unique([creatorId, id])
+  @@index([creatorId, position])
+  @@map("forums")
+}
+
+/// A topic in an area (FO-3). Counts and ranks follow its answers and votes
+/// (triggers). Deleting keeps the row without its words, so that votes and
+/// answers keep their place; a deleted topic is shown to nobody.
+model ForumTopic {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  creatorId   String         @map("creator_id") @db.Uuid
+  forumId     String         @map("forum_id") @db.Uuid
+  /// The person who wrote it; with `asCreator` someone of the team.
+  authorId    String         @map("author_id") @db.Uuid
+  /// Written by the team under the name of the page (FO-9).
+  asCreator   Boolean        @map("as_creator")
+  kind        ForumTopicKind
+  /// 1 to 120 characters, one line (check constraint); null exactly once deleted.
+  title       String?
+  /// Up to 8000 characters, \n line breaks; a text topic needs one (check
+  /// constraint). Null exactly once deleted.
+  body        String?
+  /// The address of a link topic, http or https (check constraint); never
+  /// fetched by the server.
+  linkUrl     String?        @map("link_url")
+  /// Answers not deleted (trigger).
+  replyCount  Int            @default(0) @map("reply_count")
+  lastReplyAt DateTime?      @map("last_reply_at") @db.Timestamptz(3)
+  /// Votes up and down, their difference, and the ranks of «Beliebt» and
+  /// «Umstritten» (packages/domain, popularRank and controversy; trigger).
+  votesUp     Int            @default(0) @map("votes_up")
+  votesDown   Int            @default(0) @map("votes_down")
+  score       Int            @default(0)
+  popularRank Float          @default(0) @map("popular_rank")
+  controversy Float          @default(0)
+  /// Deleted by its author or with the account; final.
+  removedAt   DateTime?      @map("removed_at") @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator   Creator           @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  forum     Forum             @relation(fields: [forumId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  author    User              @relation("ForumTopicAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  media     ForumTopicMedia[]
+  options   ForumPollOption[]
+  pollVotes ForumPollVote[]
+  replies   ForumReply[]
+  votes     ForumTopicVote[]
+
+  @@unique([creatorId, id])
+  @@index([forumId, createdAt])
+  @@index([creatorId, createdAt])
+  @@index([authorId])
+  @@map("forum_topics")
+}
+
+/// The pictures of a picture topic, 1 to 10, in their order (FO-3). A
+/// picture belongs to one topic and was sent for the forum by its author
+/// (trigger).
+model ForumTopicMedia {
+  topicId   String   @map("topic_id") @db.Uuid
+  mediaId   String   @map("media_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic   ForumTopic @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  media   Media      @relation(fields: [mediaId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([topicId, mediaId])
+  @@unique([topicId, position])
+  @@unique([mediaId])
+  @@index([creatorId])
+  @@map("forum_topic_media")
+}
+
+/// An answer of a poll topic, 2 to 10 (FO-3); only topics of kind poll (trigger).
+model ForumPollOption {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  topicId   String   @map("topic_id") @db.Uuid
+  position  Int
+  /// 1 to 100 characters, one line (check constraint).
+  label     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator         @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic   ForumTopic      @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  votes   ForumPollVote[]
+
+  @@unique([topicId, position])
+  @@unique([id, topicId, creatorId])
+  @@index([creatorId])
+  @@map("forum_poll_options")
+}
+
+/// One vote per person and poll; it can be changed.
+model ForumPollVote {
+  topicId   String   @map("topic_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  optionId  String   @map("option_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator         @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic   ForumTopic      @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  option  ForumPollOption @relation(fields: [optionId, topicId, creatorId], references: [id, topicId, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  user    User            @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([topicId, userId])
+  @@index([optionId])
+  @@index([userId])
+  @@index([creatorId])
+  @@map("forum_poll_votes")
+}
+
+/// An answer in a topic (FO-5): to the topic (depth 0) or to another answer
+/// of the same topic, one level deeper, down to depth 20 (trigger). Deleting
+/// keeps the row without its text, so that the answers to it keep their place.
+model ForumReply {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  creatorId  String    @map("creator_id") @db.Uuid
+  topicId    String    @map("topic_id") @db.Uuid
+  parentId   String?   @map("parent_id") @db.Uuid
+  depth      Int       @db.SmallInt
+  authorId   String    @map("author_id") @db.Uuid
+  asCreator  Boolean   @map("as_creator")
+  /// 1 to 2000 characters, \n line breaks (check constraint); null exactly
+  /// once deleted.
+  body       String?
+  /// Answers to it that are not deleted (trigger).
+  replyCount Int       @default(0) @map("reply_count")
+  votesUp    Int       @default(0) @map("votes_up")
+  votesDown  Int       @default(0) @map("votes_down")
+  score      Int       @default(0)
+  removedAt  DateTime? @map("removed_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic   ForumTopic       @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  author  User             @relation("ForumReplyAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  parent  ForumReply?      @relation("ForumReplyAnswers", fields: [parentId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  answers ForumReply[]     @relation("ForumReplyAnswers")
+  votes   ForumReplyVote[]
+
+  @@unique([creatorId, id])
+  @@index([topicId, parentId, createdAt])
+  @@index([parentId, creatorId])
+  @@index([authorId])
+  @@map("forum_replies")
+}
+
+/// A vote on a topic (FO-4): +1 or -1 (check constraint), one per person.
+model ForumTopicVote {
+  topicId   String   @map("topic_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  value     Int      @db.SmallInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic   ForumTopic @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  user    User       @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([topicId, userId])
+  @@index([userId])
+  @@index([creatorId])
+  @@map("forum_topic_votes")
+}
+
+/// A vote on an answer (FO-4): +1 or -1 (check constraint), one per person.
+model ForumReplyVote {
+  replyId   String   @map("reply_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  value     Int      @db.SmallInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reply   ForumReply @relation(fields: [replyId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  user    User       @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([replyId, userId])
+  @@index([userId])
+  @@index([creatorId])
+  @@map("forum_reply_votes")
 }
 
 enum NotificationKind {

@@ -209,9 +209,9 @@ function Choices() {
                 readOnly
               />
               <SwitchRow
-                label={t('onboarding.areas.forumName')}
+                label={t('onboarding.areas.coursesName')}
                 description={t('onboarding.areas.laterText', {
-                  text: t('onboarding.areas.forumText'),
+                  text: t('onboarding.areas.coursesText'),
                 })}
                 note={t('onboarding.areas.later')}
                 noteTone="later"

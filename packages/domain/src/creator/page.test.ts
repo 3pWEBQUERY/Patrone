@@ -38,7 +38,7 @@ import {
   type PageSection,
 } from './page';
 
-const empty = { about: '', tiers: 0, posts: 0, products: 0, faq: 0 };
+const empty = { about: '', tiers: 0, posts: 0, products: 0, faq: 0, forums: 0 };
 
 describe('sections of the page', () => {
   it('knows the sections of the template in their default order', () => {
@@ -65,13 +65,14 @@ describe('sections of the page', () => {
     expect(isOwnSection('about')).toBe(false);
   });
 
-  it('opens every section but courses, the forum (F-03) and «Termine» (F-05)', () => {
+  it('opens every section but courses (F-03) and «Termine» (F-05)', () => {
     expect(PAGE_SECTIONS.filter(isSectionOpen)).toEqual([
       'about',
       'membership',
       'posts',
       'shop',
       'tips',
+      'forum',
       'faq',
     ]);
   });
@@ -111,8 +112,8 @@ describe('sections of the page', () => {
       'about',
     ]);
     expect(sectionsOn([], on([]))).toEqual(['about']);
-    // Areas of a later stage never put their section there.
-    expect(sectionsOn([], on(['courses', 'forum']))).toEqual(['about']);
+    // Areas of a later stage never put their section there; the forum came (F-94).
+    expect(sectionsOn([], on(['courses', 'forum']))).toEqual(['about', 'forum']);
   });
 
   it('puts the FAQ there by the page’s own switch, where the creator moved it (F-05)', () => {
@@ -261,6 +262,7 @@ describe('what fans see', () => {
     expect(isVisibleForFans('tips', empty)).toBe(true);
     expect(isVisibleForFans('courses', { ...empty, tiers: 3 })).toBe(false);
     expect(isVisibleForFans('forum', empty)).toBe(false);
+    expect(isVisibleForFans('forum', { ...empty, forums: 1 })).toBe(true);
   });
 
   it('shows the FAQ once it has a question, and «Termine» never (F-05)', () => {

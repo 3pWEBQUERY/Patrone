@@ -603,7 +603,9 @@ export type FanSection =
       /** The longest message a fan may send along with a tip. */
       readonly messageMaxLength: number;
     }
-  | { readonly kind: 'faq'; readonly entries: readonly FaqEntry[] };
+  | { readonly kind: 'faq'; readonly entries: readonly FaqEntry[] }
+  /** The forum (F-94): its topics load in the browser, as the viewer may read them. */
+  | { readonly kind: 'forum'; readonly forums: number };
 
 export interface PublicPageView {
   readonly creatorId: string;

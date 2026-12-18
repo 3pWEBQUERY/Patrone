@@ -85,7 +85,7 @@ export function isPageSection(value: string): value is PageSection {
 
 /**
  * Whether a creator can put the section on the page: «Über mich» and the FAQ
- * always; courses and the forum (F-03) and «Termine» (F-05) come later.
+ * always; courses (F-03) and «Termine» (F-05) come later.
  */
 export function isSectionOpen(section: PageSection): boolean {
   if (LATER_SECTIONS.has(section)) return false;
@@ -297,6 +297,8 @@ export interface FanContent {
   readonly products: number;
   /** Questions of the FAQ. */
   readonly faq: number;
+  /** Areas of the forum (F-94); a locked one counts, its titles are shown. */
+  readonly forums: number;
 }
 
 /**
@@ -317,8 +319,9 @@ export function isVisibleForFans(section: PageSection, content: FanContent): boo
       return true;
     case 'faq':
       return content.faq > 0;
-    case 'courses':
     case 'forum':
+      return content.forums > 0;
+    case 'courses':
     case 'events':
       return false;
   }
