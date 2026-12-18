@@ -127,6 +127,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-91~~ | ~~Seite und Fan-Ansicht nach den Bildern vom 17.12.2026~~ | – | – | beantwortet |
 | ~~F-92~~ | ~~Aktionen: Rabattcodes, Probezeit, Gratis-Monat~~ | – | – | beantwortet |
 | ~~F-93~~ | ~~Rundnachricht: Weg, Empfänger, Schalter im Editor~~ | – | – | beantwortet |
+| ~~F-94~~ | ~~Forum: Umfang, Sortierung, Kennzeichen, Moderatoren~~ | – | – | beantwortet |
 
 ---
 
@@ -1766,3 +1767,16 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   3. **Schalter im Editor:** «Ersetzt E-Mail-Versand». Beim Veröffentlichen geht eine Rundnachricht an alle, die den Beitrag lesen dürfen, mit frühem Zugang gestaffelt. Sie ersetzt «Als E-Mail senden» im Studio.
   4. **Grenzen:** «Höchstens 3, einstellbar» (`BROADCASTS_PER_DAY`), mit dem Verlauf in «Community».
 - **Umsetzung:** BAUPLAN Abschnitt 31, Teil 5b.
+
+### ~~F-94 Forum: Umfang, Sortierung, Kennzeichen, Moderatoren~~
+- **Frage:** Was vom Forum (PRD FO-1 bis FO-17, M-13) wird in Teil 6 von Abschnitt 31 gebaut, welche Filter hat die Themenliste, was sind die Schilder an den Themen, und wer moderiert?
+- **Hintergrund:**
+  - Das Bild «Community, Forum» vom 16.12.2026 zeigt Bereiche mit Zahl der Themen und Schloss, die Filter «Beliebt, Neu, Unbeantwortet», Themen mit Wertung, Schildern («Ankündigung», «Frage», «Zeig deine Arbeit», «Feedback», «Gemeldet»), Autor, Stufe und Zahl der Kommentare, dazu die Karten «Moderation» (Meldungen, automatischer Filter, Prüfung des ersten Beitrags neuer Mitglieder, Moderatoren) und «Regeln».
+  - Die PRD sortiert nach «Angesagt, Neu, Beste (Tag, Woche, Monat, gesamt), Umstritten» (FO-6). Nur eines der Schilder ist zugleich ein Bereich. Moderatoren ernennen (FO-14) und das Team mit Rollen (ST-9) kommen laut Plan erst mit Teil 8.
+  - Videos hängen am Video-Dienst (F-22).
+- **Antworten (Alexander, 18.12.2026, im Chat):** alle vier wie vorgeschlagen.
+  1. **Umfang:** «In drei Stücken». 6a: Bereiche mit Zugriff je Stufe für Lesen, Themen erstellen und Antworten; Themen als Text, Bild, Link und Umfrage (Video erst mit F-22); verschachtelte Antworten; Wertungen; Milchglas für gesperrte Bereiche (M-13); Fan-Ansicht. 6b: Moderation, Regeln, Kennzeichen, Anpinnen, Ankündigung, Thema sperren, als beantwortet markieren. 6c: Folgen, Mitteilungen, Suche, Erwähnungen. Später: Verkauf einzelner Themen (FO-16) und Ansehen mit Rangliste (FO-10).
+  2. **Sortierung:** «Bild plus PRD». Chips wie auf dem Bild (Beliebt, Neu, Unbeantwortet), daneben eine Auswahl für «Beste» (Tag, Woche, Monat, gesamt) und «Umstritten».
+  3. **Kennzeichen:** «Eigene Kennzeichen». Der Creator legt Kennzeichen an, wer ein Thema erstellt, wählt eines; «Ankündigung» setzt nur das Team; Filter nach Kennzeichen (FO-7).
+  4. **Moderatoren:** «Team, mit Teil 8». Moderieren kann, wer zum Team der Seite gehört; die Rolle «Moderation» kommt mit Teil 8, bis dahin moderieren der Creator und das bestehende Team.
+- **Umsetzung:** BAUPLAN Abschnitt 31, Teil 6 (6a, 6b, 6c).

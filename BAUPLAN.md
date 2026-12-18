@@ -2430,7 +2430,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   3. **Beitrag bearbeiten** in drei Spalten mit Vorschau für Handy und Desktop, Stärke des Milchglases und sichtbarer Anfang. PRD M-1 ff.
   4. **Aktionen:** Rabattcodes, Probezeit, Gratis-Monat schenken. PRD E-10.
   5. **Früher Zugang und Rundnachricht** an Mitglieder und Segmente. PRD V-10, D-5. Geteilt in 5a (früher Zugang für höhere Stufen) und 5b (Rundnachricht, Regeln in F-93).
-  6. **Forum:** Bereiche, Themen, Antworten, Wertungen, Zugriff je Stufe, Moderation, Regeln, Milchglas für gesperrte Bereiche. PRD FO-1 ff., M-13.
+  6. **Forum:** Bereiche, Themen, Antworten, Wertungen, Zugriff je Stufe, Moderation, Regeln, Milchglas für gesperrte Bereiche. PRD FO-1 ff., M-13. Geteilt in 6a (Bereiche mit Zugriff je Stufe, Themen, verschachtelte Antworten, Wertungen, Milchglas, Fan-Ansicht), 6b (Moderation, Regeln, Kennzeichen, Anpinnen, Ankündigung, Sperren, Beantwortet) und 6c (Folgen, Mitteilungen, Suche, Erwähnungen); Regeln in F-94. Später: FO-16, FO-10.
   7. **Kanäle** je Stufe mit Threads, Reaktionen und Moderation. PRD C-1 bis C-3.
   8. **Team mit Rollen:** Redaktion, Moderation, Postfach, Finanzen; Einladen. PRD ST-9.
   9. **Live:** Streams planen, nächste Streams, Stream-Ziel; Twitch, YouTube und Kick verknüpfen gegen einen Nachbau, Abos abgleichen. PRD SW-2, SW-4, SA-1 bis SA-6, E-11. Freischalten wartet auf Alexanders Entwickler-Apps (PRD Abschnitt 2).
