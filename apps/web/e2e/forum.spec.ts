@@ -965,4 +965,96 @@ test.describe('Forum (F-94, F-95)', () => {
     );
     await fan.page.context().close();
   });
+
+  test('fans search the forum, only where they may read (Teil 6c-2, F-96)', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const viewport = page.viewportSize();
+    const scene = await membershipScene(page, 'forum-search');
+    const { creator } = scene;
+    const team = headersOf(creator);
+    const on = await page.request.put(`/v1/creators/${creator.creatorId}/areas/forum`, {
+      headers: team,
+      data: { on: true },
+    });
+    expect(on.status(), 'forum on').toBe(200);
+    const open = { audience: 'public', tierIds: [] };
+    const followers = { audience: 'followers', tierIds: [] };
+    const backstage = { audience: 'tiers', tierIds: [scene.backstage.id] };
+    const areaIds: Record<string, string> = {};
+    for (const area of [
+      { name: 'Allgemein', access: { read: open, start: followers, reply: followers } },
+      { name: 'Backstage', access: { read: backstage, start: backstage, reply: backstage } },
+    ]) {
+      const made = await page.request.post(`/v1/creators/${creator.creatorId}/studio/forums`, {
+        headers: team,
+        data: { ...area, description: '' },
+      });
+      expect(made.status(), `POST forum ${area.name}`).toBe(201);
+      areaIds[area.name] = ((await made.json()) as { id: string }).id;
+    }
+    const startTopic = async (forumId: string | undefined, title: string, body: string) => {
+      const made = await page.request.post(`/v1/creators/${creator.creatorId}/forum/topics`, {
+        headers: team,
+        data: { forumId, kind: 'text', title, body },
+      });
+      expect(made.status(), `POST topic ${title}`).toBe(201);
+      return ((await made.json()) as { id: string }).id;
+    };
+    await startTopic(areaIds.Allgemein, 'Welches Licht?', 'Ich habe nur ein Fenster.');
+    const camera = await startTopic(areaIds.Allgemein, 'Kamera fürs Streamen', 'Spiegellos?');
+    const answered = await page.request.post(
+      `/v1/creators/${creator.creatorId}/forum/topics/${camera}/replies`,
+      { headers: team, data: { body: 'Am Abend hilft ein Ringlicht.' } },
+    );
+    expect(answered.status(), 'answer').toBe(201);
+    await startTopic(areaIds.Backstage, 'Licht im Backstage', 'Nur für Backstage.');
+
+    // ── A member of «Fan», not of «Backstage» ────────────────────────────
+    const fanPerson = await newPerson(browser, 'forum-search-fan', viewport);
+    const fan = await personOn(fanPerson.page);
+    await makeFan(fan.userId, creator.creatorId, scene.fan.id);
+    await fan.page.goto(`${pageOrigin(creator.address)}/forum`);
+    const cards = fan.page.locator('article[data-topic]');
+    await expect(cards).toHaveCount(3);
+    const field = fan.page.getByRole('searchbox', { name: 'Forum durchsuchen' });
+    await field.fill('licht');
+    await field.press('Enter');
+    // The locked area's title is in the list, but the search finds nothing there.
+    await expect(cards).toHaveCount(1);
+    await expect(topicCard(fan.page, 'Welches Licht?')).toBeVisible();
+    await expect(fan.page.getByRole('status').filter({ hasText: '1 Thema gefunden.' })).toHaveCount(
+      1,
+    );
+    await expectNoBlockingFindings(fan.page);
+    // Found by an answer.
+    await field.fill('Ringlicht');
+    await fan.page
+      .locator('[data-forum-search]')
+      .getByRole('button', { name: 'Suchen', exact: true })
+      .click();
+    await expect(cards).toHaveCount(1);
+    await expect(topicCard(fan.page, 'Kamera fürs Streamen')).toBeVisible();
+
+    // In «Backstage»: nothing to find.
+    await area(fan.page, 'Backstage').click();
+    const inArea = fan.page.getByRole('searchbox', { name: '«Backstage» durchsuchen' });
+    await inArea.fill('licht');
+    await inArea.press('Enter');
+    await expect(fan.page.locator('[data-forum-empty]')).toHaveText(
+      'Keine Themen mit «licht» in «Backstage». Versuch es mit anderen Wörtern oder in «Alle Themen».',
+    );
+    await expect(cards).toHaveCount(0);
+    await expectNoBlockingFindings(fan.page);
+    await fan.page.getByRole('button', { name: 'Suche löschen' }).click();
+    await expect(inArea).toBeFocused();
+    await expect(topicCard(fan.page, 'Licht im Backstage')).toHaveAttribute('data-locked', 'true');
+
+    // In all areas again, with no words: everything.
+    await fan.page.getByRole('button', { name: 'Alle Themen' }).click();
+    await expect(cards).toHaveCount(3);
+    await fan.page.context().close();
+  });
 });

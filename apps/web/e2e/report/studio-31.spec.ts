@@ -766,5 +766,19 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     fullPage: true,
     caret: 'initial',
   });
+  // Part 6c-2: the search, found in an answer.
+  await asker.page.getByRole('button', { name: 'Alle Themen' }).click();
+  const search = asker.page.getByRole('searchbox', { name: 'Forum durchsuchen' });
+  await search.fill('Ringlicht');
+  await search.press('Enter');
+  await expect(asker.page.locator('article[data-topic]')).toHaveCount(1);
+  await asker.page.waitForTimeout(400);
+  await asker.page.screenshot({
+    path: `${out}forum-suche-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
   await asker.page.context().close();
 });

@@ -339,12 +339,16 @@ export const forumPaths = {
       period: BestPeriod;
       /** The viewer's own list, «Gefolgt» or «Gespeichert»: no area, label or order. */
       list?: ForumTopicList | null;
+      /** The words searched for (F-96 point 3); empty for none. */
+      q?: string;
       cursor?: string | null;
     },
   ) => {
     const params = new URLSearchParams();
+    const q = query.q?.trim() ?? '';
     if (query.list !== undefined && query.list !== null) {
       params.set('list', query.list);
+      if (q !== '') params.set('q', q);
       if (query.cursor !== undefined && query.cursor !== null) params.set('cursor', query.cursor);
       return `/v1/creators/${creatorId}/forum/topics?${params.toString()}`;
     }
@@ -352,6 +356,7 @@ export const forumPaths = {
     if (query.label !== undefined && query.label !== null) params.set('label', query.label);
     params.set('order', query.order);
     if (query.order === 'best') params.set('period', query.period);
+    if (q !== '') params.set('q', q);
     if (query.cursor !== undefined && query.cursor !== null) params.set('cursor', query.cursor);
     return `/v1/creators/${creatorId}/forum/topics?${params.toString()}`;
   },

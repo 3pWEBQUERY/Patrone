@@ -91,6 +91,8 @@ import {
   type ReplyOrder,
   type TopicKind,
   type TopicOrder,
+  SEARCH_MAX_LENGTH,
+  searchTerms,
 } from '@aera/domain';
 import { PICTURE_TYPES, maxBytes } from '@aera/media';
 import { uploadKey, type Storage } from '@aera/storage';
@@ -444,8 +446,19 @@ const topicsQuery = z.object({
    * «Gespeichert», last saved first. The order and period do not apply.
    */
   list: z.enum(FORUM_TOPIC_LISTS).optional(),
+  /**
+   * The search (F-96 point 3): topics with every word in their title, text
+   * or answers, in the areas the reader may read; a locked area finds nothing.
+   */
+  q: z.string().max(SEARCH_MAX_LENGTH).optional(),
   cursor: offsetCursor,
 });
+
+/**
+ * The most topics one search finds, newest first; the order chosen then
+ * sorts them. More hits than this would mean a search too broad to read.
+ */
+const FORUM_SEARCH_HITS_MAX = 1000;
 
 const followBody = z.object({ following: z.boolean() });
 const followView = z.object({ following: z.boolean() });
@@ -1714,7 +1727,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     async (request, reply) => {
       reply.header('cache-control', 'private, no-store');
       const { creatorId } = request.params;
-      const { forum, label, order, period, list, cursor } = request.query;
+      const { forum, label, order, period, list, q, cursor } = request.query;
       if (forum !== undefined && !isUuid(forum)) throw notFound();
       if (label !== undefined && !isUuid(label)) throw notFound();
       const reader = await readerOf(request, creatorId);
@@ -1727,11 +1740,24 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const offset = cursor === undefined ? 0 : Number(cursor);
       // The reader's own lists hold only what they may read.
       const readable = [...rights].filter(([, right]) => right.read.allowed).map(([id]) => id);
+      // A search looks only where the reader may read: the hits, and nothing else.
+      const terms = q === undefined ? [] : searchTerms(q);
+      const hits =
+        terms.length === 0
+          ? null
+          : await db.forumSearch.topics({
+              creatorId,
+              forumIds: readable,
+              terms,
+              readerId: reader.userId,
+              limit: FORUM_SEARCH_HITS_MAX,
+            });
       const shown = {
         removedAt: null,
         lockedAt: null,
         ...listedFor(reader),
         ...(label === undefined ? {} : { labelId: label }),
+        ...(hits === null ? {} : { id: { in: hits } }),
       };
       let rows: TopicRow[];
       if (list !== undefined) {
@@ -1765,7 +1791,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         rows = await reader.tenant.forumTopic.findMany({
           where: {
             ...shown,
-            forumId: { in: [...rights.keys()] },
+            forumId: { in: hits === null ? [...rights.keys()] : readable },
             ...(order === 'unanswered' ? { replyCount: 0 } : {}),
             ...(since === null ? {} : { createdAt: { gte: since } }),
           },

@@ -1356,3 +1356,151 @@ describe('following and saving topics (FO-12, F-96 point 1)', () => {
     expect(await s.tenant.forumTopicSave.count()).toBe(0);
   });
 });
+
+describe('the search over the forum (F-96 point 3)', () => {
+  const search = (s: Scene, terms: string[], extra: Partial<{ forumIds: string[] }> = {}) =>
+    ctx.db.forumSearch.topics({
+      creatorId: s.creatorId,
+      forumIds: extra.forumIds ?? [s.forum.id],
+      terms,
+      readerId: s.fan.id,
+      limit: 50,
+    });
+
+  it('finds every word in the title, the text or an answer, from the start of words', async () => {
+    const s = await scene();
+    const light = await topic(s, { title: 'Welches Licht?', body: 'Ich habe nur ein Fenster.' });
+    const camera = await topic(s, {
+      title: 'Kamera fürs Streamen',
+      body: 'Spiegellos oder nicht?',
+    });
+    await reply(s, camera.id, { body: 'Ein Ringlicht hilft am Abend.' });
+    expect(await search(s, ['licht'])).toEqual([light.id]);
+    expect((await search(s, ['fenst'])).sort()).toEqual([light.id]);
+    // «ringlicht» begins with «ring», not with «licht»; the words of a topic
+    // and its answers count together.
+    expect(await search(s, ['ring'])).toEqual([camera.id]);
+    expect(await search(s, ['kamera', 'abend'])).toEqual([camera.id]);
+    expect(await search(s, ['kamera', 'fenster'])).toEqual([]);
+    expect(await search(s, ['zürich'])).toEqual([]);
+    expect((await search(s, ['ich', 'nur'])).sort()).toEqual([light.id]);
+  });
+
+  it('leaves out what is deleted or waits, and other areas and pages', async () => {
+    const s = await scene();
+    const kept = await topic(s, { title: 'Presets teilen' });
+    const gone = await topic(s, { title: 'Presets verkaufen' });
+    await s.tenant.forumTopic.update({
+      where: { id: gone.id },
+      data: { removedAt: new Date(), title: null, body: null },
+    });
+    const other = await createUser(ctx.client);
+    const waiting = await s.tenant.forumTopic.create({
+      data: {
+        creatorId: s.creatorId,
+        forumId: s.forum.id,
+        authorId: other.id,
+        asCreator: false,
+        kind: 'text',
+        title: 'Presets gratis',
+        body: 'Im Shop.',
+        heldAt: new Date(),
+        heldReason: 'filter',
+      },
+    });
+    expect(await search(s, ['presets'])).toEqual([kept.id]);
+    // What waits is found by its author alone.
+    expect(
+      await ctx.db.forumSearch.topics({
+        creatorId: s.creatorId,
+        forumIds: [s.forum.id],
+        terms: ['gratis'],
+        readerId: other.id,
+        limit: 50,
+      }),
+    ).toEqual([waiting.id]);
+    expect(
+      await ctx.db.forumSearch.topics({
+        creatorId: s.creatorId,
+        forumIds: [s.forum.id],
+        terms: ['gratis'],
+        readerId: null,
+        limit: 50,
+      }),
+    ).toEqual([]);
+
+    // Answers deleted or waiting do not count either.
+    const deleted = await reply(s, kept.id, { body: 'Lightroom mobil geht auch.' });
+    await s.tenant.forumReply.update({
+      where: { id: deleted.id },
+      data: { removedAt: new Date(), body: null },
+    });
+    await s.tenant.forumReply.create({
+      data: {
+        creatorId: s.creatorId,
+        topicId: kept.id,
+        depth: 0,
+        authorId: other.id,
+        asCreator: false,
+        body: 'Lightroom im Shop.',
+        heldAt: new Date(),
+        heldReason: 'filter',
+      },
+    });
+    expect(await search(s, ['lightroom'])).toEqual([]);
+
+    // Only the areas named, only the page's own.
+    const closed = await s.tenant.forum.create({
+      data: {
+        creatorId: s.creatorId,
+        name: 'Atelier',
+        position: 1,
+        readAudience: 'members',
+        startAudience: 'members',
+        replyAudience: 'members',
+      },
+    });
+    await s.tenant.forumTopic.create({
+      data: {
+        creatorId: s.creatorId,
+        forumId: closed.id,
+        authorId: s.fan.id,
+        asCreator: false,
+        kind: 'text',
+        title: 'Presets im Atelier',
+        body: 'Nur für Mitglieder.',
+      },
+    });
+    expect(await search(s, ['presets'])).toEqual([kept.id]);
+    expect(await search(s, ['presets'], { forumIds: [] })).toEqual([]);
+    expect((await search(s, ['presets'], { forumIds: [s.forum.id, closed.id] })).length).toBe(2);
+    const elsewhere = await scene();
+    expect(await search(elsewhere, ['presets'], { forumIds: [s.forum.id] })).toEqual([]);
+  });
+
+  it('takes only words and ids, and keeps to its limit', async () => {
+    const s = await scene();
+    for (const n of [1, 2, 3]) await topic(s, { title: `Frage ${n}` });
+    expect(
+      await ctx.db.forumSearch.topics({
+        creatorId: s.creatorId,
+        forumIds: [s.forum.id, 'kein-bereich'],
+        terms: ['frage'],
+        readerId: null,
+        limit: 2,
+      }),
+    ).toHaveLength(2);
+    const bad = { creatorId: s.creatorId, forumIds: [s.forum.id], readerId: null, limit: 5 };
+    await expect(ctx.db.forumSearch.topics({ ...bad, terms: [] })).rejects.toThrow(RangeError);
+    await expect(ctx.db.forumSearch.topics({ ...bad, terms: ['a:*'] })).rejects.toThrow(RangeError);
+    await expect(ctx.db.forumSearch.topics({ ...bad, terms: ['frage'], limit: 0 })).rejects.toThrow(
+      RangeError,
+    );
+    await expect(
+      ctx.db.forumSearch.topics({ ...bad, terms: ['frage'], creatorId: 'x' }),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      ctx.db.forumSearch.topics({ ...bad, terms: ['frage'], readerId: 'x' }),
+    ).rejects.toThrow(RangeError);
+  });
+});

@@ -5001,6 +5001,17 @@
       "emptyFollowed": "You don't follow any topic yet. Starting a topic or answering in one follows it. Otherwise choose «Follow» in the topic.",
       "emptySaved": "Nothing saved yet. Choose «Save» in a topic to find it here again.",
       "newReplies": "{count, plural, one {# new answer} other {# new answers}}"
+    },
+    "search": {
+      "label": "Search the forum",
+      "labelArea": "Search «{name}»",
+      "placeholder": "Title, text, answers",
+      "action": "Search",
+      "clear": "Clear search",
+      "found": "{count, plural, =0 {No topics found.} one {# topic found.} other {# topics found.}}",
+      "foundMore": "More than {count} topics found.",
+      "empty": "No topics with «{query}». Try other words.",
+      "emptyArea": "No topics with «{query}» in «{name}». Try other words or «All topics»."
     }
   },
   "follow": {

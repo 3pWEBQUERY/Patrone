@@ -1295,3 +1295,60 @@ Gebaut nach F-96 Punkt 1 («Automatisch + Liste»), PRD FO-12.
   - Erster Lauf: 41 von 42 grün. Rot war `api` `broadcasts.test.ts` «sends three a day in Zurich, and again the next day» (429 statt 201). Das hat nichts mit 6c-1 zu tun, sondern mit dem Datum. Der Test stellt die Uhr der API auf den 18.12.2026, die Datenbank stempelte `created_at` aber mit der echten Zeit. Seit dem 19.12. lagen die drei Rundnachrichten deshalb im «nächsten Tag».
   - Behoben an der Wurzel: `broadcasts.write` nimmt den Zeitpunkt der API (`at`) und stempelt damit; Tag und Stempel kommen so von derselben Uhr. Neuer `db`-Test «stamps a broadcast by the caller’s clock when it gives one». Im Betrieb ändert sich nichts, dort gehen beide Uhren gleich.
   - Zweiter Lauf: 42 von 42 grün. `db` 721 Tests (Zweige 90.85 %), `api` 1287 Tests (Zweige 92.18 %), `web` 566 Tests. eslint, tsc und prettier grün.
+
+## Teil 6c-2: Forum, Suche (19.12.2026)
+
+Gebaut nach F-96 Punkt 3 («Nur Lesbares»), PRD FO-12.
+
+### Gebaut
+
+- **Datenbank** (Migration `20261219140000_forum_suche`): `forum_topics.search_text` aus Titel und Text, `forum_replies.search_text` aus dem Text, beide von Postgres erzeugt (Konfiguration «simple», wie bei den Beiträgen). Gelöschte Themen und Antworten haben keinen Text und damit keine Wörter.
+- **`packages/db/src/forum-search.ts`** (`db.forumSearch.topics`): eine gebundene Abfrage, gefiltert nach `creator_id`.
+  - Sie sucht nur in den Bereichen, die der Aufrufer nennt. Die API nennt nur die Bereiche, die die Person lesen darf (die eine Zugriffsprüfung).
+  - Ein Thema wird gefunden, wenn jedes Wort vom Wortanfang an im Titel, im Text oder in einer seiner Antworten steht. Die Wörter dürfen auf Thema und Antworten verteilt sein.
+  - Nicht gefunden wird, was gelöscht ist, was die Moderation gesperrt hat und was auf das Team wartet. Ausnahme: Was auf das Team wartet, findet die Person, die es geschrieben hat.
+- **API:** `GET …/forum/topics?q=…` (bis 100 Zeichen), mit Bereich, Kennzeichen, Sortierung und auch in «Gefolgt» und «Gespeichert». Eine Suche findet höchstens 1000 Themen, die neuesten; die gewählte Sortierung ordnet sie. Ohne Wörter (zum Beispiel «!!») wird nicht gesucht.
+- **Seite und Studio, Reiter «Forum»:**
+  - Über der Themenliste steht ein Suchfeld «Titel, Text, Antworten» mit «Suchen» und «Suche löschen», gebaut wie die Suche über Beiträge. Es heisst «Forum durchsuchen» oder ««{Bereich}» durchsuchen».
+  - Die Zahl der Treffer wird Screenreadern angesagt («1 Thema gefunden.»).
+  - Leer: «Keine Themen mit «…». Versuch es mit anderen Wörtern.», im Bereich mit dem Hinweis auf «Alle Themen».
+
+### Entscheide in diesem Teil
+
+- **Aus gesperrten Bereichen findet die Suche nichts, auch keinen Titel.** In der Liste ohne Suche zeigt ein gesperrter Bereich wie bisher Titel und Zahlen hinter Milchglas (M-13). Ein Treffer würde aber verraten, dass gesperrter Text das Wort enthält.
+- **Wörter dürfen über Thema und Antworten verteilt sein.** «Kamera Abend» findet ein Thema mit «Kamera» im Titel und «Abend» in einer Antwort.
+- **Die Suche bleibt beim Wechsel des Bereichs stehen** und sucht dort weiter. «Suche löschen» zeigt wieder alles.
+- **Umfrage-Optionen und Links** werden nicht durchsucht; F-96 nennt Titel, Text und Antworten.
+- **Kein eigener Index (GIN).** Die Beitragssuche hat auch keinen; Prisma kann solche Indizes nicht beschreiben und würde sie bei der nächsten Migration wieder löschen wollen. Bei grossen Foren lässt sich einer mit einer eigenen Migration nachziehen.
+
+### Fotos
+
+- `bilder/31-studio/forum-suche-1440-aera.jpg` und `-390-aera.jpg` (neu): «Ringlicht» findet die Frage über die Antwort des Teams.
+- `forum-fan-…` und `forum-gefolgt-…` neu aufgenommen, weil das Suchfeld jetzt über der Liste steht.
+
+### Tests
+
+- `db`: Block «the search over the forum (F-96 point 3)» mit 3 Tests:
+  - Wortanfänge in Titel, Text und Antwort; Wörter über Thema und Antwort verteilt.
+  - Gelöschtes und Wartendes zählt nicht, ausser für die Person, die es schrieb.
+  - Nur die genannten Bereiche und nur die eigene Seite.
+  - Ungültige Wörter, Kennungen und Grenzen werden abgelehnt.
+  - Nicht in der Datenbank geprüft: von der Moderation gesperrte Themen und Antworten. Sie lassen sich nur über `moderation_actions` sperren; die Bedingung ist dieselbe wie für Gelöschtes.
+- `api`: Block «the search (F-96 point 3)» mit 2 Tests:
+  - Ein Follower sieht den gesperrten Titel in der Liste, die Suche findet ihn nicht, auch nicht im gesperrten Bereich selbst. Ein Mitglied findet ihn.
+  - Ohne Anmeldung wird nur Öffentliches gefunden.
+  - Die Suche funktioniert mit Sortierung und in «Gefolgt»; «!!» sucht nicht; 101 Zeichen geben 400.
+  - Was wartet, findet nur die Person, die es schrieb.
+- Mandantenmatrix: zwei Suchproben mit den Wörtern aus A's Thema und A's Antwort, anonym, als B und als Fan ohne Zugang. tenancy 441 von 441.
+- `web`: `forum/model.test.ts` mit `q` in den Pfaden.
+- Browser `e2e/forum.spec.ts`, neuer Test «fans search the forum, only where they may read», bei 390 und 1440 px mit axe:
+  - Treffer über den Titel und über eine Antwort; der gesperrte Bereich findet nichts.
+  - Der Leerzustand im Bereich, «Suche löschen» mit Fokus zurück ins Feld, «Alle Themen».
+  - Erster Lauf grün.
+- `e2e/abnahme/seiten.ts`: ein neuer geprüfter Zustand, abnahme.test 4 von 4.
+- Fotolauf `report/studio-31`: 2 von 2.
+- Nicht neu geprüft: Firefox und WebKit (laufen in der CI).
+- Voller Lauf `turbo run lint typecheck test`, 42 Aufgaben: 41 grün. `db` 724 Tests (Zweige 91 %), `web` 566 Tests, eslint, tsc und prettier grün.
+  - Rot war in `api` nur die Architekturregel 4: Handgeschriebenes SQL braucht einen geprüften Eintrag, und `forum-search.ts` hatte noch keinen. Der Eintrag ist ergänzt (eine gebundene Abfrage, nach `creator_id` gefiltert, jedes Wort ein Parameter); danach `architecture.test` 8 von 8.
+  - Die übrigen 1288 Tests von `api` waren schon im vollen Lauf grün.
+  - Danach `api` noch einmal ganz: 1289 von 1289 (Zweige 92.19 %).

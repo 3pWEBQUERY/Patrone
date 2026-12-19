@@ -7,6 +7,7 @@ import { createOnboarding, type Onboarding } from './onboarding.js';
 import { createPages, type Pages } from './pages.js';
 import { createExchangeRateStore, type ExchangeRateStore } from './offers.js';
 import { createPostSearch, type PostSearchIndex } from './search.js';
+import { createForumSearch, type ForumSearchIndex } from './forum-search.js';
 import { createFans, type Fans } from './fans.js';
 import {
   createBroadcastAudiences,
@@ -83,6 +84,8 @@ export interface Database {
   readonly exchangeRates: ExchangeRateStore;
   /** The full-text search over one creator's posts (I-5). */
   readonly search: PostSearchIndex;
+  /** The search over a page's forum (F-96 point 3). */
+  readonly forumSearch: ForumSearchIndex;
   /** The creators a person is a fan of; for the one access check only. */
   readonly fans: Fans;
   /** The members of a creator for the studio; for the one access check only. */
@@ -170,6 +173,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     pages: createPages(client),
     exchangeRates: createExchangeRateStore(client),
     search: createPostSearch(client),
+    forumSearch: createForumSearch(client),
     fans: createFans(client),
     members: createMembers(client),
     broadcastAudience: createBroadcastAudiences(client),

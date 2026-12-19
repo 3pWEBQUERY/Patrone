@@ -9,6 +9,7 @@ import {
   pollOptionsProblem,
   REPLY_ORDERS,
   replyDepth,
+  SEARCH_MAX_LENGTH,
   replyProblem,
   singleLine,
   TOPIC_KINDS,
@@ -172,6 +173,9 @@ export function ForumBoard({
   // «Gefolgt» or «Gespeichert» in place of an area (F-96).
   const [list, setList] = useState<ForumTopicList | null>(null);
   const [label, setLabel] = useState<string | null>(null);
+  // The words searched for, and what is typed before «Suchen» (F-96 point 3).
+  const [query, setQuery] = useState('');
+  const [typed, setTyped] = useState('');
   const [order, setOrder] = useState<TopicOrder>('popular');
   const [period, setPeriod] = useState<BestPeriod>('all');
   const [topics, setTopics] = useState<TopicsView | null>(null);
@@ -205,18 +209,36 @@ export function ForumBoard({
   useEffect(() => {
     let current = true;
     void callApi<TopicsView>(
-      forumPaths.topics(creatorId, { forum: forumId, label, order, period, list, cursor: null }),
+      forumPaths.topics(creatorId, {
+        forum: forumId,
+        label,
+        order,
+        period,
+        list,
+        q: query,
+        cursor: null,
+      }),
     ).then((result) => {
       if (!current) return;
       setLoading(false);
-      if (result.ok) setTopics(result.data);
-      else setProblem(error(result.code));
+      if (result.ok) {
+        setTopics(result.data);
+        // What a search found, for those who do not see the list change.
+        if (query !== '') {
+          const count = result.data.topics.length;
+          setNote(
+            result.data.next === null
+              ? t('search.found', { count })
+              : t('search.foundMore', { count }),
+          );
+        }
+      } else setProblem(error(result.code));
     });
     return () => {
       current = false;
       setLoading(true);
     };
-  }, [creatorId, forumId, list, label, order, period, error, version]);
+  }, [creatorId, forumId, list, label, order, period, query, error, version, t]);
 
   // On the page's host a topic has its address; «Zurück» in the browser closes it.
   useEffect(() => {
@@ -259,6 +281,7 @@ export function ForumBoard({
         order,
         period,
         list,
+        q: query,
         cursor: topics.next,
       }),
     );
@@ -295,6 +318,9 @@ export function ForumBoard({
   const total = forums.forums.reduce((sum, forum) => sum + forum.topics, 0);
   const startable = forums.forums.filter((forum) => forum.start === null);
   const chosen = forumId === null ? null : (names.get(forumId) ?? null);
+  const searchId = `${creatorId}-forum-search`;
+  const searchLabel =
+    chosen === null ? t('search.label') : t('search.labelArea', { name: chosen.name });
 
   function choose(area: string | null, own: ForumTopicList | null) {
     setForumId(area);
@@ -454,6 +480,49 @@ export function ForumBoard({
           />
         ) : (
           <>
+            <form
+              role="search"
+              className={styles.search}
+              aria-label={searchLabel}
+              data-forum-search=""
+              onSubmit={(event) => {
+                event.preventDefault();
+                setQuery(typed.trim());
+              }}
+            >
+              <label htmlFor={searchId} className="sr-only">
+                {searchLabel}
+              </label>
+              <span className={styles.searchField}>
+                <Icon name="find" />
+                <input
+                  id={searchId}
+                  type="search"
+                  className={styles.searchInput}
+                  placeholder={t('search.placeholder')}
+                  maxLength={SEARCH_MAX_LENGTH}
+                  value={typed}
+                  onChange={(event) => setTyped(event.target.value)}
+                />
+                {typed !== '' && (
+                  <button
+                    type="button"
+                    className={styles.searchClear}
+                    aria-label={t('search.clear')}
+                    onClick={() => {
+                      setTyped('');
+                      setQuery('');
+                      document.getElementById(searchId)?.focus();
+                    }}
+                  >
+                    <Icon name="cross" />
+                  </button>
+                )}
+              </span>
+              <Button type="submit" variant="line" size="small">
+                {t('search.action')}
+              </Button>
+            </form>
             <div className={styles.tools}>
               {list !== null ? (
                 <h3 className={styles.listTitle} data-forum-list-title="">
@@ -531,8 +600,12 @@ export function ForumBoard({
               <p className={styles.note}>{t('loading')}</p>
             ) : topics.topics.length === 0 ? (
               <p className={styles.note} data-forum-empty="">
-                {list === 'followed'
-                  ? t('lists.emptyFollowed')
+                {query !== ''
+                  ? chosen === null
+                    ? t('search.empty', { query })
+                    : t('search.emptyArea', { query, name: chosen.name })
+                  : list === 'followed'
+                    ? t('lists.emptyFollowed')
                   : list === 'saved'
                     ? t('lists.emptySaved')
                     : startable.length > 0

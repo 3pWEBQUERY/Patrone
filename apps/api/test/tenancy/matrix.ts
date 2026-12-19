@@ -544,6 +544,9 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
           // The lists of A's fan, who follows and saved A's topic, are theirs alone.
           { method, url: `${base(world, creatorId)}/forum/topics?list=followed` },
           { method, url: `${base(world, creatorId)}/forum/topics?list=saved` },
+          // The search finds the words of A's members' area for no one else.
+          { method, url: `${base(world, creatorId)}/forum/topics?q=Geheimer%20Thementext` },
+          { method, url: `${base(world, creatorId)}/forum/topics?q=Geheime-Antwort` },
         ]),
     };
     entries[`${method} /v1/creators/:creatorId/forum/topics/:topicId`] = {

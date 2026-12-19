@@ -140,6 +140,28 @@ describe('the paths of the forum', () => {
         cursor: '20',
       }),
     ).toBe('/v1/creators/c/forum/topics?list=saved&cursor=20');
+    expect(
+      forumPaths.topics('c', {
+        forum: 'f',
+        order: 'new',
+        period: 'all',
+        q: '  Licht & Fenster ',
+        cursor: null,
+      }),
+    ).toBe('/v1/creators/c/forum/topics?forum=f&order=new&q=Licht+%26+Fenster');
+    expect(
+      forumPaths.topics('c', { forum: null, order: 'new', period: 'all', q: '   ', cursor: null }),
+    ).toBe('/v1/creators/c/forum/topics?order=new');
+    expect(
+      forumPaths.topics('c', {
+        forum: null,
+        order: 'new',
+        period: 'all',
+        list: 'saved',
+        q: 'licht',
+        cursor: null,
+      }),
+    ).toBe('/v1/creators/c/forum/topics?list=saved&q=licht');
     expect(forumPaths.follow('c', 't')).toBe('/v1/creators/c/forum/topics/t/follow');
     expect(forumPaths.save('c', 't')).toBe('/v1/creators/c/forum/topics/t/save');
     expect(forumPaths.seen('c', 't')).toBe('/v1/creators/c/forum/topics/t/seen');

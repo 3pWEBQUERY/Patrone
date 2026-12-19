@@ -2694,3 +2694,88 @@ describe('following and saving topics (FO-12, F-96 point 1)', () => {
     );
   });
 });
+
+describe('the search (F-96 point 3)', () => {
+  const titles = async (who: Identity, page: Page, query: string) =>
+    (await topics(who, page, query)).map((t) => t.title).sort();
+
+  it('finds by title, text and answers, only where the reader may read', async () => {
+    const page = await creator();
+    const open = await area(page, 'public', 'followers');
+    const atelier = await area(page, 'members', 'members');
+    const writer = await follower(page);
+    const light = await startTopic(writer.who, page, open, {
+      title: 'Welches Licht?',
+      body: 'Ich habe nur ein Fenster.',
+    });
+    const camera = await startTopic(writer.who, page, open, {
+      title: 'Kamera fürs Streamen',
+      body: 'Spiegellos oder nicht?',
+    });
+    await answer(page.who, page, camera.id, 'Am Abend hilft ein Ringlicht.');
+    await startTopic(page.who, page, atelier, {
+      title: 'Licht im Atelier',
+      body: 'Für Mitglieder.',
+    });
+
+    // The follower sees the locked title in the list, but the search finds
+    // nothing in a locked area, not even by its title.
+    expect(await titles(writer.who, page, '?order=new')).toEqual([
+      'Kamera fürs Streamen',
+      'Licht im Atelier',
+      'Welches Licht?',
+    ]);
+    expect(await titles(writer.who, page, '?q=Licht')).toEqual(['Welches Licht?']);
+    expect(await titles(writer.who, page, `?forum=${atelier}&q=licht`)).toEqual([]);
+    expect(await titles(ANONYMOUS, page, '?q=licht')).toEqual(['Welches Licht?']);
+    // Every word, each from its start, in the topic or one of its answers.
+    expect(await titles(writer.who, page, '?q=kamera%20abend')).toEqual(['Kamera fürs Streamen']);
+    expect(await titles(writer.who, page, '?q=ring')).toEqual(['Kamera fürs Streamen']);
+    expect(await titles(writer.who, page, '?q=kamera%20fenster')).toEqual([]);
+    // A member reads the atelier and finds it there.
+    const reader = await member(page);
+    expect(await titles(reader.who, page, '?q=licht')).toEqual([
+      'Licht im Atelier',
+      'Welches Licht?',
+    ]);
+    expect(await titles(reader.who, page, `?forum=${atelier}&q=licht`)).toEqual([
+      'Licht im Atelier',
+    ]);
+    // In the order chosen, and in the own lists.
+    expect((await topics(reader.who, page, '?q=licht&order=new')).map((t) => t.title)).toEqual([
+      'Licht im Atelier',
+      'Welches Licht?',
+    ]);
+    expect((await topics(writer.who, page, '?list=followed&q=fenster')).map((t) => t.id)).toEqual([
+      light.id,
+    ]);
+    // No words, no search: «!!» lists everything; too long is refused.
+    expect(await titles(writer.who, page, '?q=%21%21')).toHaveLength(3);
+    await refused(
+      writer.who,
+      'GET',
+      `${topicsUrl(page)}?q=${'a'.repeat(101)}`,
+      undefined,
+      400,
+      'validation_failed',
+    );
+  });
+
+  it('leaves out what waits for the team, except for its author', async () => {
+    const page = await creator();
+    const open = await area(page, 'public', 'followers');
+    await ok(page.who, 'PUT', `/v1/creators/${page.creatorId}/studio/forum/moderation`, {
+      filter: true,
+      words: ['Shop'],
+    });
+    const writer = await follower(page);
+    const held = await startTopic(writer.who, page, open, {
+      title: 'Presets im Shop',
+      body: 'Günstig.',
+    });
+    expect(held.held).toBe(true);
+    const other = await follower(page);
+    expect(await titles(other.who, page, '?q=presets')).toEqual([]);
+    expect(await titles(writer.who, page, '?q=presets')).toEqual(['Presets im Shop']);
+  });
+});

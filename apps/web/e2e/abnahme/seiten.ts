@@ -491,6 +491,12 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'forum.spec.ts',
         test: 'fans follow and save topics and see the new answers (Teil 6c-1, F-96)',
       },
+      {
+        state:
+          '«Forum»: the search with hits, nothing found in a locked area, «Suche löschen» (F-96)',
+        spec: 'forum.spec.ts',
+        test: 'fans search the forum, only where they may read (Teil 6c-2, F-96)',
+      },
     ],
   },
   {

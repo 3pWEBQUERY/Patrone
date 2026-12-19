@@ -5001,6 +5001,17 @@
       "emptyFollowed": "Du folgst noch keinem Thema. Wer ein Thema erstellt oder darin antwortet, folgt ihm. Sonst wähle «Folgen» im Thema.",
       "emptySaved": "Noch nichts gespeichert. Wähle «Speichern» in einem Thema, um es hier wiederzufinden.",
       "newReplies": "{count, plural, one {# neue Antwort} other {# neue Antworten}}"
+    },
+    "search": {
+      "label": "Forum durchsuchen",
+      "labelArea": "«{name}» durchsuchen",
+      "placeholder": "Titel, Text, Antworten",
+      "action": "Suchen",
+      "clear": "Suche löschen",
+      "found": "{count, plural, =0 {Keine Themen gefunden.} one {# Thema gefunden.} other {# Themen gefunden.}}",
+      "foundMore": "Mehr als {count} Themen gefunden.",
+      "empty": "Keine Themen mit «{query}». Versuch es mit anderen Wörtern.",
+      "emptyArea": "Keine Themen mit «{query}» in «{name}». Versuch es mit anderen Wörtern oder in «Alle Themen»."
     }
   },
   "follow": {
