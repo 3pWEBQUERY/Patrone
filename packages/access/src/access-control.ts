@@ -248,6 +248,12 @@ export interface AccessControl {
    */
   hasPayingMembers(creatorId: string): Promise<boolean>;
   /**
+   * Everyone on the creator’s team, ordered by id; for
+   * telling the team that a fan named it with «@» (F-96 point 2). Server
+   * side only: no route hands the list out.
+   */
+  teamOf(creatorId: string): Promise<readonly string[]>;
+  /**
    * For each of these people, whether they may see all of a resource and its
    * card, as canAccess would answer each of them, and their role in the
    * creator's team; for the post e-mails (I-8). Rules and roles are read once.
@@ -995,6 +1001,11 @@ export function createAccessControl({
         tenant.tier.count({ where: { ...tiers, deletedAt: { not: null } } }),
       ]);
       return live + trashed > 0;
+    },
+
+    async teamOf(creatorId) {
+      if (!isUuid(creatorId)) return [];
+      return (await teamIdsOf(db.forCreator(creatorId))).sort();
     },
 
     async readersOf(creatorId, type, id, userIds) {

@@ -8,6 +8,8 @@ import {
   createPrismaClient,
   databaseFromClient,
   duePostMailings,
+  duePostNotices,
+  notePost,
   setPostRules,
   type Database,
   type PrismaClient,
@@ -32,6 +34,7 @@ import {
   sendMailing,
   startPostMailWorker,
   sweepPostMailings,
+  tellOfPost,
   type PostMailDeps,
   type QueuedJob,
 } from '../src/post-mail.js';
@@ -848,6 +851,109 @@ describe('a post in waves while early access runs (F-93 point 3)', () => {
   });
 });
 
+describe('the bell’s news of a post (F-97)', () => {
+  const bellOf = async (w: World, postId: string) =>
+    (
+      await db.forCreator(w.creatorId).bellItem.findMany({
+        where: { postId },
+        select: { userId: true, kind: true, at: true },
+        orderBy: { userId: 'asc' },
+      })
+    ).map((row) => row.userId);
+
+  it('tells who may read it whole now, the other tiers when early access ends', async () => {
+    const w = await world();
+    const silverTier = (
+      await client.tier.create({
+        data: { creatorId: w.creatorId, kind: 'paid', name: 'Silber', position: 2 },
+      })
+    ).id;
+    const silver = await person();
+    await grant(silver, w.creatorId, { type: 'tier', id: silverTier });
+    const { postId } = await mailing(w, {
+      rules: [
+        { kind: 'tiers', tierIds: [w.goldTier], availableFrom: null },
+        { kind: 'members', tierIds: [], availableFrom: null, afterHours: 48 },
+      ],
+    });
+    const tenant = db.forCreator(w.creatorId);
+    const went = new Date(clock.getTime() - HOUR);
+    expect(await notePost(tenant, { creatorId: w.creatorId, postId, at: went })).toBe(true);
+    const ends = new Date(went.getTime() + 48 * HOUR);
+    const ref = { creatorId: w.creatorId, postId };
+
+    const first = deps();
+    expect(await tellOfPost(first.deps, ref)).toEqual({ kind: 'told', readers: 3, nextAt: ends });
+    // Gold reads it, also who ended the e-mails; not the team, not a card.
+    expect(await bellOf(w, postId)).toEqual([w.member, w.ended, w.english].sort());
+    expect(first.sent.mailings).toEqual([
+      {
+        id: `notice_${postId}_${ends.getTime()}`,
+        data: { kind: 'notice', creatorId: w.creatorId, postId },
+        at: ends,
+      },
+    ]);
+    expect(await tellOfPost(deps().deps, ref)).toEqual({ kind: 'not_due' });
+    const due = async (at: Date) =>
+      (await duePostNotices(db, { now: at, limit: 10_000 })).map((row) => row.postId);
+    expect(await due(clock)).not.toContain(postId);
+    expect(await due(ends)).toContain(postId);
+
+    clock = ends;
+    const last = deps();
+    expect(await tellOfPost(last.deps, ref)).toEqual({ kind: 'told', readers: 1, nextAt: null });
+    expect(await bellOf(w, postId)).toEqual([w.member, w.ended, w.english, silver].sort());
+    expect(last.sent.mailings).toEqual([]);
+    expect(await tenant.postNotice.findUniqueOrThrow({ where: { postId } })).toMatchObject({
+      nextAt: null,
+      doneAt: ends,
+    });
+    expect(await tellOfPost(deps().deps, ref)).toEqual({ kind: 'told_before' });
+    // Saved again once told, it is no news.
+    expect(await notePost(tenant, { creatorId: w.creatorId, postId, at: clock })).toBe(false);
+  });
+
+  it('waits for a post to be live, and finds nothing for one never noted', async () => {
+    const w = await world();
+    const tenant = db.forCreator(w.creatorId);
+    const later = new Date(clock.getTime() + 2 * HOUR);
+    const scheduled = await mailing(w, { status: 'scheduled', publishAt: later });
+    const draft = await mailing(w, { status: 'draft' });
+    const deleted = await mailing(w, { deletedAt: clock });
+    for (const post of [draft, deleted]) {
+      await notePost(tenant, { creatorId: w.creatorId, postId: post.postId, at: clock });
+    }
+    await notePost(tenant, { creatorId: w.creatorId, postId: scheduled.postId, at: later });
+    const tell = (postId: string) => tellOfPost(deps().deps, { creatorId: w.creatorId, postId });
+    expect(await tell(scheduled.postId)).toEqual({ kind: 'not_due' });
+    expect(await tell(draft.postId)).toEqual({ kind: 'not_live' });
+    expect(await tell(deleted.postId)).toEqual({ kind: 'not_live' });
+    expect(await tell(randomUUID())).toEqual({ kind: 'gone' });
+    const swept = (await duePostNotices(db, { now: clock, limit: 10_000 })).map(
+      (row) => row.postId,
+    );
+    expect(swept).not.toContain(draft.postId);
+    expect(swept).not.toContain(deleted.postId);
+
+    // Rescheduled earlier, the time moves; the sweep and the processor tell of it then.
+    clock = later;
+    const { deps: d, sent } = deps();
+    await sweepPostMailings(d);
+    expect(sent.mailings.map((job) => job.data)).toContainEqual({
+      kind: 'notice',
+      creatorId: w.creatorId,
+      postId: scheduled.postId,
+    });
+    const process = postMailProcessor(d);
+    const job = {
+      id: 'x',
+      name: 'notice',
+      data: { kind: 'notice', creatorId: w.creatorId, postId: scheduled.postId },
+    } as unknown as Job;
+    expect(await process(job)).toEqual({ kind: 'told', readers: 3, nextAt: null });
+  });
+});
+
 describe('a broadcast of a page (F-93)', () => {
   const MEMBERS: BroadcastAudience = {
     group: 'members',
@@ -897,6 +1003,13 @@ describe('a broadcast of a page (F-93)', () => {
     expect(rows.map((row) => row.userId)).toEqual([w.member, w.ended, w.english].sort());
     expect(rows.filter((row) => !row.mail).map((row) => row.userId)).toEqual([w.english]);
     expect(rows.every((row) => (row.queuedAt !== null) === row.mail)).toBe(true);
+    // Each of them, also who ended the e-mails, finds it on the bell (F-96 point 2).
+    const bell = await db.forCreator(w.creatorId).bellItem.findMany({
+      where: { broadcastId },
+      select: { userId: true, kind: true },
+    });
+    expect(bell.map((row) => row.userId).sort()).toEqual([w.member, w.ended, w.english].sort());
+    expect(bell.every((row) => row.kind === 'broadcast')).toBe(true);
 
     expect(sent.emails.map((job) => job.id).sort()).toEqual(
       [

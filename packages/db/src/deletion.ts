@@ -125,6 +125,8 @@ interface Removed {
   readonly forumTopicFollows: number;
   /** Mentions of the person, and those in what they wrote, gone with its words. */
   readonly forumMentions: number;
+  /** What the bell told the person, and others of mentions that went (F-96). */
+  readonly bellItems: number;
   readonly forumTopicSaves: number;
   readonly guestAddresses: number;
   readonly exportsExpired: number;
@@ -330,16 +332,19 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
           const forumTopicFollows = await tx.forumTopicFollow.deleteMany({ where: { userId } });
           const forumTopicSaves = await tx.forumTopicSave.deleteMany({ where: { userId } });
           // Mentions of them, and those in what they wrote as a fan, whose
-          // words are gone; what the team wrote stays the page's.
-          const forumMentions = await tx.forumMention.deleteMany({
-            where: {
-              OR: [
-                { userId },
-                { authorId: userId, replyId: null, topic: { asCreator: false } },
-                { authorId: userId, reply: { asCreator: false } },
-              ],
-            },
+          // words are gone; what the team wrote stays the page's. The bell
+          // forgets them first, and everything it told this person.
+          const goneMentions = {
+            OR: [
+              { userId },
+              { authorId: userId, replyId: null, topic: { asCreator: false } },
+              { authorId: userId, reply: { asCreator: false } },
+            ],
+          };
+          const bellItems = await tx.bellItem.deleteMany({
+            where: { OR: [{ userId }, { mention: goneMentions }] },
           });
+          const forumMentions = await tx.forumMention.deleteMany({ where: goneMentions });
           const guestOrders = await tx.order.updateMany({
             where: { guestEmail: user.email },
             data: { guestEmail: null },
@@ -380,6 +385,7 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             forumTopicFollows: forumTopicFollows.count,
             forumTopicSaves: forumTopicSaves.count,
             forumMentions: forumMentions.count,
+            bellItems: bellItems.count,
             guestAddresses: guestOrders.count + guestMemberships.count,
             exportsExpired: exportsExpired.count,
             trashed,

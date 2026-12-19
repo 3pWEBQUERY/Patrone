@@ -542,8 +542,10 @@ export {
   createMailDirectory,
   dueBroadcasts,
   duePostMailings,
+  duePostNotices,
   type DueBroadcast,
   type DueMailing,
+  type DuePostNotice,
   type MailAddress,
   type MailDirectory,
 } from './mailings.js';
@@ -561,6 +563,24 @@ export {
   type MentionableQuery,
   type Mentionables,
 } from './forum-mentions.js';
+export {
+  BELL_READ_MAX,
+  bellKey,
+  createBell,
+  markConversationBellRead,
+  markTopicBellRead,
+  notePost,
+  ringForAnswer,
+  ringForBroadcast,
+  ringForInboxAnswer,
+  ringForMentions,
+  ringForWriting,
+  ringForPost,
+  type Bell,
+  type BellKind,
+  type BellRow,
+  type RungMention,
+} from './bell.js';
 export {
   answerConversation,
   blockFan,

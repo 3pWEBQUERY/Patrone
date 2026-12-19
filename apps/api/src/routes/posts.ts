@@ -5,6 +5,7 @@ import type { ApiConfig } from '@aera/config';
 import {
   glassColumns,
   loadPostRules,
+  notePost,
   setPollOptions,
   setPostCollections,
   setPostMedia,
@@ -244,9 +245,10 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
   }
 
   /**
-   * Puts a waiting e-mail of the post in the worker's queue for the time the
-   * post goes live. A failure is only logged: the worker's sweep finds the
-   * mailing once the post is live, and the post is saved either way.
+   * Puts a waiting e-mail of the post, and the bell's news of it (F-97), in
+   * the worker's queue for the time the post goes live. A failure is only
+   * logged: the worker's sweep finds both once the post is live, and the
+   * post is saved either way.
    */
   async function scheduleMailing(
     request: FastifyRequest,
@@ -257,8 +259,17 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
       where: { id: postId },
       select: { status: true, publishAt: true, mailing: { select: { id: true, state: true } } },
     });
-    if (row?.mailing?.state !== 'pending' || row.status === 'draft') return;
+    if (row === null || row.status === 'draft') return;
     const at = row.status === 'scheduled' && row.publishAt !== null ? row.publishAt : now();
+    // The bell tells of every post (F-97), with or without an e-mail.
+    if (await notePost(tenant, { creatorId: tenant.creatorId, postId, at })) {
+      try {
+        await postMails.notice({ creatorId: tenant.creatorId, postId }, at);
+      } catch (error) {
+        request.log.warn({ err: error, postId }, 'news of the post left for the sweep');
+      }
+    }
+    if (row.mailing?.state !== 'pending') return;
     try {
       await postMails.schedule({ creatorId: tenant.creatorId, mailingId: row.mailing.id }, at);
     } catch (error) {

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Display } from '@aera/ui';
 import { getTranslations } from 'next-intl/server';
 import { getNotificationChoices, requireSession } from '../../../auth/server';
+import { AccountBell } from '../../../components/account/AccountBell';
 import { AccountNav } from '../../../components/account/AccountNav';
 import { AuthShell } from '../../../components/auth/AuthShell';
 import styles from '../../../components/auth/auth.module.css';
@@ -23,7 +24,11 @@ export default async function NotificationsPage() {
     getTranslations('notifications'),
   ]);
   return (
-    <AuthShell surface="desk" nav={<AccountNav current="notifications" />}>
+    <AuthShell
+      surface="desk"
+      nav={<AccountNav current="notifications" />}
+      bell={<AccountBell session={session} />}
+    >
       <Display second={t('titleSecond')}>{t('title')}</Display>
       <p className={styles.lede}>{t('lede')}</p>
       <NotificationChoices csrfToken={session.csrfToken} choices={choices} />

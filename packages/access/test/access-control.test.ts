@@ -764,6 +764,15 @@ describe('fansOf, readersOf and fanOf', () => {
     expect(await control().fansOf(p.creatorId, { after: 'kaputt', limit: 10 })).toEqual([]);
   });
 
+  it('lists everyone on the team, and nobody of another page (F-96)', async () => {
+    const p = await people();
+    const other = await creator(`team-${randomUUID().slice(0, 8)}`);
+    // The schema has one role so far: the page's one owner.
+    expect(await control().teamOf(p.creatorId)).toEqual([p.ownerId]);
+    expect(await control().teamOf(other.creatorId)).toEqual([other.ownerId]);
+    expect(await control().teamOf('kaputt')).toEqual([]);
+  });
+
   it('answers for each person as canAccess would, for the post and its card', async () => {
     const p = await people();
     const readers = await control().readersOf(p.creatorId, 'post', p.post, [

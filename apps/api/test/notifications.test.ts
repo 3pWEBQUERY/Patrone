@@ -238,6 +238,45 @@ describe('the e-mail of a post', () => {
     expect(postMails.scheduled.at(-1)?.mailingId).toBe((await mailingOf(creatorId, draft.id))?.id);
   });
 
+  it('puts every post on the bell once it goes out, with or without an e-mail (F-97)', async () => {
+    const { who, creatorId } = await creator();
+    const base = `/v1/creators/${creatorId}/posts`;
+    const before = postMails.notices.length;
+    const draft = await ok<{ id: string }>(
+      who,
+      'POST',
+      base,
+      post({ email: false, status: 'draft' }),
+    );
+    expect(postMails.notices).toHaveLength(before);
+    const notice = () =>
+      db.forCreator(creatorId).postNotice.findUnique({ where: { postId: draft.id } });
+    expect(await notice()).toBeNull();
+
+    // Scheduled, the news waits for its time; moved, the time moves with it.
+    const at = new Date(clock.getTime() + 2 * HOUR);
+    await ok(
+      who,
+      'PUT',
+      `${base}/${draft.id}`,
+      post({ email: false, status: 'scheduled', publishAt: at.toISOString() }),
+    );
+    expect(postMails.notices.at(-1)).toEqual({ creatorId, postId: draft.id, at });
+    expect(await notice()).toMatchObject({ nextAt: at, doneAt: null });
+    await ok(who, 'PUT', `${base}/${draft.id}`, post({ email: false }));
+    expect(postMails.notices.at(-1)).toEqual({ creatorId, postId: draft.id, at: clock });
+    expect(await notice()).toMatchObject({ nextAt: clock, doneAt: null });
+
+    // Once told, saving it again is no news.
+    await db.forCreator(creatorId).postNotice.update({
+      where: { postId: draft.id },
+      data: { nextAt: null, doneAt: clock },
+    });
+    const told = postMails.notices.length;
+    await ok(who, 'PUT', `${base}/${draft.id}`, post({ email: false, title: 'Neu benannt' }));
+    expect(postMails.notices).toHaveLength(told);
+  });
+
   it('is taken back until it goes out, and a sent one stays sent', async () => {
     const { who, creatorId } = await creator();
     const base = `/v1/creators/${creatorId}/posts`;

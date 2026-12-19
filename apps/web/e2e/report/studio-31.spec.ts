@@ -655,7 +655,6 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
   );
   expect(held.status(), 'held answer').toBe(201);
   expect(((await held.json()) as { held: boolean }).held, 'held').toBe(true);
-  await other.page.context().close();
   const reported = await asker.page.request.post(
     `/v1/creators/${creator.creatorId}/forum/topics/${preset}/report`,
     { headers: fanHeaders, data: { ground: 'rules', description: 'Werbung für einen Shop.' } },
@@ -813,5 +812,21 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     quality: 80,
     caret: 'initial',
   });
+  // Part 6c-4a: Sarah's bell names the mention; the list opens under the head.
+  await other.page.goto(`${pageOrigin(creator.address)}/forum`);
+  const bell = other.page.getByRole('button', { name: /^Mitteilungen, \d+ neu$/ });
+  await bell.click();
+  const bellList = other.page.getByRole('region', { name: 'Mitteilungen' });
+  await expect(bellList).toContainText(
+    'hat dich in «Welche Kamera nutzt du für die Streams?» erwähnt',
+  );
+  await other.page.waitForTimeout(400);
+  await other.page.screenshot({
+    path: `${out}glocke-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
+  await other.page.context().close();
   await asker.page.context().close();
 });

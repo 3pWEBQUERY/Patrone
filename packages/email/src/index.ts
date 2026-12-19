@@ -43,6 +43,7 @@ export {
   newPostMail,
   broadcastMail,
   broadcastJobId,
+  postNoticeJobId,
   paymentsClosureJobId,
   paymentsTierClosureJobId,
   PAYMENTS_DELETED_ACCOUNTS_JOB_ID,

@@ -1442,3 +1442,118 @@ Gebaut nach F-96 Punkt 4 («Alle Mitglieder»), PRD FO-11.
   - Rot war der ältere Test «labels, rules, pins, closing and the chosen answer (Teil 6b-1)» bei 390 px. axe meldete «target-size» für den Stift «Fragen an uns bearbeiten».
   - Derselbe Fehler kam auch ohne die Änderungen von 6c-3 am Forum. Grund ist die Stelle, an der der Test prüft: Nach dem Öffnen des Themas lag der Stift halb unter der festen Leiste des Studios (32 px hoch, 9 px davon über dem Bildrand). axe zählt den verdeckten Teil nicht. Der Knopf selbst ist 32 × 32 px.
   - Der Test rollt jetzt vor der Prüfung nach oben, mit Kommentar. Danach 16 von 16.
+
+## Teil 6c-4a: Die Glocke (19.12.2026)
+
+Gebaut nach F-96 Punkt 2 («Alles schon jetzt») und F-97 («Jeder neue Beitrag»). Die gebündelte E-Mail fürs Forum folgt mit Teil 6c-4b.
+
+### Gebaut
+
+- **Datenbank:**
+  - Migration `20261219160000_glocke`: Tabelle `bell_items` mit Person, Seite, Art (`forum_reply`, `forum_mention`, `new_post`, `broadcast`, `inbox_answer`), Ziel, Zeitpunkt und gelesen am.
+  - Je Art passt genau ein Ziel (CHECK `bell_items_target_valid`), und «gelesen» liegt nie vor der Mitteilung (CHECK `bell_items_times_valid`).
+  - Antworten in einem gefolgten Thema bilden eine Zeile je Thema; eine neue Antwort macht sie wieder ungelesen und rückt sie nach oben.
+  - Migration `20261219170000_beitrag_glocke`: Tabelle `post_notices` mit genau einem Zustand je Beitrag, «fällig ab» oder «erledigt» (CHECK `post_notices_state_valid`).
+  - Bestehende Beiträge werden als erledigt eingetragen, geplante mit ihrem Zeitpunkt. So bekommt niemand nachträglich Mitteilungen über alte Beiträge.
+  - Die Löschung eines Kontos nimmt seine Zeilen mit.
+- **Wer eine Mitteilung bekommt** (`packages/db/src/bell.ts`):
+  - **Antwort:** Wer dem Thema folgt, ausser der Person, die schrieb.
+  - **Erwähnung:** Wen die Antwort oder das Thema nennt. Das Team bekommt eine Zeile unter dem Namen der Seite; jede Person im Team sieht sie.
+  - Zurückgehaltene Beiträge (6b-2b) melden sich erst, wenn das Team sie freigibt.
+  - **Neuer Beitrag** (F-97): jede Person, die den ganzen Beitrag lesen darf, nach der einen Zugriffsprüfung, ausser dem Team.
+    - Geplante Beiträge melden sich ab der Veröffentlichung.
+    - Bei frühem Zugang (5a) kommen die übrigen Stufen dazu, sobald er für sie endet.
+    - Das läuft im Worker. Dazu gibt es einen Job je Beitrag und Zeitpunkt; der Sweep holt verpasste nach (`duePostNotices`).
+  - **Rundnachricht:** jede empfangende Person, im selben Lauf wie das Postfach.
+  - **Antwort im Postfach:** der Fan, wenn das Team antwortet.
+- **Zugriff:** Neu ist `access.teamOf(creatorId)`. Es nennt das Team einer Seite für den Server; die Glocke liest `creator_members` nicht selbst (Regel 1).
+- **API:**
+  - `GET /v1/me/bell` liefert `{unread, items}`. Das sind alle ungelesenen Mitteilungen, aufgefüllt mit gelesenen bis 20. Die Antwort wird nicht zwischengespeichert.
+  - Vor der Ausgabe prüft die Glocke jede Zeile erneut über die eine Zugriffsprüfung: ob die Seite sichtbar ist, ob Thema oder Beitrag lesbar ist und ob das Postfach-Gespräch noch besteht.
+    - Was die Person nicht mehr lesen darf, fällt weg, auch der Titel.
+    - Eine Erwähnung, deren Text entfernt wurde, fällt ebenfalls weg.
+  - `POST /v1/me/bell/read` mit `{all: true}` oder `{ids}` (1 bis 100).
+  - Gelesen wird auch beim Lesen selbst:
+    - Ein geöffnetes Thema markiert seine Antworten und Erwähnungen.
+    - Das geöffnete Gespräch im Postfach markiert die Antwort im Postfach.
+    - Eine gelesene Rundnachricht markiert ihre Zeile.
+- **Web:**
+  - Die Glocke steht in jeder Kopfleiste einer angemeldeten Person: Startseite und Entdecken, die Seite eines Creators, «Mein Bereich» und Studio, Konto, Postfach und Bibliothek.
+  - Der Knopf trägt die Zahl ungelesener Mitteilungen, ab 100 steht «99+». Sein Name lautet «Mitteilungen, 3 neu».
+  - Die Liste öffnet unter dem Knopf, auf dem Handy über die ganze Breite. Sie hat den Titel «Mitteilungen», «Alle als gelesen markieren» und für ungelesene Zeilen «Neu».
+  - Eine Zeile führt zum Thema (`/forum#thema-…`), zum Beitrag, zu «Von {Seite}» im Postfach oder zum Gespräch und markiert sich dabei als gelesen.
+  - Escape und ein Klick daneben schliessen die Liste; der Fokus geht zurück an den Knopf.
+  - Leer: «Noch nichts Neues.» mit Hinweis. Fehler: «Erneut versuchen».
+  - Die Glocke lädt neu beim Öffnen, wenn das Fenster den Fokus bekommt, wenn der Tab sichtbar wird, und alle 60 Sekunden.
+  - Eine Sitzung, deren zweiter Faktor noch aussteht, zeigt keine Glocke (`bellReady`); die API würde sie ablehnen.
+
+### Entscheide in diesem Teil
+
+- **F-97:** Jeder neue Beitrag kommt in die Glocke (Entscheid von Alexander). Die Festlegungen von Claude stehen bei F-97:
+  - Nur wer den ganzen Beitrag lesen darf, bekommt eine Mitteilung.
+  - Bei frühem Zugang folgen die anderen Stufen, sobald er endet.
+  - Das Team bekommt keine Mitteilung über eigene Beiträge.
+  - E-Mail und Postfach folgen weiter dem Schalter «Rundnachricht an Mitglieder».
+- **Neue Antworten sind eine Zeile je Thema**, mit der Zahl seit dem letzten Öffnen («2 neue Antworten in «…»»). Sonst füllte ein lebhaftes Thema die ganze Liste.
+- **Die Zugriffsprüfung läuft beim Anzeigen noch einmal.** Wer eine Stufe verliert, sieht die Titel dahinter auch in alten Mitteilungen nicht mehr (Regel 4).
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **Teil 6c-4b:** die E-Mails fürs Forum. Antworten kommen gebündelt, höchstens eine E-Mail je Thema, bis die Person es wieder öffnet; Erwähnungen kommen einzeln. Beides ist je Seite abbestellbar unter Konto › Benachrichtigungen.
+- Ein Link «Alle Mitteilungen» zu einer eigenen Seite fehlt; die Liste zeigt die letzten 20. Weder PRD noch Vorlage sehen eine solche Seite vor.
+
+### Fehler beim Bauen gefunden
+
+- Auf der Seite eines Creators fehlten der Glocke ihre Texte. Der Browser bekommt dort nur ausgewählte Namensräume der Übersetzungen (`PAGE_HOST_NAMESPACES`). `bell` ist jetzt eingetragen.
+- Der Lint-Regel `set-state-in-effect` genügte das erste Laden nicht. Der Zustand ändert sich jetzt erst in der Antwort des Aufrufs.
+
+### Fotos
+
+- `bilder/31-studio/glocke-1440-aera.jpg` und `-390-aera.jpg` (neu): Sarahs Glocke auf der Seite mit einer Erwähnung und zwei neuen Antworten.
+- Die übrigen Fotos in `31-studio` sind neu aufgenommen, weil die Glocke jetzt in der Kopfleiste von Studio und Seite steht.
+
+### Tests
+
+- `db`: `test/bell.test.ts` mit 7 Tests, 7 von 7:
+  - Eine Zeile je gefolgtem Thema, die bei neuer Antwort wieder ungelesen wird.
+  - Erwähnungen von Personen und dem Team, Beiträge, Rundnachrichten und Antworten im Postfach.
+  - `ringForWriting` und `notePost`.
+  - Gelesen markieren nur bis zum Zeitpunkt der Mitteilung.
+  - Kontolöschung.
+- `access`: `teamOf` sortiert, leer bei ungültiger ID; access-control 48 von 48.
+- `api`:
+  - `forum.test.ts`, Block «the bell (F-96 point 2)», 2 Tests:
+    - Antworten und Erwähnungen; gesehen markiert; zurückgehaltene Beiträge erst ab der Freigabe.
+    - Wer den Zugriff verliert, sieht die Zeile nicht mehr; markieren einzeln und alle; 400 `validation_failed` bei leerer Liste oder `all: false`.
+  - `inbox-studio.test.ts`: Die Antwort des Teams kommt in die Glocke, das Lesen des Gesprächs markiert sie.
+  - `notifications.test.ts`: Jeder veröffentlichte Beitrag wird für die Glocke vorgemerkt, ein Entwurf nicht.
+  - Zusammen mit inbox und broadcasts: 108 von 108.
+- Mandantenmatrix:
+  - Neu sind GET und HEAD `/v1/me/bell` und POST `/v1/me/bell/read`.
+  - B kann die Zeilen von A weder lesen noch markieren (neuer Test «left the rows of the bell at A unread»).
+  - tenancy 447 von 447.
+- Architekturregeln 8 von 8. Der erste Lauf war rot: Die Glocke las das Team aus `creator_members`. Jetzt nimmt sie `access.teamOf`.
+- `worker`: `post-mail.test.ts`, Block «the bell's news of a post (F-97)», 2 Tests:
+  - Nur wer den Beitrag jetzt ganz lesen darf, ohne das Team; die übrigen Stufen, wenn der frühe Zugang endet; ein zweiter Lauf meldet nichts mehr.
+  - Ein geplanter Beitrag wartet bis zur Veröffentlichung; ein nie vorgemerkter Beitrag ergibt nichts; Sweep und Prozessor finden ihn nach einer Verschiebung.
+  - Dazu die Glocke bei Rundnachrichten. post-mail 31 von 31.
+- `web`: `bell/model.test.ts` (Zähler, Ziele der Zeilen, Name bei Erwähnung, Markieren) 4 von 4; `abnahme.test.ts` 4 von 4.
+- Browser `e2e/glocke.spec.ts`, 2 Tests bei 390 und 1440 px mit axe, 4 von 4:
+  - Leere Glocke auf der Startseite, Escape gibt den Fokus zurück.
+  - Drei Zeilen im Konto; ein Klick daneben schliesst die Liste; die Erwähnung führt zum Thema, das beide Zeilen liest.
+  - «Alle als gelesen markieren»; das Team sieht eine Erwähnung unter dem Namen der Seite und keine über den eigenen Beitrag.
+  - Rundnachricht von der Seite zu «Von {Seite}»; Antwort im Postfach in Konto › Sicherheit, die beim Öffnen gelesen wird.
+  - Der erste Lauf war rot (fehlender Namensraum `bell` auf der Seite, siehe oben), danach 4 von 4.
+- `e2e/abnahme/seiten.ts`: sechs neue geprüfte Zustände.
+- Fotolauf `report/studio-31`: 2 von 2.
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün. Darunter:
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 734 |
+  | api | 1301 |
+  | worker | 332 |
+  | access | 121 |
+  | web | 574 |
+
+  `pnpm format:check` ist sauber.

@@ -655,6 +655,8 @@ export const postMailJob = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('send'), creatorId: uuid, mailingId: uuid }),
   /** A broadcast of a page (§31 part 5b, F-93), from the same worker. */
   z.object({ kind: z.literal('broadcast'), creatorId: uuid, broadcastId: uuid }),
+  /** The bell's news of a post (F-97), at publication and when early access ends. */
+  z.object({ kind: z.literal('notice'), creatorId: uuid, postId: uuid }),
   z.object({ kind: z.literal('sweep') }),
 ]);
 
@@ -666,6 +668,11 @@ export type PostMailJob = z.infer<typeof postMailJob>;
  */
 export function postMailJobId(mailingId: string, at: Date): string {
   return `send_${mailingId}_${at.getTime()}`;
+}
+
+/** One job per post and time, as for its e-mail. */
+export function postNoticeJobId(postId: string, at: Date): string {
+  return `notice_${postId}_${at.getTime()}`;
 }
 
 /** One job per broadcast: it is sent once. */

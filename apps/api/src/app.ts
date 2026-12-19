@@ -61,6 +61,7 @@ import { collectionRoutes } from './routes/collections.js';
 import { deletionRoutes } from './routes/deletion.js';
 import { discoverRoutes } from './routes/discover.js';
 import { healthRoutes } from './routes/health.js';
+import { bellRoutes } from './routes/bell.js';
 import { inboxRoutes } from './routes/inbox.js';
 import { INBOX_LIFETIME_MS, INBOX_RECHECK_MS, inboxLiveRoutes } from './routes/inbox-live.js';
 import { inboxStudioRoutes } from './routes/inbox-studio.js';
@@ -455,6 +456,7 @@ export async function buildApp({
   await app.register(followRoutes, { config, db, sessions, limiter, emails, now });
   await app.register(collectionRoutes, { config, db, now });
   await app.register(notificationRoutes, { config, db, now });
+  await app.register(bellRoutes, { db, now });
   await app.register(libraryRoutes, { config, db, storage, exportJobs, now });
   await app.register(deletionRoutes, {
     config,

@@ -6,6 +6,7 @@ import {
   broadcastJobId,
   postMailJob,
   postMailJobId,
+  postNoticeJobId,
 } from '@aera/email/jobs';
 
 /**
@@ -20,6 +21,8 @@ export interface PostMailJobs {
   schedule(mailing: { creatorId: string; mailingId: string }, at: Date): Promise<void>;
   /** A broadcast the page just wrote, at once. */
   broadcast(ref: { creatorId: string; broadcastId: string }): Promise<void>;
+  /** The bell's news of a post (F-97), at `at` or at once. */
+  notice(ref: { creatorId: string; postId: string }, at: Date): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -54,6 +57,13 @@ export function createQueuePostMailJobs(
     async broadcast(ref) {
       const data = postMailJob.parse({ kind: 'broadcast', ...ref });
       await queue.add('broadcast', data, { jobId: broadcastJobId(ref.broadcastId) });
+    },
+    async notice(ref, at) {
+      const data = postMailJob.parse({ kind: 'notice', ...ref });
+      await queue.add('notice', data, {
+        jobId: postNoticeJobId(ref.postId, at),
+        delay: Math.max(0, at.getTime() - now().getTime()),
+      });
     },
     close: () => queue.close(),
   };

@@ -5092,5 +5092,26 @@
       "appeal_closed": "An appeal is no longer possible.",
       "rate_limited": "Too many tries. Try again in an hour."
     }
+  },
+  "bell": {
+    "label": "Notifications",
+    "labelUnread": "Notifications, {count} new",
+    "title": "Notifications",
+    "markAll": "Mark all as read",
+    "empty": "Nothing new yet.",
+    "emptyHint": "Answers in topics you follow, mentions, new posts and messages from pages show up here.",
+    "error": "The notifications could not be loaded.",
+    "retry": "Try again",
+    "unread": "New",
+    "replies": "{count, plural, =0 {New answers} one {One new answer} other {# new answers}} in “{title}”",
+    "repliesUntitled": "{count, plural, =0 {New answers} one {One new answer} other {# new answers}} in a topic",
+    "mentionYou": "{author} mentioned you in “{title}”",
+    "mentionYouUntitled": "{author} mentioned you in a topic",
+    "mentionTeam": "{author} mentioned {page} in “{title}”",
+    "mentionTeamUntitled": "{author} mentioned {page} in a topic",
+    "someone": "Someone",
+    "newPost": "New post: “{title}”",
+    "broadcast": "{page} sent you a message",
+    "inboxAnswer": "{page} answered you in the inbox"
   }
 }

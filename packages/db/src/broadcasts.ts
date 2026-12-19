@@ -313,6 +313,11 @@ export function createPageMessages(client: PrismaClient): PageMessages {
           where: { userId, creatorId, whole: true, readAt: null },
           data: { readAt: at },
         }),
+        // What the bell told of these broadcasts is read as well (F-96 point 2).
+        client.bellItem.updateMany({
+          where: { userId, creatorId, kind: 'broadcast', readAt: null, at: { lte: at } },
+          data: { readAt: at },
+        }),
       ]);
       return broadcasts.count + posts.count;
     },

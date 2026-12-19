@@ -42,6 +42,11 @@ export const PAGES: readonly PageEntry[] = [
     page: 'page.tsx',
     states: [
       {
+        state: 'the bell open and empty: «Noch nichts Neues.» (F-96)',
+        spec: 'glocke.spec.ts',
+        test: 'answers, mentions and new posts ring; opening and marking read them',
+      },
+      {
         state: 'home page with the feed',
         spec: 'entdecken.spec.ts',
         test: 'the home page shows the feed and leads on to /entdecken',
@@ -298,6 +303,11 @@ export const PAGES: readonly PageEntry[] = [
   {
     page: 'konto/mitgliedschaften/page.tsx',
     states: [
+      {
+        state: 'the bell in the head, open with a new post, a mention and new answers (F-96, F-97)',
+        spec: 'glocke.spec.ts',
+        test: 'answers, mentions and new posts ring; opening and marking read them',
+      },
       { state: 'empty', spec: A11Y, test: EMPTY_PERSON },
       {
         state: 'an active membership',
@@ -360,6 +370,11 @@ export const PAGES: readonly PageEntry[] = [
   {
     page: 'konto/sicherheit/page.tsx',
     states: [
+      {
+        state: 'the bell in the head: «{Seite} hat dir im Postfach geantwortet» (F-96)',
+        spec: 'glocke.spec.ts',
+        test: 'a broadcast and an answer in the inbox ring the fan',
+      },
       { state: 'a new account', spec: A11Y, test: EMPTY_PERSON },
       {
         state: 'signed in by link, no second factor',
@@ -386,6 +401,11 @@ export const PAGES: readonly PageEntry[] = [
   {
     page: 'mein-bereich/page.tsx',
     states: [
+      {
+        state: 'the bell of the team: a mention of the page under its name (F-96)',
+        spec: 'glocke.spec.ts',
+        test: 'answers, mentions and new posts ring; opening and marking read them',
+      },
       {
         state: 'editing on the page',
         spec: 'mein-bereich.spec.ts',
@@ -451,6 +471,11 @@ export const PAGES: readonly PageEntry[] = [
   {
     page: 'seite/[adresse]/[reiter]/page.tsx',
     states: [
+      {
+        state: '«Forum» with the bell open after the topic was read, one row still new (F-96)',
+        spec: 'glocke.spec.ts',
+        test: 'answers, mentions and new posts ring; opening and marking read them',
+      },
       {
         state: '«Beiträge» and «Mitgliedschaft» as views of their own (F-91)',
         spec: 'reiter.spec.ts',
@@ -518,6 +543,11 @@ export const PAGES: readonly PageEntry[] = [
   {
     page: 'seite/[adresse]/page.tsx',
     states: [
+      {
+        state: 'the bell of a signed-in fan: «{Seite} hat dir eine Nachricht geschickt» (F-96)',
+        spec: 'glocke.spec.ts',
+        test: 'a broadcast and an answer in the inbox ring the fan',
+      },
       {
         state: 'a live page',
         spec: 'veroeffentlichen.spec.ts',

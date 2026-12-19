@@ -3023,3 +3023,148 @@ describe('mentions with «@» (F-96 point 4, FO-11)', () => {
     );
   });
 });
+
+interface BellItem {
+  id: string;
+  kind: string;
+  read: boolean;
+  creatorId: string;
+  page: { address: string; name: string };
+  topic: { id: string; title: string | null } | null;
+  newReplies: number | null;
+  mention: {
+    authorName: string | null;
+    asCreator: boolean;
+    team: boolean;
+    replyId: string | null;
+  } | null;
+}
+
+describe('the bell (F-96 point 2)', () => {
+  const bell = (who: Identity) =>
+    ok<{ unread: number; items: BellItem[] }>(who, 'GET', '/v1/me/bell');
+  const handleOf = async (who: Identity, page: Page, forumId: string, name: string) =>
+    present(
+      (
+        await ok<{ people: { handle: string; name: string }[] }>(
+          who,
+          'GET',
+          `${forumUrl(page)}/mentions?forum=${forumId}&q=${encodeURIComponent(name.slice(0, 4))}`,
+        )
+      ).people.find((person) => person.name === name),
+    ).handle;
+
+  it('tells of answers in followed topics and of mentions, until one opens the topic', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const pageName = (
+      await client.page.findUniqueOrThrow({
+        where: { creatorId: page.creatorId },
+        select: { name: true },
+      })
+    ).name;
+    const anna = await member(page, 'Anna Muster');
+    const ben = await follower(page, 'Ben Keller');
+    const annaHandle = await handleOf(ben.who, page, forumId, 'Anna Muster');
+    const topic = await startTopic(ben.who, page, forumId, {
+      title: 'Welches Licht?',
+      body: `@Anna Muster und @${pageName}, was meint ihr?`,
+      mentions: [annaHandle, 'team'],
+    });
+    expect(await bell(ben.who)).toEqual({ unread: 0, items: [] });
+    const annaBell = await bell(anna.who);
+    expect(annaBell.unread).toBe(1);
+    expect(annaBell.items).toMatchObject([
+      {
+        kind: 'forum_mention',
+        read: false,
+        creatorId: page.creatorId,
+        page: { address: page.address, name: pageName },
+        topic: { id: topic.id, title: 'Welches Licht?' },
+        newReplies: null,
+        mention: { authorName: 'Ben Keller', asCreator: false, team: false, replyId: null },
+      },
+    ]);
+    // The team is named: the page's owner hears of it.
+    expect((await bell(page.who)).items).toMatchObject([
+      { kind: 'forum_mention', mention: { team: true, authorName: 'Ben Keller' } },
+    ]);
+
+    // Anna answers twice: Ben, who follows what he started, has the topic once.
+    await answer(anna.who, page, topic.id, 'Ein Fenster reicht.');
+    await answer(anna.who, page, topic.id, 'Mit Reflektor.');
+    const benBell = await bell(ben.who);
+    expect(benBell.unread).toBe(1);
+    expect(benBell.items).toMatchObject([
+      { kind: 'forum_reply', read: false, topic: { id: topic.id }, newReplies: 2, mention: null },
+    ]);
+    // Anna wrote them: nothing new for her but the mention.
+    expect((await bell(anna.who)).items.map((item) => item.kind)).toEqual(['forum_mention']);
+
+    // Opening the topic reads what the bell told of it.
+    tick();
+    await ok(ben.who, 'POST', seenUrl(page, topic.id));
+    expect(await bell(ben.who)).toMatchObject({
+      unread: 0,
+      items: [{ kind: 'forum_reply', read: true, newReplies: 0 }],
+    });
+    await ok(anna.who, 'POST', seenUrl(page, topic.id));
+    expect((await bell(anna.who)).unread).toBe(0);
+
+    // What waits for the team rings once it is released.
+    await ok(page.who, 'PUT', moderationUrl(page), { firstPostReview: true });
+    const newcomer = await follower(page, 'Cleo R.');
+    const waiting = await answer(newcomer.who, page, topic.id, 'Hallo zusammen!');
+    expect(waiting.held).toBe(true);
+    expect((await bell(ben.who)).unread).toBe(0);
+    tick();
+    await ok(page.who, 'POST', heldAction(page, 'reply', waiting.id, 'release'));
+    expect((await bell(ben.who)).items).toMatchObject([{ kind: 'forum_reply', read: false }]);
+  });
+
+  it('shows only what one may still read, and marks rows read, one’s own only', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'members', 'members');
+    const anna = await member(page, 'Anna Muster');
+    const dora = await member(page, 'Dora Blau');
+    const annaHandle = await handleOf(dora.who, page, forumId, 'Anna Muster');
+    await startTopic(dora.who, page, forumId, {
+      body: 'Was meinst du, @Anna Muster?',
+      mentions: [annaHandle],
+    });
+    const before = await bell(anna.who);
+    expect(before.unread).toBe(1);
+    const rowId = present(before.items[0]).id;
+
+    // Someone else cannot mark Anna's row read.
+    await ok(dora.who, 'POST', '/v1/me/bell/read', { ids: [rowId] });
+    expect((await bell(anna.who)).unread).toBe(1);
+
+    // Her membership ends: the topic and its row are gone for her.
+    await client.entitlement.updateMany({
+      where: { userId: anna.userId, creatorId: page.creatorId },
+      data: { revokedAt: new Date(clock.getTime() - MINUTE) },
+    });
+    expect(await bell(anna.who)).toEqual({ unread: 0, items: [] });
+    // She joins again: the row is back, still unread.
+    await client.entitlement.create({
+      data: {
+        userId: anna.userId,
+        creatorId: page.creatorId,
+        resourceType: 'tier',
+        resourceId: page.paidTierId,
+        sourceType: 'manual',
+        startsAt: new Date(clock.getTime() - MINUTE),
+      },
+    });
+    expect((await bell(anna.who)).unread).toBe(1);
+
+    tick();
+    await ok(anna.who, 'POST', '/v1/me/bell/read', { ids: [rowId] });
+    expect((await bell(anna.who)).items).toMatchObject([{ id: rowId, read: true }]);
+    await refused(anna.who, 'POST', '/v1/me/bell/read', { ids: [] }, 400, 'validation_failed');
+    await refused(anna.who, 'POST', '/v1/me/bell/read', { all: false }, 400, 'validation_failed');
+    const anonymous = await send(ANONYMOUS, 'GET', '/v1/me/bell');
+    expect(anonymous.statusCode).toBe(401);
+  });
+});

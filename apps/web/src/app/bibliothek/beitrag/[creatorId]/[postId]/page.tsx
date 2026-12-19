@@ -3,6 +3,7 @@ import { Display } from '@aera/ui';
 import { getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { getBoughtPost, requireSession } from '../../../../../auth/server';
+import { AccountBell } from '../../../../../components/account/AccountBell';
 import { AccountNav } from '../../../../../components/account/AccountNav';
 import { AuthShell } from '../../../../../components/auth/AuthShell';
 import { BoughtPost } from '../../../../../components/library/BoughtPost';
@@ -21,7 +22,7 @@ export default async function BoughtPostPage({
 }: {
   params: Promise<{ creatorId: string; postId: string }>;
 }) {
-  await requireSession();
+  const session = await requireSession();
   const { creatorId, postId } = await params;
   const [view, t] = await Promise.all([
     getBoughtPost(creatorId, postId),
@@ -29,7 +30,11 @@ export default async function BoughtPostPage({
   ]);
   if (view === null) notFound();
   return (
-    <AuthShell surface="desk" nav={<AccountNav current="library" />}>
+    <AuthShell
+      surface="desk"
+      nav={<AccountNav current="library" />}
+      bell={<AccountBell session={session} />}
+    >
       <Display>{t('pageTitle')}</Display>
       <BoughtPost view={view} creatorId={creatorId} />
     </AuthShell>

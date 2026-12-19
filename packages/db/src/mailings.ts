@@ -119,3 +119,47 @@ export async function dueBroadcasts(
     },
   );
 }
+
+export interface DuePostNotice {
+  readonly creatorId: string;
+  readonly postId: string;
+}
+
+/**
+ * The bell's news of posts (F-97) that is due and still not told: its job
+ * was lost, or the worker stopped. Only live posts; runs across creators,
+ * through the audited platform access.
+ */
+export async function duePostNotices(
+  db: Database,
+  options: { readonly now: Date; readonly limit: number },
+): Promise<DuePostNotice[]> {
+  const { now, limit } = options;
+  return db.withPlatformAccess(
+    {
+      actor: { kind: 'service', name: 'worker.post-mail' },
+      action: 'post_notices.sweep',
+      target: { type: 'table', id: 'post_notices' },
+      reason: `Liegengebliebene Glocken-Meldungen zu Beiträgen finden, fällig bis ${now.toISOString()}`,
+      metadata: { due: now.toISOString(), limit },
+    },
+    async (client) => {
+      const rows = await client.postNotice.findMany({
+        where: {
+          nextAt: { lte: now },
+          post: {
+            deletedAt: null,
+            OR: [
+              { status: 'published', publishedAt: { lte: now } },
+              { status: 'scheduled', publishAt: { lte: now } },
+            ],
+          },
+        },
+        orderBy: [{ nextAt: 'asc' }, { postId: 'asc' }],
+        take: limit,
+        select: { postId: true, creatorId: true },
+      });
+      return rows.map((row) => ({ creatorId: row.creatorId, postId: row.postId }));
+    },
+  );
+}

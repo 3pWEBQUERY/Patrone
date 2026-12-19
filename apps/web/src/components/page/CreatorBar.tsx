@@ -2,7 +2,7 @@
 
 import { Button, Icon, SaveStatus, Wordmark, type IconName, type SaveState } from '@aera/ui';
 import { useTranslations } from 'next-intl';
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import styles from './MyArea.module.css';
 
 /** What «Erstellen» can make now; a forum topic while the forum is on (F-94). */
@@ -34,6 +34,7 @@ export function CreatorBar({
   beat = false,
   locked = false,
   forum = false,
+  bell = null,
 }: {
   mode: Mode;
   onMode?: (mode: Mode) => void;
@@ -51,6 +52,8 @@ export function CreatorBar({
   locked?: boolean;
   /** The forum is on: «Forenthema» starts a topic in the studio. */
   forum?: boolean;
+  /** The bell (F-96 point 2), before «Erstellen». */
+  bell?: ReactNode;
 }) {
   const t = useTranslations('page');
   const common = useTranslations('common');
@@ -212,6 +215,7 @@ export function CreatorBar({
             <span>{live ? t('status.live') : t('status.draft')}</span>
           </p>
         )}
+        {!locked && bell}
         <div className={styles.create} ref={anchor}>
           <Button
             ref={button}

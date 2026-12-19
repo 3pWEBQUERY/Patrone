@@ -60,6 +60,7 @@ import { useLiveInboxTask } from '../inbox/StudioInbox';
 import type { EditedPostSaved } from '../studio/editor';
 import { LeaveEditorDialog, type StudioPostActions } from '../studio/PostEditor';
 import { isTransient, useSaving, type TrackOptions } from '../saving';
+import { Bell } from '../bell/Bell';
 import { CreatorBar, type Mode } from './CreatorBar';
 import { Avatar, Calls, Cover, FanPage, Figures, MadeWith, Tabs, TypesLine } from './FanPage';
 import {
@@ -198,6 +199,8 @@ type PageChange = Partial<{
 export interface MyAreaProps {
   initial: PageEditorView;
   csrfToken: string;
+  /** Aera's domain and web address, for the links of the bell (F-96 point 2). */
+  platform: { readonly domain: string; readonly webOrigin: string };
   /** A passkey or an authenticator app confirmed this session: needed to publish (F-07). */
   secondFactor: boolean;
   /** Opened as the page in edit mode, or as the studio (/studio/…). */
@@ -228,6 +231,7 @@ export function MyArea(props: MyAreaProps) {
 function Editor({
   initial,
   csrfToken,
+  platform,
   secondFactor,
   initialMode = 'page',
   initialArea = 'start',
@@ -1700,6 +1704,7 @@ function Editor({
           else openDialog(kind, null);
         }}
         forum={view.sections.includes('forum')}
+        bell={<Bell csrfToken={csrfToken} platform={platform} tone="dark" />}
         save={saving}
         live={view.status === 'live'}
         // One highlighted action per view: once the page can go live, «Erstellen» steps back.

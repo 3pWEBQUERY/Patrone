@@ -78,19 +78,25 @@ export function recordingMediaJobs(): RecordingMediaJobs {
 export interface RecordingPostMailJobs extends PostMailJobs {
   readonly scheduled: { creatorId: string; mailingId: string; at: Date }[];
   readonly broadcasts: { creatorId: string; broadcastId: string }[];
+  readonly notices: { creatorId: string; postId: string; at: Date }[];
 }
 
 export function recordingPostMailJobs(): RecordingPostMailJobs {
   const scheduled: { creatorId: string; mailingId: string; at: Date }[] = [];
   const broadcasts: { creatorId: string; broadcastId: string }[] = [];
+  const notices: { creatorId: string; postId: string; at: Date }[] = [];
   return {
     scheduled,
     broadcasts,
+    notices,
     schedule: async (mailing, at) => {
       scheduled.push({ ...mailing, at });
     },
     broadcast: async (ref) => {
       broadcasts.push({ ...ref });
+    },
+    notice: async (ref, at) => {
+      notices.push({ ...ref, at });
     },
     close: async () => {},
   };

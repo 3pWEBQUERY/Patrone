@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { Display } from '@aera/ui';
 import { getTranslations } from 'next-intl/server';
 import { getLibrary, getOrders, requireSession } from '../../auth/server';
+import { AccountBell } from '../../components/account/AccountBell';
 import { AccountNav } from '../../components/account/AccountNav';
 import { AuthShell } from '../../components/auth/AuthShell';
 import styles from '../../components/auth/auth.module.css';
@@ -33,7 +34,11 @@ export default async function LibraryPage() {
     if (address !== null) pageUrls[creatorId] = pageUrl(address, platform);
   }
   return (
-    <AuthShell surface="desk" nav={<AccountNav current="library" />}>
+    <AuthShell
+      surface="desk"
+      nav={<AccountNav current="library" />}
+      bell={<AccountBell session={session} />}
+    >
       <Display second={t('titleSecond')}>{t('title')}</Display>
       <p className={styles.lede}>{t('lede')}</p>
       <Library view={view} orders={orders} pageUrls={pageUrls} csrfToken={session.csrfToken} />

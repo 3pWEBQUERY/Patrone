@@ -10,8 +10,10 @@ import {
   isUniqueViolation,
   isUuid,
   liftForumMute,
+  markTopicBellRead,
   markTopicSeen,
   muteInForum,
+  ringForWriting,
   setFollowing,
   setSaved,
   translateDbError,
@@ -151,7 +153,12 @@ import { tierNames } from '../studio.js';
  *   each person by a handle that only this page's forum opens, never by
  *   their id, so that nobody links people across pages.
  * - Topics and answers keep whom they mention; their views name the
- *   mentions found in their words. Telling the people comes with part 6c-4.
+ *   mentions found in their words.
+ *
+ * Part 6c-4a (F-96 point 2): the bell. A new answer rings for those who
+ * follow its topic, a mention for whom it names (the team as one row
+ * under the page's name), once the writing is out: held writing rings when
+ * the team releases it. Opening a topic marks its rows read.
  *
  * Part 6b-2 (F-95):
  * - Fans report topics and answers: against the rules of the page into the
@@ -2224,7 +2231,9 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     async (request, reply) => {
       const { creatorId, topicId } = request.params;
       const { reader, userId } = await markable(request, creatorId, topicId);
-      await markTopicSeen(reader.tenant, { topicId, userId, at: now() });
+      const at = now();
+      await markTopicSeen(reader.tenant, { topicId, userId, at });
+      await markTopicBellRead(reader.tenant, { topicId, userId, at });
       return reply.code(204).send(null);
     },
   );
@@ -2315,6 +2324,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         ...(body.kind === 'poll' ? options : []),
       ]);
       const mentions = await mentionsIn(reader, creatorId, body.mentions, text);
+      const team = await app.access.teamOf(creatorId);
       const created = await reader.tenant.transaction(async (tx) => {
         const topic = await tx.forumTopic.create({
           data: {
@@ -2358,6 +2368,17 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         });
         // Who starts a topic follows it (FO-12, F-96 point 1).
         await followWhenWriting(tx, { creatorId, topicId: topic.id, userId, at });
+        // Held topics ring once the team releases them (F-96 point 2).
+        if (hold === null) {
+          await ringForWriting(tx, {
+            creatorId,
+            topicId: topic.id,
+            replyId: null,
+            authorId: userId,
+            team,
+            at,
+          });
+        }
         return topic;
       });
       const topic = await reader.tenant.forumTopic.findUniqueOrThrow({
@@ -2790,6 +2811,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const at = now();
       const hold = await holdFor(reader, creatorId, userId, [text]);
       const mentions = await mentionsIn(reader, creatorId, request.body.mentions, text);
+      const team = await app.access.teamOf(creatorId);
       const row = await tenant.transaction(async (tx) => {
         const created = await tx.forumReply.create({
           data: {
@@ -2819,6 +2841,17 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         });
         // Who answers follows the topic, unless they once chose not to (F-96 point 1).
         await followWhenWriting(tx, { creatorId, topicId, userId, at });
+        // Held answers ring once the team releases them (F-96 point 2).
+        if (hold === null) {
+          await ringForWriting(tx, {
+            creatorId,
+            topicId,
+            replyId: created.id,
+            authorId: userId,
+            team,
+            at,
+          });
+        }
         return created;
       });
       const [name, badges] = await Promise.all([
@@ -3451,6 +3484,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         where: { id, heldAt: { not: null } },
         select: {
           id: true,
+          authorId: true,
           title: true,
           removedAt: true,
           lockedAt: true,
@@ -3466,6 +3500,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       return {
         kind,
         id: topic.id,
+        authorId: topic.authorId,
         name: topic.title ?? '',
         author: topic.author,
         pictures: topic.media.map((row) => row.mediaId),
@@ -3475,6 +3510,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       where: { id, heldAt: { not: null } },
       select: {
         id: true,
+        authorId: true,
         body: true,
         removedAt: true,
         lockedAt: true,
@@ -3494,6 +3530,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     return {
       kind,
       id: answer.id,
+      authorId: answer.authorId,
       name: excerptOf(answer.body ?? ''),
       author: answer.author,
       pictures: [] as string[],
@@ -3514,13 +3551,35 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     async (request, reply) => {
       const { creatorId, kind, id } = request.params;
       const tenant = await teamOf(request, creatorId);
+      const team = await app.access.teamOf(creatorId);
       await tenant.transaction(async (tx) => {
         const held = await heldOf(tx, kind, id);
         const data = { heldAt: null, heldReason: null };
+        const at = now();
         if (held.kind === 'topic') {
           await tx.forumTopic.update({ where: { id: held.id }, data });
+          await ringForWriting(tx, {
+            creatorId,
+            topicId: held.id,
+            replyId: null,
+            authorId: held.authorId,
+            team,
+            at,
+          });
         } else {
-          await tx.forumReply.update({ where: { id: held.id }, data });
+          const answer = await tx.forumReply.update({
+            where: { id: held.id },
+            data,
+            select: { topicId: true },
+          });
+          await ringForWriting(tx, {
+            creatorId,
+            topicId: answer.topicId,
+            replyId: held.id,
+            authorId: held.authorId,
+            team,
+            at,
+          });
         }
       });
       return reply.code(204).send(null);

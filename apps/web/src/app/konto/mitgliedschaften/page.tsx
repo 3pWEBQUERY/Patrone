@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { Display } from '@aera/ui';
 import { getTranslations } from 'next-intl/server';
 import { getMemberships, requireSession } from '../../../auth/server';
+import { AccountBell } from '../../../components/account/AccountBell';
 import { AccountNav } from '../../../components/account/AccountNav';
 import { AuthShell } from '../../../components/auth/AuthShell';
 import styles from '../../../components/auth/auth.module.css';
@@ -29,7 +30,11 @@ export default async function MembershipsPage() {
     if (address !== null) pageUrls[creatorId] = pageUrl(address, platform);
   }
   return (
-    <AuthShell surface="desk" nav={<AccountNav current="memberships" />}>
+    <AuthShell
+      surface="desk"
+      nav={<AccountNav current="memberships" />}
+      bell={<AccountBell session={session} />}
+    >
       <Display second={t('titleSecond')}>{t('title')}</Display>
       <p className={styles.lede}>{t('lede')}</p>
       <Memberships initial={view} pageUrls={pageUrls} csrfToken={session.csrfToken} />

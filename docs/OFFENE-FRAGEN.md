@@ -130,6 +130,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-94~~ | ~~Forum: Umfang, Sortierung, Kennzeichen, Moderatoren~~ | – | – | beantwortet |
 | ~~F-95~~ | ~~Forum-Moderation: Meldungen, automatischer Filter, Prüfung neuer Mitglieder, Sperren~~ | – | – | beantwortet |
 | F-96 | Forum: Folgen, Speichern, Mitteilungen, Suche, Erwähnungen | – | – | beantwortet, wird gebaut |
+| F-97 | Glocke: welche neuen Beiträge erscheinen | – | – | beantwortet, gebaut (Teil 6c-4a) |
 
 ---
 
@@ -1822,3 +1823,15 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Eine erwähnte Person bekommt eine Mitteilung nur, wenn sie das Thema lesen darf (eine Zugriffsprüfung). Die Glocke prüft das beim Anzeigen erneut: Wer den Zugriff verloren hat, sieht die Mitteilung nicht mehr.
   - Das Team erscheint als ein Eintrag unter dem Namen der Seite, nicht mit den einzelnen Personen im Team. Im Forum schreibt das Team ebenfalls unter dem Namen der Seite (Teil 6c-3, 19.12.2026).
 - **Umsetzung:** BAUPLAN Abschnitt 31, Teil 6c.
+
+### F-97 Glocke: welche neuen Beiträge erscheinen
+- **Frage:** Wann erscheint ein neuer Beitrag in der Glocke (F-96 Punkt 2, «Alles schon jetzt»)?
+- **Hintergrund:** Heute erfahren Fans nur dann von einem neuen Beitrag, wenn der Creator im Editor «Rundnachricht an Mitglieder» einschaltet; dann geht er per E-Mail und ins Postfach. Ohne diesen Schalter gibt es keine Liste der Empfänger.
+- **Vorschlag:** Nur angekündigte Beiträge, mit derselben Liste der Empfänger wie die Rundnachricht.
+- **Antwort (Alexander, 19.12.2026, im Chat):** «Jeder neue Beitrag». Jeder veröffentlichte Beitrag erscheint in der Glocke bei allen Fans, die ihn lesen dürfen, auch ohne Ankündigung.
+- **Festlegungen, die daraus folgen (Claude):**
+  - «Lesen dürfen» heisst: den ganzen Beitrag öffnen, über die eine Zugriffsprüfung. Wer nur die Karte sieht, bekommt keine Mitteilung.
+  - Geplante Beiträge erscheinen, sobald sie veröffentlicht sind. Mit frühem Zugang erscheint der Beitrag bei den übrigen Stufen, wenn er für sie frei wird.
+  - Das Team bekommt keine Mitteilung über die eigenen Beiträge.
+  - Die E-Mail und das Postfach folgen weiter dem Schalter «Rundnachricht an Mitglieder».
+- **Umsetzung:** BAUPLAN Abschnitt 31, Teil 6c-4.

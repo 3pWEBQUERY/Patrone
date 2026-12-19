@@ -3029,6 +3029,30 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'signed_in',
     probes: () => [{ method: 'HEAD', url: '/v1/me/notifications' }],
   },
+  // The bell (F-96 point 2): rows of others, at A or anywhere, never show.
+  'GET /v1/me/bell': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'GET', url: '/v1/me/bell' }],
+  },
+  'HEAD /v1/me/bell': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/me/bell' }],
+  },
+  'POST /v1/me/bell/read': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // Rows of A's team and A's fan, named by their ids: they stay unread.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: '/v1/me/bell/read',
+        payload: { ids: [world.a.bellMentionId, world.a.bellAnswerId] },
+      },
+      { method: 'POST', url: '/v1/me/bell/read', payload: { all: true } },
+    ],
+  },
   'PUT /v1/me/notifications/:creatorId': {
     tenancy: 'self',
     auth: 'signed_in',

@@ -5092,5 +5092,26 @@
       "appeal_closed": "Ein Widerspruch ist nicht mehr möglich.",
       "rate_limited": "Zu viele Versuche. Versuch es in einer Stunde nochmals."
     }
+  },
+  "bell": {
+    "label": "Mitteilungen",
+    "labelUnread": "Mitteilungen, {count} neu",
+    "title": "Mitteilungen",
+    "markAll": "Alle als gelesen markieren",
+    "empty": "Noch nichts Neues.",
+    "emptyHint": "Hier erscheinen Antworten in Themen, denen du folgst, Erwähnungen, neue Beiträge und Nachrichten der Seiten.",
+    "error": "Die Mitteilungen konnten nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "unread": "Neu",
+    "replies": "{count, plural, =0 {Neue Antworten} one {Eine neue Antwort} other {# neue Antworten}} in «{title}»",
+    "repliesUntitled": "{count, plural, =0 {Neue Antworten} one {Eine neue Antwort} other {# neue Antworten}} in einem Thema",
+    "mentionYou": "{author} hat dich in «{title}» erwähnt",
+    "mentionYouUntitled": "{author} hat dich in einem Thema erwähnt",
+    "mentionTeam": "{author} hat {page} in «{title}» erwähnt",
+    "mentionTeamUntitled": "{author} hat {page} in einem Thema erwähnt",
+    "someone": "Jemand",
+    "newPost": "Neuer Beitrag: «{title}»",
+    "broadcast": "{page} hat dir eine Nachricht geschickt",
+    "inboxAnswer": "{page} hat dir im Postfach geantwortet"
   }
 }
