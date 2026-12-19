@@ -266,6 +266,37 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
           },
         ]),
     },
+    // Following, saving or opening A's topic, also from B's address: what the
+    // outsider may read they may keep, and the answer names nothing of A.
+    'PUT /v1/creators/:creatorId/forum/topics/:topicId/follow': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${topic(world, creatorId)}/follow`,
+          payload: { following: true },
+        })),
+    },
+    'PUT /v1/creators/:creatorId/forum/topics/:topicId/save': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${topic(world, creatorId)}/save`,
+          payload: { saved: true },
+        })),
+    },
+    'POST /v1/creators/:creatorId/forum/topics/:topicId/seen': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${topic(world, creatorId)}/seen`,
+        })),
+    },
     'PUT /v1/creators/:creatorId/forum/topics/:topicId/answer': {
       tenancy: 'creator',
       auth: 'signed_in',
@@ -494,6 +525,20 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
       auth: 'signed_in',
       probes: (world) => [{ method, url: `${base(world)}/studio/forums` }],
     };
+    // Whom to mention in A's forum (F-96 point 4): only for whoever may write
+    // there, and never A's members to anyone else, also from B's address.
+    entries[`${method} /v1/creators/:creatorId/forum/mentions`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).flatMap((creatorId) => [
+          { method, url: `${base(world, creatorId)}/forum/mentions?forum=${world.a.forumId}&q=` },
+          {
+            method,
+            url: `${base(world, creatorId)}/forum/mentions?topic=${world.a.forumTopicId}&q=a`,
+          },
+        ]),
+    };
     entries[`${method} /v1/creators/:creatorId/forum`] = {
       tenancy: 'creator',
       auth: 'public',
@@ -510,6 +555,12 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
             method,
             url: `${base(world, creatorId)}/forum/topics?forum=${world.a.forumId}&order=new`,
           },
+          // The lists of A's fan, who follows and saved A's topic, are theirs alone.
+          { method, url: `${base(world, creatorId)}/forum/topics?list=followed` },
+          { method, url: `${base(world, creatorId)}/forum/topics?list=saved` },
+          // The search finds the words of A's members' area for no one else.
+          { method, url: `${base(world, creatorId)}/forum/topics?q=Geheimer%20Thementext` },
+          { method, url: `${base(world, creatorId)}/forum/topics?q=Geheime-Antwort` },
         ]),
     };
     entries[`${method} /v1/creators/:creatorId/forum/topics/:topicId`] = {
@@ -2977,6 +3028,30 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     tenancy: 'self',
     auth: 'signed_in',
     probes: () => [{ method: 'HEAD', url: '/v1/me/notifications' }],
+  },
+  // The bell (F-96 point 2): rows of others, at A or anywhere, never show.
+  'GET /v1/me/bell': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'GET', url: '/v1/me/bell' }],
+  },
+  'HEAD /v1/me/bell': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/me/bell' }],
+  },
+  'POST /v1/me/bell/read': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // Rows of A's team and A's fan, named by their ids: they stay unread.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: '/v1/me/bell/read',
+        payload: { ids: [world.a.bellMentionId, world.a.bellAnswerId] },
+      },
+      { method: 'POST', url: '/v1/me/bell/read', payload: { all: true } },
+    ],
   },
   'PUT /v1/me/notifications/:creatorId': {
     tenancy: 'self',

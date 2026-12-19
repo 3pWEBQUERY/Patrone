@@ -7,6 +7,10 @@ import { createOnboarding, type Onboarding } from './onboarding.js';
 import { createPages, type Pages } from './pages.js';
 import { createExchangeRateStore, type ExchangeRateStore } from './offers.js';
 import { createPostSearch, type PostSearchIndex } from './search.js';
+import { createForumSearch, type ForumSearchIndex } from './forum-search.js';
+import { createMentionables, type Mentionables } from './forum-mentions.js';
+import { createBell, type Bell } from './bell.js';
+import { createForumMailPages, type ForumMailPages } from './forum-mail.js';
 import { createFans, type Fans } from './fans.js';
 import {
   createBroadcastAudiences,
@@ -83,12 +87,20 @@ export interface Database {
   readonly exchangeRates: ExchangeRateStore;
   /** The full-text search over one creator's posts (I-5). */
   readonly search: PostSearchIndex;
+  /** The search over a page's forum (F-96 point 3). */
+  readonly forumSearch: ForumSearchIndex;
   /** The creators a person is a fan of; for the one access check only. */
   readonly fans: Fans;
   /** The members of a creator for the studio; for the one access check only. */
   readonly members: Members;
   /** Who a broadcast reaches (F-93 point 2); for the one access check only. */
   readonly broadcastAudience: BroadcastAudiences;
+  /** Whom a page's forum may mention (F-96 point 4); for the one access check only. */
+  readonly mentionables: Mentionables;
+  /** The bell of one person, across all pages (F-96 point 2). */
+  readonly bell: Bell;
+  /** Where a person takes part in a forum, for the choice of its e-mails (F-96). */
+  readonly forumMailPages: ForumMailPages;
   /** Broadcasts of the pages and «Von {Seite}» in the fans' inboxes (F-93). */
   readonly broadcasts: Broadcasts;
   /** Where to write to fans about a post (I-8); for the worker. */
@@ -170,9 +182,13 @@ export function databaseFromClient(client: PrismaClient): Database {
     pages: createPages(client),
     exchangeRates: createExchangeRateStore(client),
     search: createPostSearch(client),
+    forumSearch: createForumSearch(client),
     fans: createFans(client),
     members: createMembers(client),
     broadcastAudience: createBroadcastAudiences(client),
+    mentionables: createMentionables(client),
+    bell: createBell(client),
+    forumMailPages: createForumMailPages(client),
     broadcasts: createBroadcasts(client),
     mail: createMailDirectory(client),
     moderation: createModeration(client),

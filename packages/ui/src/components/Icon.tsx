@@ -141,6 +141,7 @@ const paths = {
   bold: <path d="M7 4.5h6a3.75 3.75 0 0 1 0 7.5H7zM7 12h7a4 4 0 0 1 0 8H7z" />,
   italic: <path d="M10 4.5h8M6 19.5h8M15 4.5l-6 15" />,
   list: <path d="M10 7h10M10 12h10M10 17h10M4.5 7h.01M4.5 12h.01M4.5 17h.01" />,
+  bell: <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" />,
 } satisfies Record<string, ReactElement>;
 
 export type IconName = keyof typeof paths;

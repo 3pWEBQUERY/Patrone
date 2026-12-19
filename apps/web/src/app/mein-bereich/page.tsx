@@ -1,3 +1,4 @@
+import { loadPlatformConfig } from '@aera/config';
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { Blocker } from '../../components/page/Blocker';
@@ -22,6 +23,12 @@ interface MyAreaPageProps {
  * «Mein Bereich»: the creator's own page in edit mode (PRD MB-1 to MB-4).
  * `?auszahlung=…` is the way back from the payment provider's pages.
  */
+/** Aera's domain and web address, for the links of the bell (F-96 point 2). */
+function platformOf() {
+  const { domain, webOrigin } = loadPlatformConfig();
+  return { domain, webOrigin };
+}
+
 export default async function MyAreaPage({ searchParams }: MyAreaPageProps) {
   const [state, { auszahlung }] = await Promise.all([loadMyArea(), searchParams]);
   if (state.kind === 'blocked') return <Blocker resumePath={state.resumePath} />;
@@ -29,6 +36,7 @@ export default async function MyAreaPage({ searchParams }: MyAreaPageProps) {
     <MyArea
       initial={state.page}
       csrfToken={state.csrfToken}
+      platform={platformOf()}
       secondFactor={state.secondFactor}
       payoutReturn={payoutReturnOf(auszahlung)}
     />

@@ -20,6 +20,8 @@ import {
   setPostRules,
   setPostTags,
   requestRefund,
+  ringForInboxAnswer,
+  ringForMentions,
   saveInboxSettings,
   saveReplyTemplate,
   writeAsFan,
@@ -182,6 +184,9 @@ export interface World {
     readonly forumFilterWord: string;
     readonly forumHeldReplyId: string;
     readonly forumHeldReplyBody: string;
+    /** Rows of the bell at A: the team's mention, the fan's answer (F-96 point 2). */
+    readonly bellMentionId: string;
+    readonly bellAnswerId: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
@@ -782,6 +787,31 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
       mutedUntil: new Date(mutedAt.getTime() + 7 * 24 * 60 * 60 * 1000),
     },
   });
+  // A's fan follows and saved A's locked topic (FO-12): their lists are theirs alone.
+  await tenantA.forumTopicFollow.create({
+    data: {
+      creatorId: creatorA.id,
+      topicId: forumTopic.id,
+      userId: fanA.id,
+      following: true,
+      seenAt: mutedAt,
+      createdAt: mutedAt,
+    },
+  });
+  await tenantA.forumTopicSave.create({
+    data: { creatorId: creatorA.id, topicId: forumTopic.id, userId: fanA.id, savedAt: mutedAt },
+  });
+  // A's fan mentions the team of A in A's locked topic (F-96 point 4).
+  const forumMention = await tenantA.forumMention.create({
+    data: {
+      creatorId: creatorA.id,
+      topicId: forumTopic.id,
+      userId: null,
+      authorId: fanA.id,
+      label: 'Geheimer-Seitenname-A',
+      createdAt: mutedAt,
+    },
+  });
   const forumPoll = await tenantA.forumTopic.create({
     data: {
       creatorId: creatorA.id,
@@ -809,6 +839,26 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
       description: 'Geheime-Forummeldung-A',
     },
   });
+
+  // The bell (F-96 point 2): the team was named, and the fan got an answer.
+  await ringForMentions(tenantA, {
+    creatorId: creatorA.id,
+    mentions: [forumMention],
+    team: [ownerA.id],
+    at: mutedAt,
+  });
+  await ringForInboxAnswer(tenantA, {
+    creatorId: creatorA.id,
+    conversationId: written.conversationId,
+    fanId: fanA.id,
+    at: new Date(),
+  });
+  const bellRows = await tenantA.bellItem.findMany({
+    select: { id: true },
+    orderBy: { kind: 'asc' },
+  });
+  const [bellMention, bellAnswer] = bellRows;
+  if (bellMention === undefined || bellAnswer === undefined) throw new Error('The bell rang twice');
 
   const streamToken = newToken();
   await renewStreamAlertLink(tenantA, {
@@ -943,6 +993,8 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     forumRule: 'Geheime-Forumregel-A',
     forumReportId: forumReport.id,
     forumReportDescription: 'Geheime-Forummeldung-A',
+    bellMentionId: bellMention.id,
+    bellAnswerId: bellAnswer.id,
     forumFilterWord: 'Geheimes-Filterwort-A',
     forumHeldReplyId: forumHeldReply.id,
     forumHeldReplyBody: 'Geheime-wartende-Antwort-A',

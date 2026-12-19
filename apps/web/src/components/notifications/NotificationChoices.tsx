@@ -7,9 +7,22 @@ import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import { choicePath, type CreatorChoice, type NotificationChoicesView } from './model';
 
-/** The kinds a fan chooses here: new posts, broadcasts, and the page's answers in the inbox. */
-type FanKind = 'new_post' | 'broadcast' | 'inbox_answer';
 import styles from './Notifications.module.css';
+
+/**
+ * The kinds a fan chooses here: new posts, broadcasts, the page's answers
+ * in the inbox, and the forum's answers and mentions.
+ */
+type FanKind = 'new_post' | 'broadcast' | 'inbox_answer' | 'forum_reply' | 'forum_mention';
+
+/** The messages that confirm a change of each kind. */
+const CONFIRM = {
+  new_post: { on: 'choices.on', off: 'choices.off' },
+  broadcast: { on: 'broadcasts.on', off: 'broadcasts.off' },
+  inbox_answer: { on: 'answers.on', off: 'answers.off' },
+  forum_reply: { on: 'forum.replyOn', off: 'forum.replyOff' },
+  forum_mention: { on: 'forum.mentionOn', off: 'forum.mentionOff' },
+} as const satisfies Record<FanKind, { readonly on: string; readonly off: string }>;
 
 export interface NotificationChoicesProps {
   readonly csrfToken: string;
@@ -19,8 +32,9 @@ export interface NotificationChoicesProps {
 /**
  * Which e-mails a signed-in fan gets, creator by creator (I-8; F-06: no
  * template, built from the parts of «Sicherheit»): new posts, the pages'
- * broadcasts (F-93), and the answers of pages the fan wrote to (section 24). A change is saved at once
- * and can be taken back.
+ * broadcasts (F-93), the answers of pages the fan wrote to (section 24),
+ * and the forum's answers and mentions (F-96 point 2). A change is saved
+ * at once and can be taken back.
  */
 export function NotificationChoices(props: NotificationChoicesProps) {
   const common = useTranslations('common');
@@ -70,10 +84,7 @@ function Choices({ csrfToken, choices }: NotificationChoicesProps) {
       setProblem({ kind, text: general(code) });
       return;
     }
-    const words = kind === 'new_post' ? 'choices' : kind === 'broadcast' ? 'broadcasts' : 'answers';
-    const message = email
-      ? t(`${words}.on`, { pageName: creator.pageName })
-      : t(`${words}.off`, { pageName: creator.pageName });
+    const message = t(CONFIRM[kind][email ? 'on' : 'off'], { pageName: creator.pageName });
     toast.show(message, {
       undo: () =>
         void save(creator.creatorId, kind, !email).then((undoCode) => {
@@ -98,8 +109,14 @@ function Choices({ csrfToken, choices }: NotificationChoicesProps) {
   const wroteTo = creators.flatMap((creator) =>
     creator.inboxAnswer === null ? [] : [{ creator, choice: creator.inboxAnswer }],
   );
-  const errorLine = (kind: FanKind) =>
-    problem?.kind === kind ? (
+  // The pages in whose forum the fan follows a topic or was named.
+  const inForum = creators.flatMap((creator) =>
+    creator.forumReply === null || creator.forumMention === null
+      ? []
+      : [{ creator, reply: creator.forumReply, mention: creator.forumMention }],
+  );
+  const errorLine = (...kinds: FanKind[]) =>
+    problem !== null && kinds.includes(problem.kind) ? (
       <p className={styles.error} role="alert">
         {problem.text}
       </p>
@@ -161,6 +178,33 @@ function Choices({ csrfToken, choices }: NotificationChoicesProps) {
             ))}
           </ul>
           {errorLine('inbox_answer')}
+        </Card>
+      )}
+      {inForum.length > 0 && (
+        <Card title={t('forum.title')} sub={t('forum.sub')}>
+          <ul className={styles.list}>
+            {inForum.flatMap(({ creator, reply, mention }) => [
+              <li key={`${creator.creatorId}:reply`}>
+                <SwitchRow
+                  label={t('forum.replyLabel', { pageName: creator.pageName })}
+                  description={t('forum.reply', { pageHost: creator.pageHost })}
+                  checked={shown(creator, 'forum_reply', reply)}
+                  aria-busy={busy(creator, 'forum_reply')}
+                  onChange={(event) => void change(creator, 'forum_reply', event.target.checked)}
+                />
+              </li>,
+              <li key={`${creator.creatorId}:mention`}>
+                <SwitchRow
+                  label={t('forum.mentionLabel', { pageName: creator.pageName })}
+                  description={t('forum.mention', { pageHost: creator.pageHost })}
+                  checked={shown(creator, 'forum_mention', mention)}
+                  aria-busy={busy(creator, 'forum_mention')}
+                  onChange={(event) => void change(creator, 'forum_mention', event.target.checked)}
+                />
+              </li>,
+            ])}
+          </ul>
+          {errorLine('forum_reply', 'forum_mention')}
         </Card>
       )}
     </div>

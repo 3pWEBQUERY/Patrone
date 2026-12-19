@@ -7,6 +7,7 @@ import {
   conversationOfFan,
   findMessage,
   isUuid,
+  markConversationBellRead,
   markRead,
   messagesOf,
   writeAsFan,
@@ -353,10 +354,16 @@ export const inboxRoutes: FastifyPluginAsyncZod<InboxRouteDeps> = async (app, de
       const { creatorId } = request.params;
       const { tenant, conversation } = await ownConversation(viewer, creatorId);
       if (conversation === null) throw notFound();
+      const at = now();
       const changed = await markRead(tenant, {
         conversationId: conversation.id,
         side: 'fan',
-        at: now(),
+        at,
+      });
+      await markConversationBellRead(tenant, {
+        conversationId: conversation.id,
+        userId: viewer.userId,
+        at,
       });
       if (changed) {
         await announce(

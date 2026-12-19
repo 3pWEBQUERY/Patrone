@@ -30,6 +30,7 @@ import {
   withSection,
   isTabSection,
   postPath,
+  topicPath,
   TAB_PATHS,
   TAB_SECTION_LIST,
   TAB_SECTIONS,
@@ -393,5 +394,6 @@ describe('the views of the tabs (F-91 point 3)', () => {
 
   it('puts a post in «Beiträge», at its anchor', () => {
     expect(postPath('p_1')).toBe('/beitraege#beitrag-p_1');
+    expect(topicPath('t_1')).toBe('/forum#thema-t_1');
   });
 });

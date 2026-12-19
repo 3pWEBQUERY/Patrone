@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   accessBody,
+  afterOwnMark,
   afterVote,
   forumPaths,
   isForumError,
+  mentionHandles,
+  mentionTypingAt,
   movedForums,
+  withMention,
   pollShare,
   replyTree,
   topicAnchor,
@@ -44,6 +48,7 @@ function reply(id: string, parentId: string | null, extra: Partial<ReplyView> = 
     reported: false,
     held: false,
     more: false,
+    mentions: [],
     ...extra,
   };
 }
@@ -72,6 +77,7 @@ function topic(id: string): TopicSummary {
     answered: false,
     reported: false,
     held: false,
+    newReplies: 0,
   };
 }
 
@@ -116,6 +122,53 @@ describe('the paths of the forum', () => {
       '/v1/creators/c/forum/topics/t/replies?order=new&parent=r',
     );
     expect(forumPaths.picture('c', 'm', 'w480')).toBe('/v1/creators/c/media/m/files/w480');
+  });
+
+  it('asks for the own lists without area, label or order, and follows, saves and reads', () => {
+    expect(
+      forumPaths.topics('c', {
+        forum: 'f',
+        label: 'l',
+        order: 'best',
+        period: 'week',
+        list: 'followed',
+        cursor: null,
+      }),
+    ).toBe('/v1/creators/c/forum/topics?list=followed');
+    expect(
+      forumPaths.topics('c', {
+        forum: null,
+        order: 'popular',
+        period: 'all',
+        list: 'saved',
+        cursor: '20',
+      }),
+    ).toBe('/v1/creators/c/forum/topics?list=saved&cursor=20');
+    expect(
+      forumPaths.topics('c', {
+        forum: 'f',
+        order: 'new',
+        period: 'all',
+        q: '  Licht & Fenster ',
+        cursor: null,
+      }),
+    ).toBe('/v1/creators/c/forum/topics?forum=f&order=new&q=Licht+%26+Fenster');
+    expect(
+      forumPaths.topics('c', { forum: null, order: 'new', period: 'all', q: '   ', cursor: null }),
+    ).toBe('/v1/creators/c/forum/topics?order=new');
+    expect(
+      forumPaths.topics('c', {
+        forum: null,
+        order: 'new',
+        period: 'all',
+        list: 'saved',
+        q: 'licht',
+        cursor: null,
+      }),
+    ).toBe('/v1/creators/c/forum/topics?list=saved&q=licht');
+    expect(forumPaths.follow('c', 't')).toBe('/v1/creators/c/forum/topics/t/follow');
+    expect(forumPaths.save('c', 't')).toBe('/v1/creators/c/forum/topics/t/save');
+    expect(forumPaths.seen('c', 't')).toBe('/v1/creators/c/forum/topics/t/seen');
   });
 
   it('opens a topic from its anchor and from no other', () => {
@@ -249,6 +302,34 @@ describe('lists', () => {
   });
 });
 
+describe('the own lists (F-96 point 1)', () => {
+  const fresh = { ...topic('a'), newReplies: 3 };
+  const view = { topics: [fresh, topic('b')], next: null };
+
+  it('reads the new answers of an opened topic, wherever it is listed', () => {
+    for (const list of [null, 'followed', 'saved'] as const) {
+      const after = afterOwnMark(view, list, 'a', { seen: true });
+      expect(after.topics.map((t) => [t.id, t.newReplies])).toEqual([
+        ['a', 0],
+        ['b', 0],
+      ]);
+    }
+  });
+
+  it('lets a topic leave «Gefolgt» once unfollowed and «Gespeichert» once unsaved', () => {
+    expect(ids2(afterOwnMark(view, 'followed', 'a', { following: false }))).toEqual(['b']);
+    expect(ids2(afterOwnMark(view, 'saved', 'a', { saved: false }))).toEqual(['b']);
+  });
+
+  it('keeps it in any other list, and keeps what was not opened', () => {
+    expect(ids2(afterOwnMark(view, 'saved', 'a', { following: false }))).toEqual(['a', 'b']);
+    expect(ids2(afterOwnMark(view, null, 'a', { saved: false }))).toEqual(['a', 'b']);
+    expect(afterOwnMark(view, 'followed', 'a', { following: true }).topics[0]?.newReplies).toBe(3);
+  });
+});
+
+const ids2 = (view: { topics: readonly TopicSummary[] }) => view.topics.map((t) => t.id);
+
 describe('summaryPart', () => {
   it('takes the marks, the answer and the numbers of a changed topic into its list entry', () => {
     const detail: TopicView = {
@@ -274,6 +355,10 @@ describe('summaryPart', () => {
       canChooseAnswer: true,
       answerReplyId: 'r',
       forum: { id: 'f', name: 'Fragen' },
+      canFollow: true,
+      following: true,
+      saved: false,
+      mentions: [],
     };
     const entry = { ...topic('t'), ...summaryPart(detail) };
     expect(entry).toMatchObject({
@@ -297,5 +382,56 @@ describe('«Stummschalten» (F-95 point 4)', () => {
       { kind: 'muted', days: 30 },
       { kind: 'blocked' },
     ]);
+  });
+});
+
+describe('mentions with «@» (F-96 point 4)', () => {
+  it('asks whom to mention where one answers or starts a topic', () => {
+    expect(forumPaths.mentions(ID, { topic: 't1' }, 'Anna M')).toBe(
+      `/v1/creators/${ID}/forum/mentions?topic=t1&q=Anna+M`,
+    );
+    expect(forumPaths.mentions(ID, { forum: 'f1' }, '')).toBe(
+      `/v1/creators/${ID}/forum/mentions?forum=f1&q=`,
+    );
+    expect(isForumError('mention_unknown')).toBe(true);
+    expect(isForumError('mentions_too_many')).toBe(true);
+  });
+
+  it('finds the mention being typed before the caret', () => {
+    expect(mentionTypingAt('Hallo @An', 9, 60)).toEqual({ start: 6, typed: 'An' });
+    expect(mentionTypingAt('@', 1, 60)).toEqual({ start: 0, typed: '' });
+    expect(mentionTypingAt('(@Anna Mu', 9, 60)).toEqual({ start: 1, typed: 'Anna Mu' });
+    // Not in an address, not past a line or two spaces, not too long.
+    expect(mentionTypingAt('mail@An', 7, 60)).toBeNull();
+    expect(mentionTypingAt('@An\nna', 7, 60)).toBeNull();
+    expect(mentionTypingAt('@Anna  Mu', 9, 60)).toBeNull();
+    expect(mentionTypingAt('@ Anna', 6, 60)).toBeNull();
+    expect(mentionTypingAt('@Annalena', 9, 4)).toBeNull();
+    expect(mentionTypingAt('Ohne', 4, 60)).toBeNull();
+    // The caret decides: before the «@» there is nothing to mention.
+    expect(mentionTypingAt('Hallo @An', 3, 60)).toBeNull();
+  });
+
+  it('sends the handles of those chosen who are still in the text', () => {
+    const anna = { handle: 'h-anna', name: 'Anna Muster', team: false };
+    const team = { handle: 'team', name: 'Atelier', team: true };
+    const ben = { handle: 'h-ben', name: 'Ben', team: false };
+    expect(mentionHandles('@Anna Muster und @Atelier', [anna, team, ben, anna])).toEqual([
+      'h-anna',
+      'team',
+    ]);
+    expect(mentionHandles('Niemand', [anna])).toEqual([]);
+  });
+
+  it('puts the chosen name in place of what was typed', () => {
+    const typing = { start: 6, typed: 'An' };
+    expect(withMention('Hallo @An', typing, 9, 'Anna Muster')).toEqual({
+      text: 'Hallo @Anna Muster ',
+      caret: 19,
+    });
+    expect(withMention('Hallo @An und mehr', typing, 9, 'Anna')).toEqual({
+      text: 'Hallo @Anna und mehr',
+      caret: 12,
+    });
   });
 });

@@ -9,6 +9,7 @@ import {
   requireSession,
 } from '../../../auth/server';
 import { AccountDeletion } from '../../../components/account/AccountDeletion';
+import { AccountBell } from '../../../components/account/AccountBell';
 import { AccountNav } from '../../../components/account/AccountNav';
 import { DisplayNameSetting } from '../../../components/account/DisplayNameSetting';
 import { AuthShell } from '../../../components/auth/AuthShell';
@@ -37,7 +38,11 @@ export default async function DataPage() {
     getTranslations('fanArea.data'),
   ]);
   return (
-    <AuthShell surface="desk" nav={<AccountNav current="data" />}>
+    <AuthShell
+      surface="desk"
+      nav={<AccountNav current="data" />}
+      bell={<AccountBell session={session} />}
+    >
       <Display second={t('titleSecond')}>{t('title')}</Display>
       <p className={styles.lede}>{t('lede')}</p>
       <DataExports csrfToken={session.csrfToken} initial={exports} />

@@ -37,7 +37,12 @@ beforeAll(async () => {
   test = await createTestApp(
     {
       rateLimitPerMinute: 5000,
-      forum: { topicsPerUserPerHour: 25, repliesPerUserPerHour: 100, picturesPerUserPerDay: 3 },
+      forum: {
+        topicsPerUserPerHour: 25,
+        repliesPerUserPerHour: 100,
+        picturesPerUserPerDay: 3,
+        mentionLookupsPerUserPerHour: 40,
+      },
     },
     {
       db,
@@ -2542,5 +2547,686 @@ describe('kept out of the forum (F-95 point 4)', () => {
       404,
       'not_found',
     );
+  });
+});
+
+const followUrl = (page: Page, topicId: string) => `${topicUrl(page, topicId)}/follow`;
+const saveUrl = (page: Page, topicId: string) => `${topicUrl(page, topicId)}/save`;
+const seenUrl = (page: Page, topicId: string) => `${topicUrl(page, topicId)}/seen`;
+
+interface Listed extends Topic {
+  newReplies: number;
+}
+interface Marks {
+  canFollow: boolean;
+  following: boolean;
+  saved: boolean;
+}
+
+async function listOf(who: Identity, page: Page, list: 'followed' | 'saved') {
+  return (await ok<{ topics: Listed[] }>(who, 'GET', `${topicsUrl(page)}?list=${list}`)).topics;
+}
+
+describe('following and saving topics (FO-12, F-96 point 1)', () => {
+  it('follows what one writes and counts the answers of others until one opens it', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const writer = await follower(page);
+    const other = await follower(page);
+    const topic = await startTopic(writer.who, page, forumId);
+    expect(topic).toMatchObject({ canFollow: true, following: true, saved: false, newReplies: 0 });
+
+    // Who answers follows too; their own answers are not new to them.
+    await answer(other.who, page, topic.id, 'Mit Aquarell.');
+    await answer(other.who, page, topic.id, 'Und mit Gouache.');
+    expect((await listOf(writer.who, page, 'followed')).map((t) => [t.id, t.newReplies])).toEqual([
+      [topic.id, 2],
+    ]);
+    expect((await listOf(other.who, page, 'followed')).map((t) => t.newReplies)).toEqual([0]);
+    expect((await topics(writer.who, page)).find((t) => t.id === topic.id)).toMatchObject({
+      newReplies: 2,
+    });
+
+    // Opening the topic: nothing new any more.
+    tick();
+    await ok(writer.who, 'POST', seenUrl(page, topic.id));
+    expect((await listOf(writer.who, page, 'followed'))[0]?.newReplies).toBe(0);
+
+    // «Nicht mehr folgen» holds, also when they answer again.
+    expect(await ok(writer.who, 'PUT', followUrl(page, topic.id), { following: false })).toEqual({
+      following: false,
+    });
+    await answer(writer.who, page, topic.id, 'Danke euch.');
+    expect(await listOf(writer.who, page, 'followed')).toEqual([]);
+    expect(await ok<Marks>(writer.who, 'GET', topicUrl(page, topic.id))).toMatchObject({
+      following: false,
+    });
+    await answer(other.who, page, topic.id, 'Gern.');
+    // Following again starts from now.
+    await ok(writer.who, 'PUT', followUrl(page, topic.id), { following: true });
+    expect((await listOf(writer.who, page, 'followed'))[0]?.newReplies).toBe(0);
+    await answer(other.who, page, topic.id, 'Noch etwas.');
+    expect((await listOf(writer.who, page, 'followed'))[0]?.newReplies).toBe(1);
+    // What waits for the team, and what was deleted, is not new.
+    await ok(page.who, 'PUT', moderationUrl(page), { filter: true, words: ['Werbung'] });
+    const held = await answer(other.who, page, topic.id, 'Hier steht Werbung.');
+    expect(held.held).toBe(true);
+    expect((await listOf(writer.who, page, 'followed'))[0]?.newReplies).toBe(1);
+    const gone = await answer(other.who, page, topic.id, 'Gleich wieder weg.');
+    expect((await listOf(writer.who, page, 'followed'))[0]?.newReplies).toBe(2);
+    await ok(other.who, 'DELETE', `${repliesUrl(page, topic.id)}/${gone.id}`);
+    expect((await listOf(writer.who, page, 'followed'))[0]?.newReplies).toBe(1);
+
+    // Anyone may follow what they read; nobody signed out.
+    const reader = await fan();
+    expect(await ok<Marks>(reader.who, 'GET', topicUrl(page, topic.id))).toMatchObject({
+      canFollow: true,
+      following: false,
+    });
+    await ok(reader.who, 'PUT', followUrl(page, topic.id), { following: true });
+    expect((await listOf(reader.who, page, 'followed')).map((t) => t.id)).toEqual([topic.id]);
+    expect(await listOf(ANONYMOUS, page, 'followed')).toEqual([]);
+    expect(await ok<Marks>(ANONYMOUS, 'GET', topicUrl(page, topic.id))).toMatchObject({
+      canFollow: false,
+      following: false,
+    });
+    expect(
+      (await send(ANONYMOUS, 'PUT', followUrl(page, topic.id), { following: true })).statusCode,
+    ).toBe(401);
+    await refused(writer.who, 'PUT', followUrl(page, topic.id), {}, 400, 'validation_failed');
+  });
+
+  it('saves topics, last saved first, and lists only what one may still read', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const reader = await follower(page);
+    const first = await startTopic(page.who, page, forumId);
+    const second = await startTopic(page.who, page, forumId);
+    expect(await ok(reader.who, 'PUT', saveUrl(page, first.id), { saved: true })).toEqual({
+      saved: true,
+    });
+    tick();
+    await ok(reader.who, 'PUT', saveUrl(page, second.id), { saved: true });
+    tick();
+    await ok(reader.who, 'PUT', saveUrl(page, first.id), { saved: true });
+    expect((await listOf(reader.who, page, 'saved')).map((t) => t.id)).toEqual([
+      second.id,
+      first.id,
+    ]);
+    expect(await ok<Marks>(reader.who, 'GET', topicUrl(page, first.id))).toMatchObject({
+      saved: true,
+      following: false,
+    });
+    // Saving sends nothing: the topic is not followed.
+    expect(await listOf(reader.who, page, 'followed')).toEqual([]);
+    await ok(reader.who, 'PUT', saveUrl(page, second.id), { saved: false });
+    expect((await listOf(reader.who, page, 'saved')).map((t) => t.id)).toEqual([first.id]);
+
+    // The area closes to members: the saved topic leaves the list, and
+    // what one may not read cannot be saved or followed.
+    await ok(page.who, 'PUT', `${studio(page)}/${forumId}`, {
+      name: 'Nur Mitglieder',
+      description: '',
+      access: { read: gate('members'), start: gate('members'), reply: gate('members') },
+    });
+    expect(await listOf(reader.who, page, 'saved')).toEqual([]);
+    await refused(reader.who, 'PUT', saveUrl(page, second.id), { saved: true }, 403, 'no_access');
+    await refused(
+      reader.who,
+      'PUT',
+      followUrl(page, second.id),
+      { following: true },
+      403,
+      'no_access',
+    );
+    await refused(reader.who, 'POST', seenUrl(page, second.id), undefined, 403, 'no_access');
+    // Back open, it is there again: the choice was kept.
+    const member_ = await member(page);
+    await ok(member_.who, 'PUT', saveUrl(page, first.id), { saved: true });
+    expect((await listOf(member_.who, page, 'saved')).map((t) => t.id)).toEqual([first.id]);
+
+    // A deleted topic leaves the lists; one of another page is not there.
+    await ok(page.who, 'DELETE', topicUrl(page, first.id));
+    expect(await listOf(member_.who, page, 'saved')).toEqual([]);
+    const elsewhere = await creator();
+    await refused(
+      reader.who,
+      'PUT',
+      saveUrl(elsewhere, second.id),
+      { saved: true },
+      404,
+      'not_found',
+    );
+  });
+});
+
+describe('the search (F-96 point 3)', () => {
+  const titles = async (who: Identity, page: Page, query: string) =>
+    (await topics(who, page, query)).map((t) => t.title).sort();
+
+  it('finds by title, text and answers, only where the reader may read', async () => {
+    const page = await creator();
+    const open = await area(page, 'public', 'followers');
+    const atelier = await area(page, 'members', 'members');
+    const writer = await follower(page);
+    const light = await startTopic(writer.who, page, open, {
+      title: 'Welches Licht?',
+      body: 'Ich habe nur ein Fenster.',
+    });
+    const camera = await startTopic(writer.who, page, open, {
+      title: 'Kamera fürs Streamen',
+      body: 'Spiegellos oder nicht?',
+    });
+    await answer(page.who, page, camera.id, 'Am Abend hilft ein Ringlicht.');
+    await startTopic(page.who, page, atelier, {
+      title: 'Licht im Atelier',
+      body: 'Für Mitglieder.',
+    });
+
+    // The follower sees the locked title in the list, but the search finds
+    // nothing in a locked area, not even by its title.
+    expect(await titles(writer.who, page, '?order=new')).toEqual([
+      'Kamera fürs Streamen',
+      'Licht im Atelier',
+      'Welches Licht?',
+    ]);
+    expect(await titles(writer.who, page, '?q=Licht')).toEqual(['Welches Licht?']);
+    expect(await titles(writer.who, page, `?forum=${atelier}&q=licht`)).toEqual([]);
+    expect(await titles(ANONYMOUS, page, '?q=licht')).toEqual(['Welches Licht?']);
+    // Every word, each from its start, in the topic or one of its answers.
+    expect(await titles(writer.who, page, '?q=kamera%20abend')).toEqual(['Kamera fürs Streamen']);
+    expect(await titles(writer.who, page, '?q=ring')).toEqual(['Kamera fürs Streamen']);
+    expect(await titles(writer.who, page, '?q=kamera%20fenster')).toEqual([]);
+    // A member reads the atelier and finds it there.
+    const reader = await member(page);
+    expect(await titles(reader.who, page, '?q=licht')).toEqual([
+      'Licht im Atelier',
+      'Welches Licht?',
+    ]);
+    expect(await titles(reader.who, page, `?forum=${atelier}&q=licht`)).toEqual([
+      'Licht im Atelier',
+    ]);
+    // In the order chosen, and in the own lists.
+    expect((await topics(reader.who, page, '?q=licht&order=new')).map((t) => t.title)).toEqual([
+      'Licht im Atelier',
+      'Welches Licht?',
+    ]);
+    expect((await topics(writer.who, page, '?list=followed&q=fenster')).map((t) => t.id)).toEqual([
+      light.id,
+    ]);
+    // No words, no search: «!!» lists everything; too long is refused.
+    expect(await titles(writer.who, page, '?q=%21%21')).toHaveLength(3);
+    await refused(
+      writer.who,
+      'GET',
+      `${topicsUrl(page)}?q=${'a'.repeat(101)}`,
+      undefined,
+      400,
+      'validation_failed',
+    );
+  });
+
+  it('leaves out what waits for the team, except for its author', async () => {
+    const page = await creator();
+    const open = await area(page, 'public', 'followers');
+    await ok(page.who, 'PUT', `/v1/creators/${page.creatorId}/studio/forum/moderation`, {
+      filter: true,
+      words: ['Shop'],
+    });
+    const writer = await follower(page);
+    const held = await startTopic(writer.who, page, open, {
+      title: 'Presets im Shop',
+      body: 'Günstig.',
+    });
+    expect(held.held).toBe(true);
+    const other = await follower(page);
+    expect(await titles(other.who, page, '?q=presets')).toEqual([]);
+    expect(await titles(writer.who, page, '?q=presets')).toEqual(['Presets im Shop']);
+  });
+});
+
+describe('mentions with «@» (F-96 point 4, FO-11)', () => {
+  interface Suggestion {
+    handle: string;
+    name: string;
+    team: boolean;
+  }
+  const mentionsUrl = (page: Page, query: string) => `${forumUrl(page)}/mentions?${query}`;
+  const suggest = async (who: Identity, page: Page, query: string) =>
+    (await ok<{ people: Suggestion[] }>(who, 'GET', mentionsUrl(page, query))).people;
+  const handleOf = (people: Suggestion[], name: string) =>
+    present(people.find((person) => person.name === name)).handle;
+
+  it('suggests members, followers, writers and the team to whoever may write there', async () => {
+    const page = await creator();
+    const open = await area(page, 'public', 'followers');
+    const pageName = (
+      await client.page.findUniqueOrThrow({
+        where: { creatorId: page.creatorId },
+        select: { name: true },
+      })
+    ).name;
+    const anna = await member(page, 'Anna Muster');
+    const ben = await follower(page, 'Ben Keller');
+    const stranger = await fan('Anna Fremd');
+    const nameless = await member(page);
+    await client.user.update({ where: { id: nameless.userId }, data: { displayName: null } });
+
+    // By the start of a word of the name; never the one who asks.
+    const forAnna = await suggest(ben.who, page, `forum=${open}&q=ann`);
+    expect(forAnna.map((person) => person.name)).toEqual(['Anna Muster']);
+    expect(forAnna[0]?.team).toBe(false);
+    expect(await suggest(anna.who, page, `forum=${open}&q=anna`)).toEqual([]);
+    expect((await suggest(anna.who, page, `forum=${open}&q=kel`)).map((p) => p.name)).toEqual([
+      'Ben Keller',
+    ]);
+    // Nothing typed yet: the team alone, under the page's name.
+    expect(await suggest(ben.who, page, `forum=${open}&q=`)).toEqual([
+      { handle: 'team', name: pageName, team: true },
+    ]);
+    const typed = encodeURIComponent(pageName.slice(0, 3).toLowerCase());
+    expect((await suggest(ben.who, page, `forum=${open}&q=${typed}`))[0]).toEqual({
+      handle: 'team',
+      name: pageName,
+      team: true,
+    });
+    // The team finds the fans, but not itself.
+    expect((await suggest(page.who, page, `forum=${open}&q=`)).some((person) => person.team)).toBe(
+      false,
+    );
+    expect((await suggest(page.who, page, `forum=${open}&q=ben`)).map((p) => p.name)).toEqual([
+      'Ben Keller',
+    ]);
+    // Someone who wrote in the forum is found once they wrote, a handle is
+    // new each time and opens on this page only.
+    const first = handleOf(await suggest(ben.who, page, `forum=${open}&q=ann`), 'Anna Muster');
+    const second = handleOf(await suggest(ben.who, page, `forum=${open}&q=ann`), 'Anna Muster');
+    expect(first).not.toBe(second);
+    expect(first).not.toContain(anna.userId);
+
+    // Only whoever may write there looks up whom to mention.
+    await refused(
+      stranger.who,
+      'GET',
+      mentionsUrl(page, `forum=${open}&q=a`),
+      undefined,
+      403,
+      'no_access',
+    );
+    await refused(
+      ANONYMOUS,
+      'GET',
+      mentionsUrl(page, `forum=${open}&q=a`),
+      undefined,
+      401,
+      'unauthenticated',
+    );
+    await refused(ben.who, 'GET', mentionsUrl(page, 'q=a'), undefined, 400, 'validation_failed');
+    const t = await startTopic(ben.who, page, open);
+    await refused(
+      ben.who,
+      'GET',
+      mentionsUrl(page, `forum=${open}&topic=${t.id}&q=a`),
+      undefined,
+      400,
+      'validation_failed',
+    );
+    await refused(
+      ben.who,
+      'GET',
+      mentionsUrl(page, `forum=${unique('x')}&q=a`),
+      undefined,
+      404,
+      'not_found',
+    );
+    expect((await suggest(ben.who, page, `topic=${t.id}&q=anna`)).map((p) => p.name)).toEqual([
+      'Anna Muster',
+    ]);
+    await ok(page.who, 'PUT', `${topicUrl(page, t.id)}/marks`, { closed: true });
+    await refused(
+      ben.who,
+      'GET',
+      mentionsUrl(page, `topic=${t.id}&q=anna`),
+      undefined,
+      409,
+      'topic_closed',
+    );
+  });
+
+  it('keeps whom a topic or an answer mentions, where its words name them', async () => {
+    const page = await creator();
+    const open = await area(page, 'public', 'followers');
+    const pageName = (
+      await client.page.findUniqueOrThrow({
+        where: { creatorId: page.creatorId },
+        select: { name: true },
+      })
+    ).name;
+    const anna = await member(page, 'Anna Muster');
+    const dora = await member(page, 'Dora Blau');
+    const ben = await follower(page, 'Ben Keller');
+    const people = await suggest(ben.who, page, `forum=${open}&q=a`);
+    const annaHandle = handleOf(people, 'Anna Muster');
+    const doraHandle = handleOf(await suggest(ben.who, page, `forum=${open}&q=dora`), 'Dora Blau');
+
+    // Dora is chosen, but no longer in the words: she is left out.
+    const topic = await startTopic(ben.who, page, open, {
+      body: `Hallo @Anna Muster und @${pageName}, was meint ihr?`,
+      mentions: [annaHandle, 'team', doraHandle, annaHandle],
+    });
+    expect([...(topic as unknown as { mentions: string[] }).mentions].sort()).toEqual(
+      ['Anna Muster', pageName].sort(),
+    );
+    const read = await ok<{ mentions: string[] }>(ANONYMOUS, 'GET', topicUrl(page, topic.id));
+    expect([...read.mentions].sort()).toEqual(['Anna Muster', pageName].sort());
+    const rows = await client.forumMention.findMany({
+      where: { topicId: topic.id },
+      select: { userId: true, authorId: true, label: true, replyId: true },
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { userId: anna.userId, authorId: ben.userId, label: 'Anna Muster', replyId: null },
+        { userId: null, authorId: ben.userId, label: pageName, replyId: null },
+      ]),
+    );
+
+    // An answer mentions too; the team mentions a fan, never itself.
+    const benHandle = handleOf(
+      await suggest(anna.who, page, `topic=${topic.id}&q=ben`),
+      'Ben Keller',
+    );
+    tick();
+    const reply = await ok<{ id: string; mentions: string[] }>(
+      anna.who,
+      'POST',
+      repliesUrl(page, topic.id),
+      { body: '@Ben Keller gute Frage', mentions: [benHandle] },
+    );
+    expect(reply.mentions).toEqual(['Ben Keller']);
+    tick();
+    const teamReply = await ok<{ id: string; mentions: string[] }>(
+      page.who,
+      'POST',
+      repliesUrl(page, topic.id),
+      { body: `@${pageName} hier, @Ben Keller schau mal`, mentions: ['team', benHandle] },
+    );
+    expect(teamReply.mentions).toEqual(['Ben Keller']);
+    const replies = await ok<{ replies: { id: string; mentions: string[] }[] }>(
+      ANONYMOUS,
+      'GET',
+      repliesUrl(page, topic.id),
+    );
+    expect(replies.replies.map((one) => one.mentions)).toEqual([['Ben Keller'], ['Ben Keller']]);
+
+    // Blocked by the page: no longer mentioned, the handle opens no more.
+    await client.inboxBlock.create({
+      data: { creatorId: page.creatorId, userId: dora.userId, blockedBy: page.ownerId },
+    });
+    tick();
+    const after = await ok<{ mentions: string[] }>(ben.who, 'POST', repliesUrl(page, topic.id), {
+      body: 'Und @Dora Blau?',
+      mentions: [doraHandle],
+    });
+    expect(after.mentions).toEqual([]);
+    expect(await suggest(ben.who, page, `forum=${open}&q=dora`)).toEqual([]);
+
+    // A handle changed, or of another page, does not open; ten at most.
+    const other = await creator();
+    const otherArea = await area(other, 'public', 'followers');
+    await member(other, 'Anna Muster');
+    const otherFan = await follower(other, 'Ben Anders');
+    const otherHandle = handleOf(
+      await suggest(otherFan.who, other, `forum=${otherArea}&q=anna`),
+      'Anna Muster',
+    );
+    for (const handle of [otherHandle, `${annaHandle.slice(0, -2)}AA`, 'x']) {
+      await refused(
+        ben.who,
+        'POST',
+        repliesUrl(page, topic.id),
+        { body: '@Anna Muster', mentions: [handle] },
+        422,
+        'mention_unknown',
+      );
+    }
+    await refused(
+      ben.who,
+      'POST',
+      topicsUrl(page),
+      {
+        forumId: open,
+        kind: 'text',
+        title: 'Viele',
+        body: 'Alle',
+        mentions: Array.from({ length: 11 }, (_, index) => `h${index}`),
+      },
+      422,
+      'mentions_too_many',
+    );
+  });
+
+  it('limits how often one looks up whom to mention', async () => {
+    const page = await creator();
+    const open = await area(page, 'public', 'followers');
+    const asker = await follower(page, 'Eva Frage');
+    for (let count = 0; count < 40; count += 1) {
+      await suggest(asker.who, page, `forum=${open}&q=a`);
+    }
+    await refused(
+      asker.who,
+      'GET',
+      mentionsUrl(page, `forum=${open}&q=a`),
+      undefined,
+      429,
+      'rate_limited',
+    );
+  });
+});
+
+interface BellItem {
+  id: string;
+  kind: string;
+  read: boolean;
+  creatorId: string;
+  page: { address: string; name: string };
+  topic: { id: string; title: string | null } | null;
+  newReplies: number | null;
+  mention: {
+    authorName: string | null;
+    asCreator: boolean;
+    team: boolean;
+    replyId: string | null;
+  } | null;
+}
+
+describe('the bell (F-96 point 2)', () => {
+  const bell = (who: Identity) =>
+    ok<{ unread: number; items: BellItem[] }>(who, 'GET', '/v1/me/bell');
+  const handleOf = async (who: Identity, page: Page, forumId: string, name: string) =>
+    present(
+      (
+        await ok<{ people: { handle: string; name: string }[] }>(
+          who,
+          'GET',
+          `${forumUrl(page)}/mentions?forum=${forumId}&q=${encodeURIComponent(name.slice(0, 4))}`,
+        )
+      ).people.find((person) => person.name === name),
+    ).handle;
+
+  it('tells of answers in followed topics and of mentions, until one opens the topic', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const pageName = (
+      await client.page.findUniqueOrThrow({
+        where: { creatorId: page.creatorId },
+        select: { name: true },
+      })
+    ).name;
+    const anna = await member(page, 'Anna Muster');
+    const ben = await follower(page, 'Ben Keller');
+    const annaHandle = await handleOf(ben.who, page, forumId, 'Anna Muster');
+    const topic = await startTopic(ben.who, page, forumId, {
+      title: 'Welches Licht?',
+      body: `@Anna Muster und @${pageName}, was meint ihr?`,
+      mentions: [annaHandle, 'team'],
+    });
+    expect(await bell(ben.who)).toEqual({ unread: 0, items: [] });
+    const annaBell = await bell(anna.who);
+    expect(annaBell.unread).toBe(1);
+    expect(annaBell.items).toMatchObject([
+      {
+        kind: 'forum_mention',
+        read: false,
+        creatorId: page.creatorId,
+        page: { address: page.address, name: pageName },
+        topic: { id: topic.id, title: 'Welches Licht?' },
+        newReplies: null,
+        mention: { authorName: 'Ben Keller', asCreator: false, team: false, replyId: null },
+      },
+    ]);
+    // The team is named: the page's owner hears of it.
+    expect((await bell(page.who)).items).toMatchObject([
+      { kind: 'forum_mention', mention: { team: true, authorName: 'Ben Keller' } },
+    ]);
+
+    // Anna answers twice: Ben, who follows what he started, has the topic once.
+    await answer(anna.who, page, topic.id, 'Ein Fenster reicht.');
+    await answer(anna.who, page, topic.id, 'Mit Reflektor.');
+    const benBell = await bell(ben.who);
+    expect(benBell.unread).toBe(1);
+    expect(benBell.items).toMatchObject([
+      { kind: 'forum_reply', read: false, topic: { id: topic.id }, newReplies: 2, mention: null },
+    ]);
+    // Anna wrote them: nothing new for her but the mention.
+    expect((await bell(anna.who)).items.map((item) => item.kind)).toEqual(['forum_mention']);
+
+    // Opening the topic reads what the bell told of it.
+    tick();
+    await ok(ben.who, 'POST', seenUrl(page, topic.id));
+    expect(await bell(ben.who)).toMatchObject({
+      unread: 0,
+      items: [{ kind: 'forum_reply', read: true, newReplies: 0 }],
+    });
+    await ok(anna.who, 'POST', seenUrl(page, topic.id));
+    expect((await bell(anna.who)).unread).toBe(0);
+
+    // What waits for the team rings once it is released.
+    await ok(page.who, 'PUT', moderationUrl(page), { firstPostReview: true });
+    const newcomer = await follower(page, 'Cleo R.');
+    const waiting = await answer(newcomer.who, page, topic.id, 'Hallo zusammen!');
+    expect(waiting.held).toBe(true);
+    expect((await bell(ben.who)).unread).toBe(0);
+    tick();
+    await ok(page.who, 'POST', heldAction(page, 'reply', waiting.id, 'release'));
+    expect((await bell(ben.who)).items).toMatchObject([{ kind: 'forum_reply', read: false }]);
+  });
+
+  it('shows only what one may still read, and marks rows read, one’s own only', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'members', 'members');
+    const anna = await member(page, 'Anna Muster');
+    const dora = await member(page, 'Dora Blau');
+    const annaHandle = await handleOf(dora.who, page, forumId, 'Anna Muster');
+    await startTopic(dora.who, page, forumId, {
+      body: 'Was meinst du, @Anna Muster?',
+      mentions: [annaHandle],
+    });
+    const before = await bell(anna.who);
+    expect(before.unread).toBe(1);
+    const rowId = present(before.items[0]).id;
+
+    // Someone else cannot mark Anna's row read.
+    await ok(dora.who, 'POST', '/v1/me/bell/read', { ids: [rowId] });
+    expect((await bell(anna.who)).unread).toBe(1);
+
+    // Her membership ends: the topic and its row are gone for her.
+    await client.entitlement.updateMany({
+      where: { userId: anna.userId, creatorId: page.creatorId },
+      data: { revokedAt: new Date(clock.getTime() - MINUTE) },
+    });
+    expect(await bell(anna.who)).toEqual({ unread: 0, items: [] });
+    // She joins again: the row is back, still unread.
+    await client.entitlement.create({
+      data: {
+        userId: anna.userId,
+        creatorId: page.creatorId,
+        resourceType: 'tier',
+        resourceId: page.paidTierId,
+        sourceType: 'manual',
+        startsAt: new Date(clock.getTime() - MINUTE),
+      },
+    });
+    expect((await bell(anna.who)).unread).toBe(1);
+
+    tick();
+    await ok(anna.who, 'POST', '/v1/me/bell/read', { ids: [rowId] });
+    expect((await bell(anna.who)).items).toMatchObject([{ id: rowId, read: true }]);
+    await refused(anna.who, 'POST', '/v1/me/bell/read', { ids: [] }, 400, 'validation_failed');
+    await refused(anna.who, 'POST', '/v1/me/bell/read', { all: false }, 400, 'validation_failed');
+    const anonymous = await send(ANONYMOUS, 'GET', '/v1/me/bell');
+    expect(anonymous.statusCode).toBe(401);
+  });
+});
+
+describe('the forum e-mails (F-96 point 2, Teil 6c-4b)', () => {
+  const jobsOf = (topicId: string) =>
+    test.forumMails.jobs
+      .filter((job) => job.topicId === topicId)
+      .map((job) => ({ replyId: job.replyId, at: job.at.toISOString() }));
+
+  it('hands what is out for the others to the worker, after the bell rang', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const ben = await follower(page, 'Ben Keller');
+    const createdAt = async (kind: 'topic' | 'reply', id: string) =>
+      (kind === 'topic'
+        ? await client.forumTopic.findFirstOrThrow({ where: { id }, select: { createdAt: true } })
+        : await client.forumReply.findFirstOrThrow({ where: { id }, select: { createdAt: true } })
+      ).createdAt.toISOString();
+    const topic = await startTopic(ben.who, page, forumId, { title: 'Welches Licht?' });
+    const startedAt = await createdAt('topic', topic.id);
+    expect(jobsOf(topic.id)).toEqual([{ replyId: null, at: startedAt }]);
+    expect(test.forumMails.jobs.at(-1)?.creatorId).toBe(page.creatorId);
+
+    const first = await answer(page.who, page, topic.id, 'Ein Fenster reicht.');
+    expect(jobsOf(topic.id)).toEqual([
+      { replyId: null, at: startedAt },
+      { replyId: first.id, at: await createdAt('reply', first.id) },
+    ]);
+
+    // What waits for the team goes once it is released, at that moment.
+    await ok(page.who, 'PUT', moderationUrl(page), { firstPostReview: true });
+    const newcomer = await follower(page, 'Cleo R.');
+    const waiting = await answer(newcomer.who, page, topic.id, 'Hallo zusammen!');
+    expect(waiting.held).toBe(true);
+    expect(jobsOf(topic.id)).toHaveLength(2);
+    tick();
+    const releasedAt = clock.toISOString();
+    await ok(page.who, 'POST', heldAction(page, 'reply', waiting.id, 'release'));
+    expect(jobsOf(topic.id).at(-1)).toEqual({ replyId: waiting.id, at: releasedAt });
+    expect(releasedAt > (await createdAt('reply', waiting.id))).toBe(true);
+
+    const other = await follower(page, 'Dora Blau');
+    const held = await startTopic(other.who, page, forumId, { title: 'Erster Beitrag' });
+    expect(jobsOf(held.id)).toEqual([]);
+    tick();
+    await ok(page.who, 'POST', heldAction(page, 'topic', held.id, 'release'));
+    expect(jobsOf(held.id)).toEqual([{ replyId: null, at: clock.toISOString() }]);
+  });
+
+  it('keeps the writing when the queue is down', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const ben = await follower(page, 'Ben Keller');
+    test.forumMails.failing = true;
+    try {
+      const topic = await startTopic(ben.who, page, forumId, { title: 'Ohne Post' });
+      const written = await answer(page.who, page, topic.id, 'Trotzdem da.');
+      expect(written.held).toBe(false);
+      expect(jobsOf(topic.id)).toEqual([]);
+    } finally {
+      test.forumMails.failing = false;
+    }
   });
 });

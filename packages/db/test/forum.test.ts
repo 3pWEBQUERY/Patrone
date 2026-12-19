@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { controversy, popularRank } from '@aera/domain';
 import { DbRuleViolation, isUniqueViolation, translateDbError } from '../src/errors.js';
+import { followWhenWriting, markTopicSeen, setFollowing, setSaved } from '../src/forum-follows.js';
 import { liftForumMute, muteInForum } from '../src/forum-mutes.js';
 import { createCreator, createUser, useDatabase } from './helpers.js';
 
@@ -1250,5 +1251,436 @@ describe('muting in the forum (F-95 point 4)', () => {
         }),
       ),
     ).toBe('forumChange');
+  });
+});
+
+describe('following and saving topics (FO-12, F-96 point 1)', () => {
+  it('follows by writing, keeps «Nicht mehr folgen», and never sees back', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const at = new Date('2026-12-19T10:00:00Z');
+    const mark = { creatorId: s.creatorId, topicId: t.id, userId: s.fan.id };
+    await followWhenWriting(s.tenant, { ...mark, at });
+    const row = () =>
+      s.tenant.forumTopicFollow.findUniqueOrThrow({
+        where: { topicId_userId: { topicId: t.id, userId: s.fan.id } },
+      });
+    expect(await row()).toMatchObject({ following: true, seenAt: at, createdAt: at });
+
+    // Opening it later counts; an older open does not go back.
+    const later = new Date(at.getTime() + DAY);
+    await markTopicSeen(s.tenant, { topicId: t.id, userId: s.fan.id, at: later });
+    await markTopicSeen(s.tenant, { topicId: t.id, userId: s.fan.id, at });
+    expect((await row()).seenAt).toEqual(later);
+
+    // «Nicht mehr folgen» holds through a later answer of theirs.
+    await setFollowing(s.tenant, { ...mark, at: later, following: false });
+    const after = new Date(later.getTime() + DAY);
+    await followWhenWriting(s.tenant, { ...mark, at: after });
+    expect(await row()).toMatchObject({ following: false, seenAt: after });
+    await setFollowing(s.tenant, { ...mark, at: after, following: true });
+    expect(await row()).toMatchObject({ following: true, seenAt: after });
+
+    // Seeing a topic one does not follow writes nothing.
+    const other = await createUser(ctx.client);
+    await markTopicSeen(s.tenant, { topicId: t.id, userId: other.id, at: after });
+    expect(await s.tenant.forumTopicFollow.count({ where: { userId: other.id } })).toBe(0);
+
+    // A follow stays with its topic and person, and on its page.
+    expect(
+      await ruleOf(
+        s.tenant.forumTopicFollow.update({
+          where: { topicId_userId: { topicId: t.id, userId: s.fan.id } },
+          data: { userId: other.id },
+        }),
+      ),
+    ).toBe('forumChange');
+    expect(
+      await checkOf(
+        s.tenant.forumTopicFollow.update({
+          where: { topicId_userId: { topicId: t.id, userId: s.fan.id } },
+          data: { seenAt: new Date(after.getTime() - 3 * DAY) },
+        }),
+      ),
+    ).toContain('forum_topic_follows_seen_valid');
+    const elsewhere = await scene();
+    expect(await elsewhere.tenant.forumTopicFollow.count()).toBe(0);
+  });
+
+  it('saves a topic once, in its first place, and takes it off', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const at = new Date('2026-12-19T10:00:00Z');
+    const mark = { creatorId: s.creatorId, topicId: t.id, userId: s.fan.id };
+    await setSaved(s.tenant, { ...mark, at, saved: true });
+    await setSaved(s.tenant, { ...mark, at: new Date(at.getTime() + DAY), saved: true });
+    const rows = await s.tenant.forumTopicSave.findMany({ where: { userId: s.fan.id } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.savedAt).toEqual(at);
+    expect(
+      await ruleOf(
+        s.tenant.forumTopicSave.update({
+          where: { topicId_userId: { topicId: t.id, userId: s.fan.id } },
+          data: { userId: s.owner.id },
+        }),
+      ),
+    ).toBe('forumChange');
+    await setSaved(s.tenant, { ...mark, at, saved: false });
+    await setSaved(s.tenant, { ...mark, at, saved: false });
+    expect(await s.tenant.forumTopicSave.count()).toBe(0);
+    // A topic of another page is not this page's to save (the topic's key holds its page).
+    const elsewhere = await scene();
+    await expect(
+      setSaved(elsewhere.tenant, { ...mark, creatorId: elsewhere.creatorId, at, saved: true }),
+    ).rejects.toThrow();
+  });
+
+  it('goes with a deleted account', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const at = new Date();
+    const mark = { creatorId: s.creatorId, topicId: t.id, userId: s.fan.id, at };
+    await followWhenWriting(s.tenant, mark);
+    await setSaved(s.tenant, { ...mark, saved: true });
+    const result = await ctx.db.deletion.deleteAccount({
+      userId: s.fan.id,
+      at: new Date(at.getTime() + 1000),
+    });
+    expect(result.status).toBe('deleted');
+    const audit = await ctx.client.auditLog.findFirstOrThrow({
+      where: { action: 'account.deleted', targetId: s.fan.id },
+      select: { metadata: true },
+    });
+    expect(audit.metadata).toMatchObject({ forumTopicFollows: 1, forumTopicSaves: 1 });
+    expect(await s.tenant.forumTopicFollow.count()).toBe(0);
+    expect(await s.tenant.forumTopicSave.count()).toBe(0);
+  });
+});
+
+describe('the search over the forum (F-96 point 3)', () => {
+  const search = (s: Scene, terms: string[], extra: Partial<{ forumIds: string[] }> = {}) =>
+    ctx.db.forumSearch.topics({
+      creatorId: s.creatorId,
+      forumIds: extra.forumIds ?? [s.forum.id],
+      terms,
+      readerId: s.fan.id,
+      limit: 50,
+    });
+
+  it('finds every word in the title, the text or an answer, from the start of words', async () => {
+    const s = await scene();
+    const light = await topic(s, { title: 'Welches Licht?', body: 'Ich habe nur ein Fenster.' });
+    const camera = await topic(s, {
+      title: 'Kamera fürs Streamen',
+      body: 'Spiegellos oder nicht?',
+    });
+    await reply(s, camera.id, { body: 'Ein Ringlicht hilft am Abend.' });
+    expect(await search(s, ['licht'])).toEqual([light.id]);
+    expect((await search(s, ['fenst'])).sort()).toEqual([light.id]);
+    // «ringlicht» begins with «ring», not with «licht»; the words of a topic
+    // and its answers count together.
+    expect(await search(s, ['ring'])).toEqual([camera.id]);
+    expect(await search(s, ['kamera', 'abend'])).toEqual([camera.id]);
+    expect(await search(s, ['kamera', 'fenster'])).toEqual([]);
+    expect(await search(s, ['zürich'])).toEqual([]);
+    expect((await search(s, ['ich', 'nur'])).sort()).toEqual([light.id]);
+  });
+
+  it('leaves out what is deleted or waits, and other areas and pages', async () => {
+    const s = await scene();
+    const kept = await topic(s, { title: 'Presets teilen' });
+    const gone = await topic(s, { title: 'Presets verkaufen' });
+    await s.tenant.forumTopic.update({
+      where: { id: gone.id },
+      data: { removedAt: new Date(), title: null, body: null },
+    });
+    const other = await createUser(ctx.client);
+    const waiting = await s.tenant.forumTopic.create({
+      data: {
+        creatorId: s.creatorId,
+        forumId: s.forum.id,
+        authorId: other.id,
+        asCreator: false,
+        kind: 'text',
+        title: 'Presets gratis',
+        body: 'Im Shop.',
+        heldAt: new Date(),
+        heldReason: 'filter',
+      },
+    });
+    expect(await search(s, ['presets'])).toEqual([kept.id]);
+    // What waits is found by its author alone.
+    expect(
+      await ctx.db.forumSearch.topics({
+        creatorId: s.creatorId,
+        forumIds: [s.forum.id],
+        terms: ['gratis'],
+        readerId: other.id,
+        limit: 50,
+      }),
+    ).toEqual([waiting.id]);
+    expect(
+      await ctx.db.forumSearch.topics({
+        creatorId: s.creatorId,
+        forumIds: [s.forum.id],
+        terms: ['gratis'],
+        readerId: null,
+        limit: 50,
+      }),
+    ).toEqual([]);
+
+    // Answers deleted or waiting do not count either.
+    const deleted = await reply(s, kept.id, { body: 'Lightroom mobil geht auch.' });
+    await s.tenant.forumReply.update({
+      where: { id: deleted.id },
+      data: { removedAt: new Date(), body: null },
+    });
+    await s.tenant.forumReply.create({
+      data: {
+        creatorId: s.creatorId,
+        topicId: kept.id,
+        depth: 0,
+        authorId: other.id,
+        asCreator: false,
+        body: 'Lightroom im Shop.',
+        heldAt: new Date(),
+        heldReason: 'filter',
+      },
+    });
+    expect(await search(s, ['lightroom'])).toEqual([]);
+
+    // Only the areas named, only the page's own.
+    const closed = await s.tenant.forum.create({
+      data: {
+        creatorId: s.creatorId,
+        name: 'Atelier',
+        position: 1,
+        readAudience: 'members',
+        startAudience: 'members',
+        replyAudience: 'members',
+      },
+    });
+    await s.tenant.forumTopic.create({
+      data: {
+        creatorId: s.creatorId,
+        forumId: closed.id,
+        authorId: s.fan.id,
+        asCreator: false,
+        kind: 'text',
+        title: 'Presets im Atelier',
+        body: 'Nur für Mitglieder.',
+      },
+    });
+    expect(await search(s, ['presets'])).toEqual([kept.id]);
+    expect(await search(s, ['presets'], { forumIds: [] })).toEqual([]);
+    expect((await search(s, ['presets'], { forumIds: [s.forum.id, closed.id] })).length).toBe(2);
+    const elsewhere = await scene();
+    expect(await search(elsewhere, ['presets'], { forumIds: [s.forum.id] })).toEqual([]);
+  });
+
+  it('takes only words and ids, and keeps to its limit', async () => {
+    const s = await scene();
+    for (const n of [1, 2, 3]) await topic(s, { title: `Frage ${n}` });
+    expect(
+      await ctx.db.forumSearch.topics({
+        creatorId: s.creatorId,
+        forumIds: [s.forum.id, 'kein-bereich'],
+        terms: ['frage'],
+        readerId: null,
+        limit: 2,
+      }),
+    ).toHaveLength(2);
+    const bad = { creatorId: s.creatorId, forumIds: [s.forum.id], readerId: null, limit: 5 };
+    await expect(ctx.db.forumSearch.topics({ ...bad, terms: [] })).rejects.toThrow(RangeError);
+    await expect(ctx.db.forumSearch.topics({ ...bad, terms: ['a:*'] })).rejects.toThrow(RangeError);
+    await expect(ctx.db.forumSearch.topics({ ...bad, terms: ['frage'], limit: 0 })).rejects.toThrow(
+      RangeError,
+    );
+    await expect(
+      ctx.db.forumSearch.topics({ ...bad, terms: ['frage'], creatorId: 'x' }),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      ctx.db.forumSearch.topics({ ...bad, terms: ['frage'], readerId: 'x' }),
+    ).rejects.toThrow(RangeError);
+  });
+});
+
+describe('mentions with «@» (FO-11, F-96 point 4)', () => {
+  /**
+   * A page with members, a follower, a fan who only wrote, and people who
+   * are not to be found: a former member, someone blocked, a locked
+   * account, one without a name (as every deleted account is), and the team.
+   */
+  async function people() {
+    const s = await scene();
+    const tier = (name: string, kind: 'paid' | 'free') =>
+      s.tenant.tier.create({ data: { creatorId: s.creatorId, name, position: 0, kind } });
+    const paid = await tier('Atelier', 'paid');
+    const free = await tier('Follower', 'free');
+    const person = async (displayName: string | null, more: Record<string, unknown> = {}) => {
+      const user = await createUser(ctx.client);
+      return ctx.client.user.update({ where: { id: user.id }, data: { displayName, ...more } });
+    };
+    const holds = (userId: string, tierId: string, more: Record<string, unknown> = {}) =>
+      ctx.client.entitlement.create({
+        data: {
+          userId,
+          creatorId: s.creatorId,
+          resourceType: 'tier',
+          resourceId: tierId,
+          sourceType: 'manual',
+          startsAt: new Date(Date.now() - 10 * DAY),
+          ...more,
+        },
+      });
+    const anna = await person('Anna Muster');
+    await holds(anna.id, paid.id);
+    const annalena = await person('annalena');
+    await holds(annalena.id, free.id);
+    const ben = await person('Ben 100%_Fan');
+    await topic(s, { authorId: ben.id });
+    const former = await person('Anna Früher');
+    await holds(former.id, paid.id, { endsAt: new Date(Date.now() - DAY) });
+    const blocked = await person('Anna Blockiert');
+    await holds(blocked.id, paid.id);
+    await s.tenant.inboxBlock.create({
+      data: { creatorId: s.creatorId, userId: blocked.id, blockedBy: s.owner.id },
+    });
+    const locked = await person('Anna Gesperrt');
+    await holds(locked.id, paid.id);
+    const moderator = await ctx.client.user.create({
+      data: { email: `mod-${locked.id}@example.test`, platformRole: 'moderator' },
+    });
+    const lock = await ctx.db.moderation.lock({
+      target: { type: 'user', id: locked.id },
+      reason: 'Betrug mit fremden Zahlungsmitteln',
+      actorUserId: moderator.id,
+      now: new Date(),
+    });
+    expect(lock.status).toBe('done');
+    const nameless = await person(null);
+    await holds(nameless.id, paid.id);
+    const team = await person('Anna Team');
+    await holds(team.id, paid.id);
+    // A member of another page only.
+    const elsewhere = await scene();
+    const outsider = await person('Anna Aussen');
+    await ctx.client.entitlement.create({
+      data: {
+        userId: outsider.id,
+        creatorId: elsewhere.creatorId,
+        resourceType: 'tier',
+        resourceId: (
+          await elsewhere.tenant.tier.create({
+            data: { creatorId: elsewhere.creatorId, name: 'X', position: 0, kind: 'paid' },
+          })
+        ).id,
+        sourceType: 'manual',
+        startsAt: new Date(Date.now() - DAY),
+      },
+    });
+    return { s, anna, annalena, ben, team, former, blocked };
+  }
+
+  it('finds members, followers and those who wrote, by the start of a word of their name', async () => {
+    const { s, anna, annalena, ben, team, former } = await people();
+    const find = (match: { prefix: string } | { ids: string[] }, limit = 8) =>
+      ctx.db.mentionables.find({
+        creatorId: s.creatorId,
+        now: new Date(),
+        without: [s.owner.id, team.id],
+        match,
+        limit,
+      });
+    expect(await find({ prefix: 'anna' })).toEqual([
+      { id: anna.id, name: 'Anna Muster' },
+      { id: annalena.id, name: 'annalena' },
+    ]);
+    expect(await find({ prefix: ' MUS ' })).toEqual([{ id: anna.id, name: 'Anna Muster' }]);
+    expect(await find({ prefix: 'ben' })).toEqual([{ id: ben.id, name: 'Ben 100%_Fan' }]);
+    // Wildcards stand for themselves.
+    expect(await find({ prefix: '100%_' })).toEqual([{ id: ben.id, name: 'Ben 100%_Fan' }]);
+    expect(await find({ prefix: '%' })).toEqual([]);
+    expect(await find({ prefix: '_' })).toEqual([]);
+    expect(await find({ prefix: '   ' })).toEqual([]);
+    expect(await find({ prefix: 'anna' }, 1)).toEqual([{ id: anna.id, name: 'Anna Muster' }]);
+    // By id: only those who may be mentioned.
+    expect(await find({ ids: [anna.id, former.id, team.id, 'x', anna.id] })).toEqual([
+      { id: anna.id, name: 'Anna Muster' },
+    ]);
+    expect(await find({ ids: ['x'] })).toEqual([]);
+  });
+
+  it('takes only ids and a positive limit', async () => {
+    const { s } = await people();
+    const query = { creatorId: s.creatorId, now: new Date(), without: [], match: { prefix: 'a' } };
+    await expect(ctx.db.mentionables.find({ ...query, limit: 0 })).rejects.toThrow(RangeError);
+    await expect(ctx.db.mentionables.find({ ...query, creatorId: 'x', limit: 1 })).rejects.toThrow(
+      RangeError,
+    );
+  });
+
+  it('keeps a mention as written, never of oneself, and lets it go with a deleted account', async () => {
+    const { s, anna, ben } = await people();
+    const t = await topic(s, { authorId: ben.id, body: 'Hallo @Anna Muster' });
+    const r = await reply(s, t.id, { authorId: anna.id, body: '@Ben 100%_Fan danke' });
+    const at = new Date();
+    const mention = (data: Record<string, unknown>) =>
+      s.tenant.forumMention.create({
+        data: {
+          creatorId: s.creatorId,
+          topicId: t.id,
+          createdAt: at,
+          ...data,
+        } as Parameters<typeof s.tenant.forumMention.create>[0]['data'],
+      });
+    const ofAnna = await mention({ userId: anna.id, authorId: ben.id, label: 'Anna Muster' });
+    await mention({ replyId: r.id, userId: ben.id, authorId: anna.id, label: 'Ben 100%_Fan' });
+    // The team, by the page's name, in an answer of the team.
+    const teamReply = await s.tenant.forumReply.create({
+      data: {
+        creatorId: s.creatorId,
+        topicId: t.id,
+        depth: 0,
+        authorId: anna.id,
+        asCreator: true,
+        body: '@Anna Muster schau mal',
+      },
+    });
+    await mention({ replyId: teamReply.id, userId: anna.id, authorId: anna.id, label: 'x' }).then(
+      () => {
+        throw new Error('Expected a refusal');
+      },
+      async (error: unknown) => {
+        expect(String(error)).toContain('forum_mentions_not_self');
+      },
+    );
+    await mention({ userId: null, authorId: anna.id, replyId: r.id, label: 'Seite' });
+    expect(await checkOf(mention({ userId: anna.id, authorId: ben.id, label: ' x' }))).toContain(
+      'forum_mentions_label_valid',
+    );
+    expect(await checkOf(mention({ userId: anna.id, authorId: ben.id, label: '' }))).toContain(
+      'forum_mentions_label_valid',
+    );
+    expect(
+      await ruleOf(
+        s.tenant.forumMention.update({ where: { id: ofAnna.id }, data: { label: 'Anna' } }),
+      ),
+    ).toBe('forumChange');
+    // An answer of another topic is not this topic's.
+    const other = await topic(s, { authorId: ben.id });
+    await expect(
+      mention({ topicId: other.id, replyId: r.id, userId: ben.id, authorId: anna.id, label: 'B' }),
+    ).rejects.toThrow();
+
+    // Anna goes: mentions of her, and in what she wrote as a fan.
+    const result = await ctx.db.deletion.deleteAccount({ userId: anna.id, at: new Date() });
+    expect(result.status).toBe('deleted');
+    const audit = await ctx.client.auditLog.findFirstOrThrow({
+      where: { action: 'account.deleted', targetId: anna.id },
+      select: { metadata: true },
+    });
+    expect(audit.metadata).toMatchObject({ forumMentions: 3 });
+    expect(await s.tenant.forumMention.count()).toBe(0);
   });
 });

@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import type { Locale } from '@aera/i18n';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { getDiscoverFeed, getSession } from '../../auth/server';
-import type { Session } from '../../auth/session';
+import { bellReady, type Session } from '../../auth/session';
 import { Feed } from '../../components/discover/Feed';
 import {
   DISCOVER_PAGE_SIZE,
@@ -50,7 +50,7 @@ export default async function DiscoverPage({
       onHome={false}
       session={
         session.signedIn
-          ? { signedIn: true, csrfToken: session.csrfToken }
+          ? { signedIn: true, csrfToken: session.csrfToken, bell: bellReady(session) }
           : { signedIn: false, csrfToken: null }
       }
       platform={{ domain: config.domain, webOrigin: config.webOrigin }}

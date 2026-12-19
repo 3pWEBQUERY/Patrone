@@ -313,6 +313,11 @@ export function createPageMessages(client: PrismaClient): PageMessages {
           where: { userId, creatorId, whole: true, readAt: null },
           data: { readAt: at },
         }),
+        // What the bell told of these broadcasts is read as well (F-96 point 2).
+        client.bellItem.updateMany({
+          where: { userId, creatorId, kind: 'broadcast', readAt: null, at: { lte: at } },
+          data: { readAt: at },
+        }),
       ]);
       return broadcasts.count + posts.count;
     },
@@ -362,7 +367,11 @@ export interface Broadcasts {
    */
   write(
     input: NewBroadcast,
-    limit: { dayStart: Date; perDay: number },
+    /**
+     * `at` is when it is written by the caller's clock, the same clock as
+     * `dayStart`; without it the database's own clock stamps it.
+     */
+    limit: { dayStart: Date; perDay: number; at?: Date },
   ): Promise<WriteBroadcastResult>;
   /** How many broadcasts the page wrote since this moment. */
   writtenSince(creatorId: string, since: Date): Promise<number>;
@@ -466,6 +475,7 @@ export function createBroadcasts(client: PrismaClient): Broadcasts {
             minMonths: input.audience.minMonths,
             bought: input.audience.bought,
             mediaId: input.mediaId,
+            ...(limit.at === undefined ? {} : { createdAt: limit.at }),
           },
           select: BROADCAST_ROW,
         });

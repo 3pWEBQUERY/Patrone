@@ -321,6 +321,9 @@ test.describe('Forum (F-94, F-95)', () => {
     const tools = news.getByRole('group', { name: 'Thema verwalten' });
     await tools.getByRole('button', { name: 'Anpinnen' }).click();
     await expect(tools.getByRole('button', { name: 'Nicht mehr anpinnen' })).toBeVisible();
+    // Where the topic opens, the area tools above it may sit half under the
+    // sticky studio bar, which axe counts as a small target: check from the top.
+    await page.evaluate(() => window.scrollTo(0, 0));
     await expectNoBlockingFindings(page);
     await page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
     const newsCard = topicCard(page, 'Neue Songs am Freitag');
@@ -849,5 +852,322 @@ test.describe('Forum (F-94, F-95)', () => {
     ).toBeVisible();
     await expect(writer.page.locator('[data-forum-restraint]')).toHaveCount(0);
     await writer.page.context().close();
+  });
+
+  test('fans follow and save topics and see the new answers (Teil 6c-1, F-96)', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const viewport = page.viewportSize();
+    const scene = await membershipScene(page, 'forum-follow');
+    const { creator } = scene;
+    const on = await page.request.put(`/v1/creators/${creator.creatorId}/areas/forum`, {
+      headers: headersOf(creator),
+      data: { on: true },
+    });
+    expect(on.status(), 'forum on').toBe(200);
+    await page.goto('/studio/community');
+    await page.getByRole('button', { name: 'Bereich anlegen' }).click();
+    const areaDialog = page.getByRole('dialog', { name: 'Bereich anlegen' });
+    await areaDialog.getByLabel('Name').fill('Plaudern');
+    await areaDialog.getByRole('button', { name: 'Bereich anlegen' }).click();
+    await expect(areaDialog).toBeHidden();
+    await page.getByRole('button', { name: 'Thema erstellen' }).click();
+    const composer = page.getByRole('dialog', { name: 'Thema erstellen' });
+    await composer.getByLabel('Titel').fill('Willkommen im Forum');
+    await composer.getByRole('textbox', { name: 'Text', exact: true }).fill('Stellt euch vor.');
+    await composer.getByRole('button', { name: 'Thema veröffentlichen' }).click();
+    await expect(composer).toBeHidden();
+    // Who starts a topic follows it.
+    const welcome = page.locator('[data-topic-view="Willkommen im Forum"]');
+    await expect(welcome.getByRole('button', { name: 'Nicht mehr folgen' })).toBeVisible();
+
+    // ── A fan: nothing followed yet ──────────────────────────────────────
+    const fanPerson = await newPerson(browser, 'forum-follow-fan', viewport);
+    const fan = await personOn(fanPerson.page);
+    await makeFan(fan.userId, creator.creatorId, scene.fan.id);
+    await fan.page.goto(`${pageOrigin(creator.address)}/forum`);
+    const followed = fan.page.locator('[data-forum-list="followed"]');
+    const saved = fan.page.locator('[data-forum-list="saved"]');
+    await followed.click();
+    await expect(followed).toHaveAttribute('aria-pressed', 'true');
+    await expect(fan.page.locator('[data-forum-empty]')).toContainText(
+      'Du folgst noch keinem Thema.',
+    );
+    await expect(fan.page.getByRole('radio', { name: 'Beliebt' })).toHaveCount(0);
+    await expectNoBlockingFindings(fan.page);
+
+    // Saves it, then answers: answering follows it.
+    await fan.page.getByRole('button', { name: 'Alle Themen' }).click();
+    await topicCard(fan.page, 'Willkommen im Forum')
+      .getByRole('link', { name: 'Willkommen im Forum' })
+      .click();
+    const fanWelcome = fan.page.locator('[data-topic-view="Willkommen im Forum"]');
+    await fanWelcome.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(
+      fan.page.getByRole('status').filter({ hasText: 'Unter «Gespeichert» abgelegt.' }),
+    ).toHaveCount(1);
+    await expect(fanWelcome.getByRole('button', { name: 'Nicht mehr speichern' })).toBeVisible();
+    await expect(fanWelcome.getByRole('button', { name: 'Folgen', exact: true })).toBeVisible();
+    await fanWelcome.getByLabel('Antwort schreiben').fill('Hallo zusammen!');
+    await fanWelcome.getByRole('button', { name: 'Antwort senden' }).click();
+    const naming = fan.page.getByRole('dialog', { name: 'Wähl deinen Anzeigenamen' });
+    await naming.getByLabel('Anzeigename').fill('Lea');
+    await naming.getByRole('button', { name: 'Namen speichern und senden' }).click();
+    await expect(
+      fanWelcome.locator('article[data-reply]', { hasText: 'Hallo zusammen' }),
+    ).toBeVisible();
+    await expect(fanWelcome.getByRole('button', { name: 'Nicht mehr folgen' })).toBeVisible();
+    await expectNoBlockingFindings(fan.page);
+    await fan.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+    await saved.click();
+    await expect(topicCard(fan.page, 'Willkommen im Forum')).toBeVisible();
+    await followed.click();
+    const card = topicCard(fan.page, 'Willkommen im Forum');
+    await expect(card).toBeVisible();
+    // Their own answer is not new to them.
+    await expect(card.locator('[data-forum-new]')).toHaveCount(0);
+
+    // ── The team answers: new for the fan ────────────────────────────────
+    await welcome.getByLabel('Antwort schreiben').fill('Schön, dass du da bist.');
+    await welcome.getByRole('button', { name: 'Antwort senden' }).click();
+    await expect(welcome.locator('article[data-reply]', { hasText: 'Schön, dass' })).toBeVisible();
+    await fan.page.reload();
+    await followed.click();
+    await expect(card.locator('[data-forum-new]')).toHaveText('1 neue Antwort');
+    await expectNoBlockingFindings(fan.page);
+    await card.getByRole('link', { name: 'Willkommen im Forum' }).click();
+    await expect(
+      fanWelcome.locator('article[data-reply]', { hasText: 'Schön, dass' }),
+    ).toBeVisible();
+    await fan.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+    await expect(card.locator('[data-forum-new]')).toHaveCount(0);
+    // Read stays read.
+    await fan.page.reload();
+    await followed.click();
+    await expect(card).toBeVisible();
+    await expect(card.locator('[data-forum-new]')).toHaveCount(0);
+
+    // ── «Nicht mehr folgen» and «Nicht mehr speichern» ───────────────────
+    await card.getByRole('link', { name: 'Willkommen im Forum' }).click();
+    await fanWelcome.getByRole('button', { name: 'Nicht mehr folgen' }).click();
+    await expect(
+      fan.page.getByRole('status').filter({ hasText: 'Du folgst diesem Thema nicht mehr.' }),
+    ).toHaveCount(1);
+    await fanWelcome.getByRole('button', { name: 'Nicht mehr speichern' }).click();
+    await expect(fanWelcome.getByRole('button', { name: 'Speichern', exact: true })).toBeVisible();
+    await fan.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+    await expect(card).toHaveCount(0);
+    await fan.page.reload();
+    await saved.click();
+    await expect(fan.page.locator('[data-forum-empty]')).toContainText('Noch nichts gespeichert.');
+    await followed.click();
+    await expect(fan.page.locator('[data-forum-empty]')).toContainText(
+      'Du folgst noch keinem Thema.',
+    );
+    await fan.page.context().close();
+  });
+
+  test('fans search the forum, only where they may read (Teil 6c-2, F-96)', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const viewport = page.viewportSize();
+    const scene = await membershipScene(page, 'forum-search');
+    const { creator } = scene;
+    const team = headersOf(creator);
+    const on = await page.request.put(`/v1/creators/${creator.creatorId}/areas/forum`, {
+      headers: team,
+      data: { on: true },
+    });
+    expect(on.status(), 'forum on').toBe(200);
+    const open = { audience: 'public', tierIds: [] };
+    const followers = { audience: 'followers', tierIds: [] };
+    const backstage = { audience: 'tiers', tierIds: [scene.backstage.id] };
+    const areaIds: Record<string, string> = {};
+    for (const area of [
+      { name: 'Allgemein', access: { read: open, start: followers, reply: followers } },
+      { name: 'Backstage', access: { read: backstage, start: backstage, reply: backstage } },
+    ]) {
+      const made = await page.request.post(`/v1/creators/${creator.creatorId}/studio/forums`, {
+        headers: team,
+        data: { ...area, description: '' },
+      });
+      expect(made.status(), `POST forum ${area.name}`).toBe(201);
+      areaIds[area.name] = ((await made.json()) as { id: string }).id;
+    }
+    const startTopic = async (forumId: string | undefined, title: string, body: string) => {
+      const made = await page.request.post(`/v1/creators/${creator.creatorId}/forum/topics`, {
+        headers: team,
+        data: { forumId, kind: 'text', title, body },
+      });
+      expect(made.status(), `POST topic ${title}`).toBe(201);
+      return ((await made.json()) as { id: string }).id;
+    };
+    await startTopic(areaIds.Allgemein, 'Welches Licht?', 'Ich habe nur ein Fenster.');
+    const camera = await startTopic(areaIds.Allgemein, 'Kamera fürs Streamen', 'Spiegellos?');
+    const answered = await page.request.post(
+      `/v1/creators/${creator.creatorId}/forum/topics/${camera}/replies`,
+      { headers: team, data: { body: 'Am Abend hilft ein Ringlicht.' } },
+    );
+    expect(answered.status(), 'answer').toBe(201);
+    await startTopic(areaIds.Backstage, 'Licht im Backstage', 'Nur für Backstage.');
+
+    // ── A member of «Fan», not of «Backstage» ────────────────────────────
+    const fanPerson = await newPerson(browser, 'forum-search-fan', viewport);
+    const fan = await personOn(fanPerson.page);
+    await makeFan(fan.userId, creator.creatorId, scene.fan.id);
+    await fan.page.goto(`${pageOrigin(creator.address)}/forum`);
+    const cards = fan.page.locator('article[data-topic]');
+    await expect(cards).toHaveCount(3);
+    const field = fan.page.getByRole('searchbox', { name: 'Forum durchsuchen' });
+    await field.fill('licht');
+    await field.press('Enter');
+    // The locked area's title is in the list, but the search finds nothing there.
+    await expect(cards).toHaveCount(1);
+    await expect(topicCard(fan.page, 'Welches Licht?')).toBeVisible();
+    await expect(fan.page.getByRole('status').filter({ hasText: '1 Thema gefunden.' })).toHaveCount(
+      1,
+    );
+    await expectNoBlockingFindings(fan.page);
+    // Found by an answer.
+    await field.fill('Ringlicht');
+    await fan.page
+      .locator('[data-forum-search]')
+      .getByRole('button', { name: 'Suchen', exact: true })
+      .click();
+    await expect(cards).toHaveCount(1);
+    await expect(topicCard(fan.page, 'Kamera fürs Streamen')).toBeVisible();
+
+    // In «Backstage»: nothing to find.
+    await area(fan.page, 'Backstage').click();
+    const inArea = fan.page.getByRole('searchbox', { name: '«Backstage» durchsuchen' });
+    await inArea.fill('licht');
+    await inArea.press('Enter');
+    await expect(fan.page.locator('[data-forum-empty]')).toHaveText(
+      'Keine Themen mit «licht» in «Backstage». Versuch es mit anderen Wörtern oder in «Alle Themen».',
+    );
+    await expect(cards).toHaveCount(0);
+    await expectNoBlockingFindings(fan.page);
+    await fan.page.getByRole('button', { name: 'Suche löschen' }).click();
+    await expect(inArea).toBeFocused();
+    await expect(topicCard(fan.page, 'Licht im Backstage')).toHaveAttribute('data-locked', 'true');
+
+    // In all areas again, with no words: everything.
+    await fan.page.getByRole('button', { name: 'Alle Themen' }).click();
+    await expect(cards).toHaveCount(3);
+    await fan.page.context().close();
+  });
+
+  test('fans mention members and the team with «@» (Teil 6c-3, F-96)', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const viewport = page.viewportSize();
+    const scene = await membershipScene(page, 'forum-mention');
+    const { creator } = scene;
+    const team = headersOf(creator);
+    const on = await page.request.put(`/v1/creators/${creator.creatorId}/areas/forum`, {
+      headers: team,
+      data: { on: true },
+    });
+    expect(on.status(), 'forum on').toBe(200);
+    const open = { audience: 'public', tierIds: [] };
+    const followers = { audience: 'followers', tierIds: [] };
+    const made = await page.request.post(`/v1/creators/${creator.creatorId}/studio/forums`, {
+      headers: team,
+      data: {
+        name: 'Allgemein',
+        description: '',
+        access: { read: open, start: followers, reply: followers },
+      },
+    });
+    expect(made.status(), 'POST forum').toBe(201);
+    const forumId = ((await made.json()) as { id: string }).id;
+    const topic = await page.request.post(`/v1/creators/${creator.creatorId}/forum/topics`, {
+      headers: team,
+      data: { forumId, kind: 'text', title: 'Wer malt mit?', body: 'Zeigt eure Skizzen.' },
+    });
+    expect(topic.status(), 'POST topic').toBe(201);
+
+    // Two fans with names: Anna, whom Ben mentions.
+    const named = async (label: string, displayName: string) => {
+      const person = await newPerson(browser, label, viewport);
+      const fan = await personOn(person.page);
+      await makeFan(fan.userId, creator.creatorId, scene.fan.id);
+      const profile = await fan.page.request.put('/v1/me/profile', {
+        headers: { 'x-csrf-token': fan.csrfToken, origin: WEB_ORIGIN },
+        data: { displayName },
+      });
+      expect(profile.status(), `name ${displayName}`).toBe(200);
+      return fan;
+    };
+    const anna = await named('forum-mention-anna', 'Anna Muster');
+    const ben = await named('forum-mention-ben', 'Ben Keller');
+
+    // ── Ben answers and mentions Anna and the team ──────────────────────
+    await ben.page.goto(`${pageOrigin(creator.address)}/forum`);
+    await topicCard(ben.page, 'Wer malt mit?').getByRole('link', { name: 'Wer malt mit?' }).click();
+    const view = ben.page.locator('[data-topic-view="Wer malt mit?"]');
+    const field = view.getByLabel('Antwort schreiben');
+    await field.click();
+    await field.pressSequentially('Hallo @An');
+    const list = ben.page.getByRole('listbox', { name: 'Personen zum Erwähnen' });
+    await expect(list.getByRole('option')).toHaveText(['Anna Muster']);
+    await expect(field).toHaveAttribute('aria-activedescendant', /.+/);
+    await expectNoBlockingFindings(ben.page);
+    // Typing on at once goes right after the name, not to the end.
+    await field.press('Enter');
+    await field.pressSequentially('und');
+    await expect(list).toBeHidden();
+    await expect(field).toHaveValue('Hallo @Anna Muster und');
+    await field.pressSequentially(` @${creator.name.slice(0, 3)}`);
+    const teamOption = list.getByRole('option', { name: new RegExp(creator.name) });
+    await expect(teamOption).toContainText('Team');
+    await teamOption.click();
+    await expect(field).toHaveValue(`Hallo @Anna Muster und @${creator.name} `);
+    await field.pressSequentially('schaut mal.');
+    // Someone not there: nobody found, and Escape closes the list.
+    await field.pressSequentially(' @Zora');
+    await expect(ben.page.locator('[data-forum-mentions]')).toHaveText(
+      'Niemand mit diesem Namen gefunden.',
+    );
+    await field.press('Escape');
+    await expect(ben.page.locator('[data-forum-mentions]')).toHaveCount(0);
+    await field.fill(`Hallo @Anna Muster und @${creator.name} schaut mal.`);
+    await view.getByRole('button', { name: 'Antwort senden' }).click();
+    const sent = view.locator('article[data-reply]', { hasText: 'schaut mal' });
+    await expect(sent).toBeVisible();
+    await expect(sent.locator('strong')).toHaveText(['@Anna Muster', `@${creator.name}`]);
+    await expectNoBlockingFindings(ben.page);
+
+    // ── Anna sees the mention, and starts a topic that mentions Ben ─────
+    await anna.page.goto(`${pageOrigin(creator.address)}/forum`);
+    await topicCard(anna.page, 'Wer malt mit?')
+      .getByRole('link', { name: 'Wer malt mit?' })
+      .click();
+    const annaView = anna.page.locator('[data-topic-view="Wer malt mit?"]');
+    await expect(
+      annaView.locator('article[data-reply]', { hasText: 'schaut mal' }).locator('strong'),
+    ).toHaveText(['@Anna Muster', `@${creator.name}`]);
+    await anna.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+    await anna.page.getByRole('button', { name: 'Thema erstellen' }).click();
+    const composer = anna.page.getByRole('dialog', { name: 'Thema erstellen' });
+    await composer.getByLabel('Titel').fill('Skizzen von heute');
+    const text = composer.getByRole('textbox', { name: 'Text', exact: true });
+    await text.click();
+    await text.pressSequentially('Danke @kel');
+    await composer.getByRole('option', { name: 'Ben Keller' }).click();
+    await expect(text).toHaveValue('Danke @Ben Keller ');
+    await expectNoBlockingFindings(anna.page);
+    await composer.getByRole('button', { name: 'Thema veröffentlichen' }).click();
+    await expect(composer).toBeHidden();
+    const started = anna.page.locator('[data-topic-view="Skizzen von heute"]');
+    await expect(started.locator('strong', { hasText: '@Ben Keller' })).toBeVisible();
+    await anna.page.context().close();
+    await ben.page.context().close();
   });
 });

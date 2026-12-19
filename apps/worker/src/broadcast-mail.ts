@@ -1,4 +1,5 @@
 import { broadcastMail, signUnsubscribe, type BroadcastMail, type EmailJob } from '@aera/email';
+import { ringForBroadcast } from '@aera/db';
 import { defaultLocale, isLocale } from '@aera/i18n';
 import {
   STALE_AFTER_MS,
@@ -101,6 +102,8 @@ export async function sendBroadcast(
         data: fans.map((userId) => ({ broadcastId, creatorId, userId, mail: !ended.has(userId) })),
         skipDuplicates: true,
       });
+      // Their bell shows it as well (F-96 point 2); a second run adds no row.
+      await ringForBroadcast(tenant, { creatorId, broadcastId, userIds: fans, at: deps.now() });
       await renew();
       if (fans.length < deps.batchSize) break;
     }

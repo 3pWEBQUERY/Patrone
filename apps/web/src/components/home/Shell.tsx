@@ -23,6 +23,7 @@ import { LanguageForm } from '../LanguageForm';
 import { deviceWatchlist } from '../discover/deviceWatchlist';
 import { DISCOVER_PATH, toggled, type DiscoverCard, type WatchlistView } from '../discover/model';
 import { ProfileView } from '../discover/ProfileView';
+import { Bell } from '../bell/Bell';
 import { WatchlistDialog } from '../discover/WatchlistDialog';
 import { ExampleView, MenuView, ResourcesView } from './HomeDialogs';
 import type { ExampleId } from './examples';
@@ -57,6 +58,8 @@ export interface ShellSession {
   readonly signedIn: boolean;
   /** The session's CSRF token; null without a session. */
   readonly csrfToken: string | null;
+  /** Whether the bell shows: signed in with the second factor settled (`bellReady`). */
+  readonly bell?: boolean;
 }
 
 type Signal =
@@ -459,6 +462,9 @@ function Masthead({ solid }: { solid: boolean }) {
           <Wordmark />
         </Link>
         <div className={styles.headTools}>
+          {shell.session.bell === true && shell.session.csrfToken !== null && (
+            <Bell csrfToken={shell.session.csrfToken} platform={shell.platform} />
+          )}
           <button
             type="button"
             className={cx(styles.headPill, styles.glass, styles.headSearch)}

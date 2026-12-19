@@ -1241,3 +1241,410 @@ Die übrigen Fotos von Abschnitt 31 sind unverändert. Der Fotolauf hat sie neu 
   - Alle Tests grün: `db` 717 Tests (Zweige 90.9 %), `api` 1282 Tests (Zweige 92.14 %), `web` 562 Tests.
   - Eine Aufgabe schlug fehl: eslint meldete in `e2e/forum.spec.ts` ein `let`, das `const` sein muss. Behoben; danach sind eslint, tsc und prettier grün.
 - Schönheitsfehler, offen: Im Dialog steht «Wie lange?» ohne Abstand direkt unter der Einleitung.
+
+## Teil 6c-1: Forum, Folgen und Speichern (19.12.2026)
+
+Gebaut nach F-96 Punkt 1 («Automatisch + Liste»), PRD FO-12.
+
+### Gebaut
+
+- **domain:** `FORUM_TOPIC_LISTS` (`followed`, `saved`).
+- **Datenbank** (Migration `20261219130000_forum_folgen`):
+  - `forum_topic_follows`: je Person und Thema eine Zeile mit `following` und `seen_at` (wann die Person das Thema zuletzt geöffnet hat). Ein CHECK hält `seen_at` nicht vor dem Anlegen.
+  - `forum_topic_saves`: je Person und Thema eine Zeile mit `saved_at`.
+  - Ein Trigger lehnt den Wechsel von Seite, Thema oder Person ab (AE039).
+  - Beide Tabellen gehören zur Seite (`creator_id`, Mandantenfilter) und verschwinden mit dem Konto; das Löschprotokoll zählt sie.
+  - `packages/db/src/forum-follows.ts`: `followWhenWriting`, `setFollowing`, `markTopicSeen`, `setSaved`.
+- **API (`routes/forum.ts`):**
+  - Wer ein Thema erstellt oder antwortet, folgt ihm, in derselben Transaktion wie der Beitrag. Gab es schon eine Zeile, wird nur «gesehen» nachgeführt.
+  - `PUT …/topics/:topicId/follow` mit `{ following }`, `PUT …/save` mit `{ saved }`, `POST …/seen` (204). Alle drei verlangen die Anmeldung und das Recht zu lesen; wer nicht lesen darf, bekommt wie bisher keinen Inhalt.
+  - `GET …/forum/topics?list=followed|saved`: nur Themen in Bereichen, die die Person lesen darf. Ohne Anmeldung eine leere Liste. «Gefolgt» nach der neuesten Antwort, «Gespeichert» nach dem Zeitpunkt des Speicherns.
+  - Jede Themenliste trägt `newReplies`: Antworten anderer Personen seit dem letzten Öffnen, nur in gefolgten und lesbaren Themen. Entfernte, gesperrte und zurückgehaltene Antworten zählen nicht.
+  - Ein Thema trägt `canFollow`, `following` und `saved`.
+- **Seite, Reiter «Forum»:**
+  - Unter den Bereichen steht für Angemeldete «Deine Themen» mit «Gefolgt» und «Gespeichert». In diesen Listen fallen Sortierung und Kennzeichen-Filter weg; der Titel der Liste steht an ihrer Stelle.
+  - Leer: «Du folgst noch keinem Thema. …» und «Noch nichts gespeichert. …».
+  - Auf der Karte steht «1 neue Antwort» oder «N neue Antworten». Wer das Thema öffnet, hat sie gelesen; die Zahl verschwindet sofort.
+  - Im Thema unter dem Titel «Folgen» / «Nicht mehr folgen» und «Speichern» / «Nicht mehr speichern», mit Bestätigung für Screenreader. Wer in einem Thema antwortet, sieht danach «Nicht mehr folgen».
+  - «Nicht mehr folgen» in «Gefolgt» und «Nicht mehr speichern» in «Gespeichert» nehmen das Thema gleich aus der Liste.
+
+### Entscheide in diesem Teil
+
+- **«Nicht mehr folgen» hält.** Wer einem Thema nicht mehr folgt und später darin antwortet, folgt ihm nicht wieder. Sonst wäre das Abbestellen nach jeder Antwort weg.
+- **Speichern ohne Mitteilungen.** So steht es in F-96; «Gespeichert» und «Gefolgt» sind unabhängig.
+- **Zweimal speichern ändert den Platz nicht.** Die Liste zeigt, wann ein Thema zuerst gespeichert wurde.
+- **«Deine Themen» nur auf der Seite.** Im Studio bleibt die Spalte wie in Bild 7. «Folgen» und «Speichern» stehen auch dort im Thema; das Team folgt seinen eigenen Themen automatisch.
+- **Die Schaltflächen beginnen mit einem Verb:** «Nicht mehr speichern» statt «Gespeichert».
+- **Schreibweise:** Die Zahl auf der Karte heisst «Kommentare», wie bisher; die neue Zahl heisst «neue Antworten», wie in F-96 und im Thema («Antworten»). Beide stehen nebeneinander; ob die Karte auch «Antworten» sagen soll, entscheidet Alexander bei Gelegenheit.
+
+### Fotos
+
+- `bilder/31-studio/forum-gefolgt-1440-aera.jpg` und `-390-aera.jpg` (neu): «Gefolgt» mit «1 neue Antwort», nachdem das Team noch einmal geantwortet hat.
+- `forum-fan-…` und `forum-thema-…` neu aufgenommen: «Deine Themen» in der Spalte, «Nicht mehr folgen» und «Speichern» im Thema.
+
+### Tests
+
+- `db`: Block «following and saving topics (FO-12, F-96 point 1)» mit 3 Tests: Folgen beim Schreiben, «gesehen» geht nicht zurück, «Nicht mehr folgen» hält, AE039 und CHECK; einmal speichern mit erstem Platz, Entfernen, keine fremde Seite; Löschen des Kontos mit Protokoll.
+- `api`: `forum.test.ts`, Block mit 2 Tests: Folgen, Speichern und Gesehen nur angemeldet und nur lesbar; automatisches Folgen; die Zahl neuer Antworten (ohne eigene, zurückgehaltene und entfernte); beide Listen in ihrer Reihenfolge; ein Thema, das nicht mehr lesbar ist, fällt aus den Listen. Mandantenmatrix: drei neue Routen und die beiden Listen; A's Fan folgt und speichert A's gesperrtes Thema. forum und tenancy zusammen 478 von 478.
+- `web`: `forum/model.test.ts` mit den Pfaden und `afterOwnMark` (24 Tests).
+- Browser `e2e/forum.spec.ts`, neuer Test «fans follow and save topics and see the new answers», bei 390 und 1440 px mit axe: leere Liste, Speichern, Antworten folgt, «1 neue Antwort» nach der Antwort des Teams, nach dem Öffnen gelesen (auch nach dem Neuladen), «Nicht mehr folgen» und «Nicht mehr speichern» leeren die Listen. Erster Lauf grün; danach alle sechs Forum-Tests zusammen: 12 von 12.
+- `e2e/abnahme/seiten.ts`: ein neuer geprüfter Zustand, abnahme.test 4 von 4.
+- Fotolauf `report/studio-31`: 2 von 2.
+- Nicht neu geprüft: Firefox und WebKit (laufen in der CI).
+- Voller Lauf `turbo run lint typecheck test`, 42 Aufgaben:
+  - Erster Lauf: 41 von 42 grün. Rot war `api` `broadcasts.test.ts` «sends three a day in Zurich, and again the next day» (429 statt 201). Das hat nichts mit 6c-1 zu tun, sondern mit dem Datum. Der Test stellt die Uhr der API auf den 18.12.2026, die Datenbank stempelte `created_at` aber mit der echten Zeit. Seit dem 19.12. lagen die drei Rundnachrichten deshalb im «nächsten Tag».
+  - Behoben an der Wurzel: `broadcasts.write` nimmt den Zeitpunkt der API (`at`) und stempelt damit; Tag und Stempel kommen so von derselben Uhr. Neuer `db`-Test «stamps a broadcast by the caller’s clock when it gives one». Im Betrieb ändert sich nichts, dort gehen beide Uhren gleich.
+  - Zweiter Lauf: 42 von 42 grün. `db` 721 Tests (Zweige 90.85 %), `api` 1287 Tests (Zweige 92.18 %), `web` 566 Tests. eslint, tsc und prettier grün.
+
+## Teil 6c-2: Forum, Suche (19.12.2026)
+
+Gebaut nach F-96 Punkt 3 («Nur Lesbares»), PRD FO-12.
+
+### Gebaut
+
+- **Datenbank** (Migration `20261219140000_forum_suche`): `forum_topics.search_text` aus Titel und Text, `forum_replies.search_text` aus dem Text, beide von Postgres erzeugt (Konfiguration «simple», wie bei den Beiträgen). Gelöschte Themen und Antworten haben keinen Text und damit keine Wörter.
+- **`packages/db/src/forum-search.ts`** (`db.forumSearch.topics`): eine gebundene Abfrage, gefiltert nach `creator_id`.
+  - Sie sucht nur in den Bereichen, die der Aufrufer nennt. Die API nennt nur die Bereiche, die die Person lesen darf (die eine Zugriffsprüfung).
+  - Ein Thema wird gefunden, wenn jedes Wort vom Wortanfang an im Titel, im Text oder in einer seiner Antworten steht. Die Wörter dürfen auf Thema und Antworten verteilt sein.
+  - Nicht gefunden wird, was gelöscht ist, was die Moderation gesperrt hat und was auf das Team wartet. Ausnahme: Was auf das Team wartet, findet die Person, die es geschrieben hat.
+- **API:** `GET …/forum/topics?q=…` (bis 100 Zeichen), mit Bereich, Kennzeichen, Sortierung und auch in «Gefolgt» und «Gespeichert». Eine Suche findet höchstens 1000 Themen, die neuesten; die gewählte Sortierung ordnet sie. Ohne Wörter (zum Beispiel «!!») wird nicht gesucht.
+- **Seite und Studio, Reiter «Forum»:**
+  - Über der Themenliste steht ein Suchfeld «Titel, Text, Antworten» mit «Suchen» und «Suche löschen», gebaut wie die Suche über Beiträge. Es heisst «Forum durchsuchen» oder ««{Bereich}» durchsuchen».
+  - Die Zahl der Treffer wird Screenreadern angesagt («1 Thema gefunden.»).
+  - Leer: «Keine Themen mit «…». Versuch es mit anderen Wörtern.», im Bereich mit dem Hinweis auf «Alle Themen».
+
+### Entscheide in diesem Teil
+
+- **Aus gesperrten Bereichen findet die Suche nichts, auch keinen Titel.** In der Liste ohne Suche zeigt ein gesperrter Bereich wie bisher Titel und Zahlen hinter Milchglas (M-13). Ein Treffer würde aber verraten, dass gesperrter Text das Wort enthält.
+- **Wörter dürfen über Thema und Antworten verteilt sein.** «Kamera Abend» findet ein Thema mit «Kamera» im Titel und «Abend» in einer Antwort.
+- **Die Suche bleibt beim Wechsel des Bereichs stehen** und sucht dort weiter. «Suche löschen» zeigt wieder alles.
+- **Umfrage-Optionen und Links** werden nicht durchsucht; F-96 nennt Titel, Text und Antworten.
+- **Kein eigener Index (GIN).** Die Beitragssuche hat auch keinen; Prisma kann solche Indizes nicht beschreiben und würde sie bei der nächsten Migration wieder löschen wollen. Bei grossen Foren lässt sich einer mit einer eigenen Migration nachziehen.
+
+### Fotos
+
+- `bilder/31-studio/forum-suche-1440-aera.jpg` und `-390-aera.jpg` (neu): «Ringlicht» findet die Frage über die Antwort des Teams.
+- `forum-fan-…` und `forum-gefolgt-…` neu aufgenommen, weil das Suchfeld jetzt über der Liste steht.
+
+### Tests
+
+- `db`: Block «the search over the forum (F-96 point 3)» mit 3 Tests:
+  - Wortanfänge in Titel, Text und Antwort; Wörter über Thema und Antwort verteilt.
+  - Gelöschtes und Wartendes zählt nicht, ausser für die Person, die es schrieb.
+  - Nur die genannten Bereiche und nur die eigene Seite.
+  - Ungültige Wörter, Kennungen und Grenzen werden abgelehnt.
+  - Nicht in der Datenbank geprüft: von der Moderation gesperrte Themen und Antworten. Sie lassen sich nur über `moderation_actions` sperren; die Bedingung ist dieselbe wie für Gelöschtes.
+- `api`: Block «the search (F-96 point 3)» mit 2 Tests:
+  - Ein Follower sieht den gesperrten Titel in der Liste, die Suche findet ihn nicht, auch nicht im gesperrten Bereich selbst. Ein Mitglied findet ihn.
+  - Ohne Anmeldung wird nur Öffentliches gefunden.
+  - Die Suche funktioniert mit Sortierung und in «Gefolgt»; «!!» sucht nicht; 101 Zeichen geben 400.
+  - Was wartet, findet nur die Person, die es schrieb.
+- Mandantenmatrix: zwei Suchproben mit den Wörtern aus A's Thema und A's Antwort, anonym, als B und als Fan ohne Zugang. tenancy 441 von 441.
+- `web`: `forum/model.test.ts` mit `q` in den Pfaden.
+- Browser `e2e/forum.spec.ts`, neuer Test «fans search the forum, only where they may read», bei 390 und 1440 px mit axe:
+  - Treffer über den Titel und über eine Antwort; der gesperrte Bereich findet nichts.
+  - Der Leerzustand im Bereich, «Suche löschen» mit Fokus zurück ins Feld, «Alle Themen».
+  - Erster Lauf grün.
+- `e2e/abnahme/seiten.ts`: ein neuer geprüfter Zustand, abnahme.test 4 von 4.
+- Fotolauf `report/studio-31`: 2 von 2.
+- Nicht neu geprüft: Firefox und WebKit (laufen in der CI).
+- Voller Lauf `turbo run lint typecheck test`, 42 Aufgaben: 41 grün. `db` 724 Tests (Zweige 91 %), `web` 566 Tests, eslint und tsc grün.
+  - `format:check` meldete nach dem ersten Commit zwei Dateien (`Forum.tsx`, `packages/db/src/index.ts`), nur Zeilenumbrüche; mit prettier formatiert und im nächsten Commit nachgereicht, danach grün.
+  - Rot war in `api` nur die Architekturregel 4: Handgeschriebenes SQL braucht einen geprüften Eintrag, und `forum-search.ts` hatte noch keinen. Der Eintrag ist ergänzt (eine gebundene Abfrage, nach `creator_id` gefiltert, jedes Wort ein Parameter); danach `architecture.test` 8 von 8.
+  - Die übrigen 1288 Tests von `api` waren schon im vollen Lauf grün.
+  - Danach `api` noch einmal ganz: 1289 von 1289 (Zweige 92.19 %).
+
+## Teil 6c-3: Forum, Erwähnungen (19.12.2026)
+
+Gebaut nach F-96 Punkt 4 («Alle Mitglieder»), PRD FO-11.
+
+### Gebaut
+
+- **Regeln** (`packages/domain`, Forum):
+  - Eine Erwähnung ist «@» und ein ganzer Name: nicht direkt nach einem Buchstaben oder einer Ziffer und nicht, wenn danach ein Buchstabe oder eine Ziffer folgt. «@Anna» erwähnt also nicht «Anna Muster».
+  - Höchstens 10 Erwähnungen je Beitrag. Vorgeschlagen werden höchstens 8 Personen; gesucht wird mit bis zu 60 Zeichen.
+- **Datenbank** (Migration `20261219150000_forum_erwaehnungen`): Tabelle `forum_mentions` mit Seite, Thema, Antwort (leer beim Thema selbst), erwähnter Person (leer für das Team), Person, die schrieb, und dem Namen zur Zeit der Erwähnung.
+  - Zeilen werden nur angelegt, nie geändert (Trigger). Man kann sich nicht selbst erwähnen (CHECK).
+  - Die Löschung eines Kontos nimmt die Erwähnungen der Person mit, und die, die sie als Fan geschrieben hat.
+- **Wer vorgeschlagen wird** (`packages/db/src/forum-mentions.ts`): eine gebundene Abfrage, gefiltert nach `creator_id`. Sie umfasst:
+  - Mitglieder und Follower der Seite, also alle mit einer gültigen Stufe. Follower haben die kostenlose Stufe (F-41).
+  - Wer im Forum der Seite als Fan geschrieben hat.
+  - Nicht vorgeschlagen werden gelöschte und gesperrte Konten, Personen ohne Namen, Personen, die die Seite gesperrt hat, die Person selbst und das Team.
+  - Der Name passt am Anfang oder nach einem Leerzeichen («kel» findet «Ben Keller»).
+- **Zugriff:** `forumMentionables` in der einen Zugriffsprüfung, nur für angemeldete Personen.
+- **API:**
+  - `GET /v1/creators/:creatorId/forum/mentions?q=…&topic=…` oder `&forum=…` liefert die Vorschläge.
+  - Vorschläge bekommt nur, wer im Thema antworten oder im Bereich ein Thema erstellen darf. In einem gesperrten oder auf Freigabe wartenden Thema gibt es keine.
+  - Ohne Buchstaben nach «@» kommt nur das Team.
+  - Es gibt eine Grenze je Person und Stunde (`FORUM_MENTION_LOOKUPS_PER_USER_PER_HOUR`, Standard 600). Die Antwort wird nicht zwischengespeichert.
+  - Neue Themen und Antworten nehmen die gewählten Kennungen mit (`mentions`). Der Server zählt eine Erwähnung nur, wenn die Person vorgeschlagen werden darf und ihr Name als «@Name» im Text steht. Eine unbekannte Kennung gibt 422 `mention_unknown`, mehr als 10 geben 422 `mentions_too_many`.
+  - Themen und Antworten liefern ihre Erwähnungen mit Namen, damit die Seite sie hervorheben kann. Entfernte Beiträge liefern keine.
+- **Seite und Studio:**
+  - Das Feld «Antwort schreiben» und der Text beim Erstellen eines Themas schlagen beim Tippen von «@» Personen vor. Darunter steht der Hinweis «Mit «@» erwähnst du jemanden.».
+  - Bedient wird die Liste mit Pfeil hoch und runter, Enter oder Tab und Escape oder mit der Maus. Als Combobox ist sie für Screenreader angeschlossen; die Zahl der Treffer wird angesagt.
+  - Ohne Treffer steht dort «Niemand mit diesem Namen gefunden.».
+  - Erwähnungen stehen im Text fett.
+
+### Entscheide in diesem Teil
+
+- **Das Team ist ein Eintrag unter dem Namen der Seite.** Die Personen im Team werden nicht einzeln vorgeschlagen; auch im Forum schreibt das Team unter dem Namen der Seite. Eingetragen bei F-96 unter «Festlegungen».
+- **Die Kennungen in den Vorschlägen sind je Seite verschlüsselt.** Die Seite sieht nie die Nutzer-ID. Eine Kennung, die auf einer anderen Seite ausgegeben wurde, gilt hier nicht.
+- **Nach einem Leerzeichen ohne Treffer zeigt das Feld keine Liste.** Sonst stünde nach jeder Erwähnung beim Weiterschreiben «Niemand …» unter dem Feld. Ein schon gewählter Name gilt nicht als neue Suche.
+- **Wer schon im Text steht, wird mit seinem Namen zur Zeit der Erwähnung gespeichert.** Ändert die Person später ihren Namen, bleibt der Text, wie er geschrieben wurde.
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **Mitteilungen über Erwähnungen** kommen mit Teil 6c-4 (Glocke und E-Mail). 6c-3 speichert die Erwähnungen schon, damit 6c-4 sie verschicken kann.
+- Für Beiträge, die auf die Freigabe des Teams warten, gibt es die Mitteilung erst ab der Freigabe. Das gehört ebenfalls zu 6c-4.
+
+### Fehler beim Bauen gefunden
+
+- Auf dem Foto stand nach der Auswahl «@Sarah R. ast du das auch schon probiert?h». Die Schreibmarke wurde erst im nächsten Bild gesetzt, und eine schneller getippte Taste landete am Ende des Textes. Jetzt wird die Schreibmarke gesetzt, sobald der Text den Namen enthält. Der Browsertest tippt seitdem direkt nach Enter weiter und prüft den Text; der Fotolauf prüft den gesendeten Text ebenfalls.
+
+### Fotos
+
+- `bilder/31-studio/forum-erwaehnen-1440-aera.jpg` und `-390-aera.jpg` (neu): «@Sa» im Feld «Antwort schreiben» schlägt «Sarah R.» vor.
+- `forum-erwaehnt-…` (neu): die gesendete Antwort mit «@Sarah R.» in Fett.
+- `forum-thema-…` neu aufgenommen, weil unter dem Antwortfeld jetzt der Hinweis steht.
+
+### Tests
+
+- `domain`: `mentionsName` und `mentionParts` (ganze Namen, Grenzen, längster Name zuerst). forum.test 32 von 32.
+- `db`: Block «mentions with «@» (FO-11, F-96 point 4)» mit 3 Tests:
+  - Wer vorgeschlagen wird und wer nicht.
+  - Treffer am Wortanfang; `%` und `_` werden als Zeichen gesucht.
+  - Nur die eigene Seite; ungültige Kennungen und Grenzen werden abgelehnt.
+  - Kontolöschung.
+  - 3 von 3.
+- `access`: `forumMentionables` nur angemeldet, ohne die Person selbst und ohne das Team.
+- `api`: Block «mentions with «@» (F-96 point 4, FO-11)» mit 3 Tests, 3 von 3:
+  - Vorschläge im Thema und im Bereich; nicht ohne Recht zum Schreiben, nicht im gesperrten Thema, nicht anonym.
+  - Das Team als ein Eintrag; das Team selbst bekommt sich nicht vorgeschlagen.
+  - Gespeicherte Erwähnungen bei Thema und Antwort. Wer gewählt ist, aber nicht mehr im Text steht, zählt nicht. Wen die Seite sperrt, der wird nicht mehr erwähnt.
+  - Kennungen einer anderen Seite, veränderte und unbekannte Kennungen geben 422; mehr als 10 geben 422.
+  - Die Grenze je Stunde gibt 429.
+- Mandantenmatrix: Vorschläge als GET und HEAD; in A's Thema steht eine Team-Erwähnung mit dem Namen von A, die B und Fans ohne Zugang nicht sehen. tenancy 443 von 443.
+- Architekturregeln 1 und 4 mit Eintrag für `forum-mentions.ts` (liest `entitlements`, eine gebundene Abfrage nach `creator_id`); 8 von 8.
+- `web`: `forum/model.test.ts` mit `mentionTypingAt`, `withMention` und `mentionHandles`; 28 von 28.
+- Browser `e2e/forum.spec.ts`, neuer Test «fans mention members and the team with «@»», bei 390 und 1440 px mit axe:
+  - Ben wählt Anna mit Enter und schreibt sofort weiter; das Team wählt er per Klick.
+  - «@Zora» zeigt «Niemand …»; Escape schliesst die Liste.
+  - Die gesendete Antwort zeigt beide Erwähnungen fett.
+  - Anna startet ein Thema und findet Ben mit «@kel».
+  - Erster Lauf: 1440 rot. Nach der Auswahl ging die Liste wieder auf und verdeckte «Antwort senden». Behoben (siehe oben), danach 2 von 2. Nach der Korrektur der Schreibmarke noch einmal 2 von 2.
+- `e2e/abnahme/seiten.ts`: ein neuer geprüfter Zustand.
+- Fotolauf `report/studio-31`: 2 von 2.
+- Voller Lauf `turbo run lint typecheck test`, 42 Aufgaben: 41 grün, rot war `web` lint. Alle Tests grün:
+  - `api` 1294 (Zweige 92.21 %), `db` 727 (Zweige 91.03 %), `domain` 714, `web` 570, `access` 120 (Zweige 96.75 %).
+  - Die drei Lint-Fehler: ein unbenutzter Import in `Forum.tsx`, ein `setState` direkt im Effekt und ein Ref, das als Eigenschaft übergeben und verändert wurde (`MentionField.tsx`). Behoben: Die Vorschläge werden jetzt beim Tippen verworfen, nicht im Effekt; das Feld nimmt den Ref des Aufrufers oder einen eigenen. Danach `web` lint und tsc grün und `forum/model.test` 28 von 28.
+- `format:check` vor dem Commit: drei Dateien nur mit Zeilenumbrüchen, mit prettier formatiert, danach grün.
+- Danach `e2e/forum.spec.ts` ganz, bei 390 und 1440 px: erster Lauf 15 von 16.
+  - Rot war der ältere Test «labels, rules, pins, closing and the chosen answer (Teil 6b-1)» bei 390 px. axe meldete «target-size» für den Stift «Fragen an uns bearbeiten».
+  - Derselbe Fehler kam auch ohne die Änderungen von 6c-3 am Forum. Grund ist die Stelle, an der der Test prüft: Nach dem Öffnen des Themas lag der Stift halb unter der festen Leiste des Studios (32 px hoch, 9 px davon über dem Bildrand). axe zählt den verdeckten Teil nicht. Der Knopf selbst ist 32 × 32 px.
+  - Der Test rollt jetzt vor der Prüfung nach oben, mit Kommentar. Danach 16 von 16.
+
+## Teil 6c-4a: Die Glocke (19.12.2026)
+
+Gebaut nach F-96 Punkt 2 («Alles schon jetzt») und F-97 («Jeder neue Beitrag»). Die gebündelte E-Mail fürs Forum folgt mit Teil 6c-4b.
+
+### Gebaut
+
+- **Datenbank:**
+  - Migration `20261219160000_glocke`: Tabelle `bell_items` mit Person, Seite, Art (`forum_reply`, `forum_mention`, `new_post`, `broadcast`, `inbox_answer`), Ziel, Zeitpunkt und gelesen am.
+  - Je Art passt genau ein Ziel (CHECK `bell_items_target_valid`), und «gelesen» liegt nie vor der Mitteilung (CHECK `bell_items_times_valid`).
+  - Antworten in einem gefolgten Thema bilden eine Zeile je Thema; eine neue Antwort macht sie wieder ungelesen und rückt sie nach oben.
+  - Migration `20261219170000_beitrag_glocke`: Tabelle `post_notices` mit genau einem Zustand je Beitrag, «fällig ab» oder «erledigt» (CHECK `post_notices_state_valid`).
+  - Bestehende Beiträge werden als erledigt eingetragen, geplante mit ihrem Zeitpunkt. So bekommt niemand nachträglich Mitteilungen über alte Beiträge.
+  - Die Löschung eines Kontos nimmt seine Zeilen mit.
+- **Wer eine Mitteilung bekommt** (`packages/db/src/bell.ts`):
+  - **Antwort:** Wer dem Thema folgt, ausser der Person, die schrieb.
+  - **Erwähnung:** Wen die Antwort oder das Thema nennt. Das Team bekommt eine Zeile unter dem Namen der Seite; jede Person im Team sieht sie.
+  - Zurückgehaltene Beiträge (6b-2b) melden sich erst, wenn das Team sie freigibt.
+  - **Neuer Beitrag** (F-97): jede Person, die den ganzen Beitrag lesen darf, nach der einen Zugriffsprüfung, ausser dem Team.
+    - Geplante Beiträge melden sich ab der Veröffentlichung.
+    - Bei frühem Zugang (5a) kommen die übrigen Stufen dazu, sobald er für sie endet.
+    - Das läuft im Worker. Dazu gibt es einen Job je Beitrag und Zeitpunkt; der Sweep holt verpasste nach (`duePostNotices`).
+  - **Rundnachricht:** jede empfangende Person, im selben Lauf wie das Postfach.
+  - **Antwort im Postfach:** der Fan, wenn das Team antwortet.
+- **Zugriff:** Neu ist `access.teamOf(creatorId)`. Es nennt das Team einer Seite für den Server; die Glocke liest `creator_members` nicht selbst (Regel 1).
+- **API:**
+  - `GET /v1/me/bell` liefert `{unread, items}`. Das sind alle ungelesenen Mitteilungen, aufgefüllt mit gelesenen bis 20. Die Antwort wird nicht zwischengespeichert.
+  - Vor der Ausgabe prüft die Glocke jede Zeile erneut über die eine Zugriffsprüfung: ob die Seite sichtbar ist, ob Thema oder Beitrag lesbar ist und ob das Postfach-Gespräch noch besteht.
+    - Was die Person nicht mehr lesen darf, fällt weg, auch der Titel.
+    - Eine Erwähnung, deren Text entfernt wurde, fällt ebenfalls weg.
+  - `POST /v1/me/bell/read` mit `{all: true}` oder `{ids}` (1 bis 100).
+  - Gelesen wird auch beim Lesen selbst:
+    - Ein geöffnetes Thema markiert seine Antworten und Erwähnungen.
+    - Das geöffnete Gespräch im Postfach markiert die Antwort im Postfach.
+    - Eine gelesene Rundnachricht markiert ihre Zeile.
+- **Web:**
+  - Die Glocke steht in jeder Kopfleiste einer angemeldeten Person: Startseite und Entdecken, die Seite eines Creators, «Mein Bereich» und Studio, Konto, Postfach und Bibliothek.
+  - Der Knopf trägt die Zahl ungelesener Mitteilungen, ab 100 steht «99+». Sein Name lautet «Mitteilungen, 3 neu».
+  - Die Liste öffnet unter dem Knopf, auf dem Handy über die ganze Breite. Sie hat den Titel «Mitteilungen», «Alle als gelesen markieren» und für ungelesene Zeilen «Neu».
+  - Eine Zeile führt zum Thema (`/forum#thema-…`), zum Beitrag, zu «Von {Seite}» im Postfach oder zum Gespräch und markiert sich dabei als gelesen.
+  - Escape und ein Klick daneben schliessen die Liste; der Fokus geht zurück an den Knopf.
+  - Leer: «Noch nichts Neues.» mit Hinweis. Fehler: «Erneut versuchen».
+  - Die Glocke lädt neu beim Öffnen, wenn das Fenster den Fokus bekommt, wenn der Tab sichtbar wird, und alle 60 Sekunden.
+  - Eine Sitzung, deren zweiter Faktor noch aussteht, zeigt keine Glocke (`bellReady`); die API würde sie ablehnen.
+
+### Entscheide in diesem Teil
+
+- **F-97:** Jeder neue Beitrag kommt in die Glocke (Entscheid von Alexander). Die Festlegungen von Claude stehen bei F-97:
+  - Nur wer den ganzen Beitrag lesen darf, bekommt eine Mitteilung.
+  - Bei frühem Zugang folgen die anderen Stufen, sobald er endet.
+  - Das Team bekommt keine Mitteilung über eigene Beiträge.
+  - E-Mail und Postfach folgen weiter dem Schalter «Rundnachricht an Mitglieder».
+- **Neue Antworten sind eine Zeile je Thema**, mit der Zahl seit dem letzten Öffnen («2 neue Antworten in «…»»). Sonst füllte ein lebhaftes Thema die ganze Liste.
+- **Die Zugriffsprüfung läuft beim Anzeigen noch einmal.** Wer eine Stufe verliert, sieht die Titel dahinter auch in alten Mitteilungen nicht mehr (Regel 4).
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **Teil 6c-4b:** die E-Mails fürs Forum. Antworten kommen gebündelt, höchstens eine E-Mail je Thema, bis die Person es wieder öffnet; Erwähnungen kommen einzeln. Beides ist je Seite abbestellbar unter Konto › Benachrichtigungen. (Gebaut in Teil 6c-4b.)
+- Ein Link «Alle Mitteilungen» zu einer eigenen Seite fehlt; die Liste zeigt die letzten 20. Weder PRD noch Vorlage sehen eine solche Seite vor.
+
+### Fehler beim Bauen gefunden
+
+- Auf der Seite eines Creators fehlten der Glocke ihre Texte. Der Browser bekommt dort nur ausgewählte Namensräume der Übersetzungen (`PAGE_HOST_NAMESPACES`). `bell` ist jetzt eingetragen.
+- Der Lint-Regel `set-state-in-effect` genügte das erste Laden nicht. Der Zustand ändert sich jetzt erst in der Antwort des Aufrufs.
+
+### Fotos
+
+- `bilder/31-studio/glocke-1440-aera.jpg` und `-390-aera.jpg` (neu): Sarahs Glocke auf der Seite mit einer Erwähnung und zwei neuen Antworten.
+- Die übrigen Fotos in `31-studio` sind neu aufgenommen, weil die Glocke jetzt in der Kopfleiste von Studio und Seite steht.
+
+### Tests
+
+- `db`: `test/bell.test.ts` mit 7 Tests, 7 von 7:
+  - Eine Zeile je gefolgtem Thema, die bei neuer Antwort wieder ungelesen wird.
+  - Erwähnungen von Personen und dem Team, Beiträge, Rundnachrichten und Antworten im Postfach.
+  - `ringForWriting` und `notePost`.
+  - Gelesen markieren nur bis zum Zeitpunkt der Mitteilung.
+  - Kontolöschung.
+- `access`: `teamOf` sortiert, leer bei ungültiger ID; access-control 48 von 48.
+- `api`:
+  - `forum.test.ts`, Block «the bell (F-96 point 2)», 2 Tests:
+    - Antworten und Erwähnungen; gesehen markiert; zurückgehaltene Beiträge erst ab der Freigabe.
+    - Wer den Zugriff verliert, sieht die Zeile nicht mehr; markieren einzeln und alle; 400 `validation_failed` bei leerer Liste oder `all: false`.
+  - `inbox-studio.test.ts`: Die Antwort des Teams kommt in die Glocke, das Lesen des Gesprächs markiert sie.
+  - `notifications.test.ts`: Jeder veröffentlichte Beitrag wird für die Glocke vorgemerkt, ein Entwurf nicht.
+  - Zusammen mit inbox und broadcasts: 108 von 108.
+- Mandantenmatrix:
+  - Neu sind GET und HEAD `/v1/me/bell` und POST `/v1/me/bell/read`.
+  - B kann die Zeilen von A weder lesen noch markieren (neuer Test «left the rows of the bell at A unread»).
+  - tenancy 447 von 447.
+- Architekturregeln 8 von 8. Der erste Lauf war rot: Die Glocke las das Team aus `creator_members`. Jetzt nimmt sie `access.teamOf`.
+- `worker`: `post-mail.test.ts`, Block «the bell's news of a post (F-97)», 2 Tests:
+  - Nur wer den Beitrag jetzt ganz lesen darf, ohne das Team; die übrigen Stufen, wenn der frühe Zugang endet; ein zweiter Lauf meldet nichts mehr.
+  - Ein geplanter Beitrag wartet bis zur Veröffentlichung; ein nie vorgemerkter Beitrag ergibt nichts; Sweep und Prozessor finden ihn nach einer Verschiebung.
+  - Dazu die Glocke bei Rundnachrichten. post-mail 31 von 31.
+- `web`: `bell/model.test.ts` (Zähler, Ziele der Zeilen, Name bei Erwähnung, Markieren) 4 von 4; `abnahme.test.ts` 4 von 4.
+- Browser `e2e/glocke.spec.ts`, 2 Tests bei 390 und 1440 px mit axe, 4 von 4:
+  - Leere Glocke auf der Startseite, Escape gibt den Fokus zurück.
+  - Drei Zeilen im Konto; ein Klick daneben schliesst die Liste; die Erwähnung führt zum Thema, das beide Zeilen liest.
+  - «Alle als gelesen markieren»; das Team sieht eine Erwähnung unter dem Namen der Seite und keine über den eigenen Beitrag.
+  - Rundnachricht von der Seite zu «Von {Seite}»; Antwort im Postfach in Konto › Sicherheit, die beim Öffnen gelesen wird.
+  - Der erste Lauf war rot (fehlender Namensraum `bell` auf der Seite, siehe oben), danach 4 von 4.
+- `e2e/abnahme/seiten.ts`: sechs neue geprüfte Zustände.
+- Fotolauf `report/studio-31`: 2 von 2.
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün. Darunter:
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 734 |
+  | api | 1301 |
+  | worker | 332 |
+  | access | 121 |
+  | web | 574 |
+
+  `pnpm format:check` ist sauber.
+
+## Teil 6c-4b: E-Mails fürs Forum (19.12.2026)
+
+Gebaut nach F-96 Punkt 2 («Glocke + E-Mail»). Damit ist Teil 6c fertig und mit ihm Teil 6 (Forum).
+
+### Gebaut
+
+- **Datenbank:**
+  - Migration `20261219180000_forum_mails`: zwei neue Arten in `notification_kind` (`forum_reply`, `forum_mention`).
+  - `forum_topic_follows.mailed_at`: wann die letzte E-Mail über neue Antworten ging. Eine neue geht erst, wenn die Person das Thema danach geöffnet hat (`seen_at` nicht vor `mailed_at`). Schreiben im Thema zählt als Öffnen.
+  - `bell_items.mailed_at`: die E-Mail einer Erwähnung, nur bei dieser Art (CHECK `bell_items_mailed_valid`).
+  - `packages/db/src/forum-mail.ts`: `claimRepliesMail` und `claimMentionMail` beanspruchen eine E-Mail, bevor sie in die Warteschlange kommt. Zwei Läufe zugleich ergeben eine E-Mail. Ein wiederholter Versuch desselben Auftrags erkennt seinen eigenen Anspruch (gleicher Zeitpunkt) und reiht die E-Mail unter derselben ID erneut ein; die E-Mail-Warteschlange hält die ID einen Tag und legt sie nicht doppelt an.
+  - Eine Erwähnungs-E-Mail gibt es nur, wenn die Glocke für diese Person geklingelt hat.
+- **Worker** (`apps/worker/src/forum-mail.ts`, Warteschlange `forum-mail`):
+  - Ein Auftrag je Thema oder Antwort, sobald es für die anderen sichtbar ist: beim Schreiben ohne Zurückhalten oder bei der Freigabe durch das Team.
+  - **Erwähnung:** eine E-Mail je Erwähnung an die genannte Person, nicht an das Team als Ganzes und nicht an die schreibende Person.
+  - **Antwort:** alle, die dem Thema folgen, ausser der schreibenden Person und denen, die für diese Antwort schon die Erwähnungs-E-Mail bekommen. Seitenweise gelesen.
+  - Vorher prüft der Worker: Lesen erlaubt (die eine Zugriffsprüfung, `readersOf` für `forum_topic`), nicht abbestellt (F-6), Konto nicht gelöscht (F-15).
+  - Gelöschte, gesperrte oder noch zurückgehaltene Themen und Antworten ergeben keine E-Mail.
+  - Die E-Mail enthält den Namen der Seite, den Titel des Themas, bei Erwähnungen den Namen der schreibenden Person (oder der Seite, wenn das Team schreibt), den Link zum Thema (`/forum#thema-…`) und den Abmeldelink. Was geschrieben wurde, steht nie darin.
+- **E-Mails** (`packages/email`): «Neue Antworten in «{Titel}»» mit «Bis du das Thema wieder öffnest, bekommst du dazu keine weitere E-Mail.» und «{Name} hat dich in «{Titel}» erwähnt», Deutsch und Englisch, mit `List-Unsubscribe`.
+- **Domain:** `topicPath(id)` bildet die Adresse eines Themas; Web und Worker nutzen dieselbe Funktion.
+- **API:**
+  - `apps/api/src/forum-mail-jobs.ts` reiht den Auftrag ein, nachdem die Glocke geklingelt hat: beim neuen Thema, bei der neuen Antwort und bei der Freigabe.
+  - Ist die Warteschlange nicht erreichbar, bleibt das Geschriebene gespeichert; nur die E-Mails gehen verloren (Log `forum e-mails not queued`).
+  - `GET /v1/me/notifications` liefert je Seite `forumReply` und `forumMention`, wo die Person einem Thema folgt oder erwähnt wurde, auch ohne Mitglied oder Follower zu sein. `PUT` nimmt beide Arten nur für solche Seiten an, sonst 404.
+  - Der Abmeldelink der E-Mail beendet die jeweilige Art für diese eine Seite.
+- **Web:**
+  - Konto › Benachrichtigungen: neue Karte «Forum» mit zwei Schaltern je Seite, «Antworten im Forum von {Seite}» und «Erwähnungen im Forum von {Seite}». Jede Änderung wird sofort gespeichert und lässt sich rückgängig machen.
+  - Die Abmeldeseite hat Texte für beide Arten.
+
+### Entscheide in diesem Teil
+
+Die Festlegungen von Claude stehen bei F-96:
+- Das Team als Ganzes bekommt bei Erwähnungen nur die Glocke, keine E-Mail.
+- Wer in einer Antwort erwähnt wird, bekommt dafür die Erwähnungs-E-Mail statt der über neue Antworten. Wer die Erwähnungs-E-Mails abbestellt hat, bekommt die über neue Antworten.
+- In die E-Mail kommt nur der Titel, nie der Text.
+- Zurückgehaltenes löst die E-Mails erst bei der Freigabe aus.
+- Geht ein Auftrag verloren (Redis nicht erreichbar), gehen diese E-Mails verloren; die Glocke hat die Mitteilung trotzdem. Einen Nachlauf wie beim Postfach gibt es nicht.
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- Kein Nachlauf für verlorene Aufträge (siehe oben). Ein Nachlauf bräuchte eine Tabelle offener Aufträge; die Glocke deckt den Verlust ab.
+- Keine Fotos: Weder PRD noch Vorlage zeigen «Benachrichtigungen»; die neue Karte folgt den bestehenden Karten dort und ist im e2e-Test bei 390 und 1440 px mit axe geprüft.
+
+### Tests
+
+- `db`: `test/forum-mail.test.ts`, 5 von 5: Bündelung bis zum Öffnen, Schreiben zählt als Öffnen, Wettlauf und wiederholter Versuch, kein Folgen und ungültige IDs, eine E-Mail je Erwähnung nur nach der Glocke, CHECK `bell_items_mailed_valid`, `creatorsOf` über zwei Seiten.
+- `email`: Block «forum e-mails», 4 Tests (Wortlaut de und en, HTML-Escaping, Schema, Job-IDs, abbestellbare Arten); Paket 136 von 136.
+- `domain`: `topicPath` in `page.test.ts`.
+- `worker`: `test/forum-mail.test.ts`, 7 von 7:
+  - Antwort mit Erwähnung von Person, Team und einer Person ohne Lesezugriff: eine Erwähnungs-E-Mail (Englisch), eine Antwort-E-Mail; nicht an Abbestellte, gelöschte Konten, Personen ohne Lesezugriff, die schreibende Person und das Team; kein Text in der E-Mail; Abmeldelinks geprüft.
+  - Wiederholter Auftrag ergibt dieselben IDs; zweite Antwort ohne Öffnen keine zweite E-Mail; nach dem Öffnen wieder eine.
+  - Seitenweises Lesen der Folgenden.
+  - Zurückgehalten, gelöscht, gesperrt (über die Moderation), Thema in Prüfung, Thema gesperrt.
+  - Thema des Teams unter dem Namen der Seite; abbestellte Erwähnungen; Erwähnung ohne Glocke.
+  - Ungültiger Auftrag endgültig abgelehnt; Lauf über BullMQ mit den E-Mails unter ihren IDs.
+- `api`:
+  - `forum.test.ts`, Block «the forum e-mails», 2 Tests: Auftrag bei Thema, Antwort und Freigabe (mit dem Zeitpunkt der Freigabe), keiner für Zurückgehaltenes; Warteschlange nicht erreichbar: Geschriebenes bleibt.
+  - `notifications.test.ts`: Schalter je Seite für Folgen und Erwähnung, Ändern, Abmeldelink, 404 für fremde Seiten; Datei 20 von 20.
+- Browser `e2e/forum-mail.spec.ts` bei 390 und 1440 px mit axe, 2 von 2 (über Mailpit):
+  - Erwähnung per E-Mail, ohne den Text; danach eine einzige E-Mail über neue Antworten trotz zwei weiterer Antworten.
+  - Abmeldelink aus der E-Mail, «E-Mails abbestellen», «Alle E-Mails verwalten»; Karte «Forum» mit beiden Schaltern; Erwähnungen ausschalten.
+- `e2e/abnahme/seiten.ts`: zwei neue geprüfte Zustände (Abmeldeseite, Benachrichtigungen).
+
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün. Darunter:
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 739 |
+  | api | 1304 |
+  | worker | 339 |
+  | email | 136 |
+  | domain | 714 |
+  | access | 121 |
+  | web | 574 |
+
+  `pnpm format:check` ist sauber.
+
+### Nachtrag: CI von PR #10
+
+- In der CI schlug `e2e/beitrag-editor.spec.ts` bei 1440 px in Chromium und Firefox fehl, mit dem axe-Befund `target-size` für «Veröffentlichen». Ich hatte vor dem PR nur die Forum-Tests im Browser laufen lassen, nicht alle.
+- Ursache:
+  - Der Klick auf «Handy» scrollt den Kopf des Editors unter die klebende Leiste. Dort verdeckt die Leiste «Veröffentlichen» ganz.
+  - axe zählt als Verdeckung aber nur andere Schaltflächen, nicht die Leiste.
+  - Vor 6c lag nur «Erstellen» davor, und ein 30 px breiter Streifen blieb frei. Mit der Glocke (6c-4a) bleiben 14 px, zu wenig für die Mindestgrösse von 24 px.
+- Es ist kein Fehler im Produkt: An dieser Stelle lässt sich die Schaltfläche ohnehin nicht anklicken. Der Test scrollt vor der Prüfung wieder nach oben, mit Begründung im Code.
+- Danach laufen die Editor-Tests bei 390 und 1440 px grün (6 von 6).
+- Im zweiten Lauf (Commit `e25f05e`) war Chromium in beiden Läufen grün, WebKit in einem. Firefox (zweimal) und WebKit (einmal) brachen bei Test 337 bis 345 von 352 ab, an der Grenze von 45 Minuten je Job. Ein Test schlug dabei nicht fehl.
+- Ursache: Mit dem Forum ist die Testsammlung so gewachsen, dass beide Breiten nacheinander in einem Job für Firefox und WebKit zu lange dauern. Jetzt hat jede Kombination aus Browser und Breite ihren eigenen Job (sechs statt drei), die nebeneinander laufen. Kein Test wurde entfernt oder übersprungen.
+- In Firefox schlugen zwei Tests je einmal fehl und liefen beim zweiten Versuch grün: «fans report to the team …» (`forum.spec.ts`, 1440 px) und die Glocke (`glocke.spec.ts`, 390 px). Die Ursache liess sich nicht lesen, weil die abgebrochenen Jobs keinen Bericht hochgeladen haben. Beide waren in allen anderen Läufen grün. Sie bleiben unter Beobachtung.

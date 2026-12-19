@@ -18,7 +18,7 @@ import {
   viewPath,
   viewsOf,
 } from '../../../components/page/model';
-import { SIGN_IN_PATH } from '../../../auth/session';
+import { SIGN_IN_PATH, bellReady } from '../../../auth/session';
 import { scriptJson, structuredData } from '../../../components/page/posts';
 import { Following } from '../../../components/page/Following';
 import { Joining } from '../../../components/page/Joining';
@@ -27,6 +27,7 @@ import { Commenting } from '../../../components/page/Comments';
 import { ReportButton, Reporting } from '../../../components/page/Reporting';
 import { Writing } from '../../../components/page/Writing';
 import { VisitReport } from '../../../components/page/Visit';
+import { Bell } from '../../../components/bell/Bell';
 import { VisitorBar } from '../../../components/page/VisitorBar';
 import { previewOf } from '../../../components/page/seo';
 import styles from '../../../components/page/Page.module.css';
@@ -143,7 +144,18 @@ export async function PublicPageScreen({ address, path }: { address: string; pat
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: scriptJson(data) }} />
       {/* Where the visitor came from (F-48): a short link, utm_source, the referrer. */}
       <VisitReport address={page.address} csrfToken={session.signedIn ? session.csrfToken : null} />
-      <VisitorBar origin={platform.webOrigin} signedIn={session.signedIn} />
+      <VisitorBar
+        origin={platform.webOrigin}
+        signedIn={session.signedIn}
+        bell={
+          bellReady(session) ? (
+            <Bell
+              csrfToken={session.csrfToken}
+              platform={{ domain: platform.domain, webOrigin: platform.webOrigin }}
+            />
+          ) : null
+        }
+      />
       {page.status === 'draft' && (
         <p className={styles.notice}>
           <span>{t('draftNotice')}</span>

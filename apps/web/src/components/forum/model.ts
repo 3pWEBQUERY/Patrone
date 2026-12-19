@@ -11,10 +11,12 @@ import type {
   BestPeriod,
   ForumAccess,
   ForumAudience,
+  ForumTopicList,
   ReplyOrder,
   TopicKind,
   TopicOrder,
 } from '@aera/domain';
+import { mentionsName, TOPIC_ANCHOR_PREFIX } from '@aera/domain';
 
 // ── What the API hands out ─────────────────────────────────────────────
 
@@ -141,6 +143,8 @@ export interface TopicSummary {
   readonly reported: boolean;
   /** «Wird geprüft»: waits for the team; seen by its author and the team alone. */
   readonly held: boolean;
+  /** Answers by others since the viewer last opened a topic they follow (F-96). */
+  readonly newReplies: number;
 }
 
 export interface TopicsView {
@@ -180,6 +184,12 @@ export interface TopicView extends TopicSummary {
   readonly canReport: boolean;
   readonly answerReplyId: string | null;
   readonly forum: { readonly id: string; readonly name: string };
+  /** Signed in and may read it: «Folgen» and «Speichern» (F-96). */
+  readonly canFollow: boolean;
+  readonly following: boolean;
+  readonly saved: boolean;
+  /** The names its words mention with «@» (F-96 point 4). */
+  readonly mentions: readonly string[];
 }
 
 /** An answer; the API sends the tree flat, each answer after the one it answers. */
@@ -204,6 +214,17 @@ export interface ReplyView {
   readonly held: boolean;
   /** Answers below that are not shown: «Weitere Antworten» opens them. */
   readonly more: boolean;
+  /** The names its words mention with «@» (F-96 point 4); none once deleted. */
+  readonly mentions: readonly string[];
+}
+
+/** Someone to mention with «@», as the API suggests them (F-96 point 4). */
+export interface MentionSuggestion {
+  /** What the API takes back in `mentions`. */
+  readonly handle: string;
+  readonly name: string;
+  /** The team, under the page's name. */
+  readonly team: boolean;
 }
 
 export interface RepliesView {
@@ -330,14 +351,26 @@ export const forumPaths = {
       label?: string | null;
       order: TopicOrder;
       period: BestPeriod;
+      /** The viewer's own list, «Gefolgt» or «Gespeichert»: no area, label or order. */
+      list?: ForumTopicList | null;
+      /** The words searched for (F-96 point 3); empty for none. */
+      q?: string;
       cursor?: string | null;
     },
   ) => {
     const params = new URLSearchParams();
+    const q = query.q?.trim() ?? '';
+    if (query.list !== undefined && query.list !== null) {
+      params.set('list', query.list);
+      if (q !== '') params.set('q', q);
+      if (query.cursor !== undefined && query.cursor !== null) params.set('cursor', query.cursor);
+      return `/v1/creators/${creatorId}/forum/topics?${params.toString()}`;
+    }
     if (query.forum !== null) params.set('forum', query.forum);
     if (query.label !== undefined && query.label !== null) params.set('label', query.label);
     params.set('order', query.order);
     if (query.order === 'best') params.set('period', query.period);
+    if (q !== '') params.set('q', q);
     if (query.cursor !== undefined && query.cursor !== null) params.set('cursor', query.cursor);
     return `/v1/creators/${creatorId}/forum/topics?${params.toString()}`;
   },
@@ -346,6 +379,12 @@ export const forumPaths = {
     `/v1/creators/${creatorId}/forum/topics/${topicId}`,
   marks: (creatorId: string, topicId: string) =>
     `/v1/creators/${creatorId}/forum/topics/${topicId}/marks`,
+  follow: (creatorId: string, topicId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/follow`,
+  save: (creatorId: string, topicId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/save`,
+  seen: (creatorId: string, topicId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/seen`,
   answer: (creatorId: string, topicId: string) =>
     `/v1/creators/${creatorId}/forum/topics/${topicId}/answer`,
   labels: (creatorId: string) => `/v1/creators/${creatorId}/studio/forum/labels`,
@@ -365,6 +404,18 @@ export const forumPaths = {
     if (query.parent !== undefined && query.parent !== null) params.set('parent', query.parent);
     if (query.cursor !== undefined && query.cursor !== null) params.set('cursor', query.cursor);
     return `/v1/creators/${creatorId}/forum/topics/${topicId}/replies?${params.toString()}`;
+  },
+  /** Whom to mention where one answers a topic or starts one in an area (F-96 point 4). */
+  mentions: (
+    creatorId: string,
+    where: { readonly topic: string } | { readonly forum: string },
+    typed: string,
+  ) => {
+    const params = new URLSearchParams(
+      'topic' in where ? { topic: where.topic } : { forum: where.forum },
+    );
+    params.set('q', typed);
+    return `/v1/creators/${creatorId}/forum/mentions?${params.toString()}`;
   },
   newReply: (creatorId: string, topicId: string) =>
     `/v1/creators/${creatorId}/forum/topics/${topicId}/replies`,
@@ -399,9 +450,7 @@ export const forumPaths = {
     `/v1/creators/${creatorId}/media/${mediaId}/files/${variant}`,
 };
 
-/** The anchor that opens a topic on the page: /forum#thema-<id>. */
-export const TOPIC_ANCHOR_PREFIX = 'thema-';
-
+/** The anchor that opens a topic on the page: /forum#thema-<id> (topicPath). */
 export function topicAnchor(topicId: string): string {
   return `${TOPIC_ANCHOR_PREFIX}${topicId}`;
 }
@@ -442,6 +491,29 @@ export function summaryPart(
     myVote: topic.myVote,
     replyCount: topic.replyCount,
     lastReplyAt: topic.lastReplyAt,
+  };
+}
+
+/**
+ * A topic's entry once the viewer opened, followed or saved it: its new
+ * answers are read, and what left the viewer's own list shown leaves it.
+ */
+export function afterOwnMark(
+  view: TopicsView,
+  list: ForumTopicList | null,
+  topicId: string,
+  change: { readonly following?: boolean; readonly saved?: boolean; readonly seen?: boolean },
+): TopicsView {
+  const leaves =
+    (list === 'followed' && change.following === false) ||
+    (list === 'saved' && change.saved === false);
+  return {
+    ...view,
+    topics: leaves
+      ? view.topics.filter((topic) => topic.id !== topicId)
+      : view.topics.map((topic) =>
+          topic.id === topicId && change.seen === true ? { ...topic, newReplies: 0 } : topic,
+        ),
   };
 }
 
@@ -684,6 +756,8 @@ export const FORUM_ERRORS = [
   'forum_words_not_a_word',
   'forum_blocked',
   'forum_muted',
+  'mention_unknown',
+  'mentions_too_many',
 ] as const;
 export type ForumError = (typeof FORUM_ERRORS)[number];
 
@@ -694,4 +768,60 @@ export function isForumError(code: string): code is ForumError {
 /** A poll's share for one answer, rounded to whole percent; 0 before anyone voted. */
 export function pollShare(votes: number, total: number): number {
   return total === 0 ? 0 : Math.round((votes / total) * 100);
+}
+
+// ── Mentions with «@» (F-96 point 4) ───────────────────────────────────
+
+/** What is typed after «@» before the caret, and where its «@» stands. */
+export interface MentionTyping {
+  /** The index of «@». */
+  readonly start: number;
+  /** What follows it up to the caret. */
+  readonly typed: string;
+}
+
+const NAME_CHARACTER = /[\p{L}\p{N}]/u;
+
+/**
+ * Whether the caret stands in a mention being typed: after an «@» that
+ * starts a word, on the same line, with no more than a name could hold.
+ * Names may hold single spaces («@Anna Mu»), never two in a row.
+ */
+export function mentionTypingAt(
+  text: string,
+  caret: number,
+  maxLength: number,
+): MentionTyping | null {
+  const before = text.slice(0, caret);
+  const start = before.lastIndexOf('@');
+  if (start === -1) return null;
+  if (start > 0 && NAME_CHARACTER.test(before[start - 1] ?? '')) return null;
+  const typed = before.slice(start + 1);
+  if (typed.length > maxLength || typed.includes('\n') || typed.includes('  ')) return null;
+  if (typed.startsWith(' ')) return null;
+  return { start, typed };
+}
+
+/** The text with the mention being typed replaced by «@» and the name, and the caret after it. */
+export function withMention(
+  text: string,
+  typing: MentionTyping,
+  caret: number,
+  name: string,
+): { readonly text: string; readonly caret: number } {
+  const inserted = `@${name} `;
+  const after = text.slice(caret).replace(/^ /, '');
+  return {
+    text: `${text.slice(0, typing.start)}${inserted}${after}`,
+    caret: typing.start + inserted.length,
+  };
+}
+
+/** The handles to send: those chosen whose «@» and name are still in the text, once each. */
+export function mentionHandles(text: string, chosen: readonly MentionSuggestion[]): string[] {
+  return [
+    ...new Set(
+      chosen.filter((person) => mentionsName(text, person.name)).map((person) => person.handle),
+    ),
+  ];
 }

@@ -20,6 +20,18 @@ export interface SignedInSession {
 
 export type Session = { readonly signedIn: false } | SignedInSession;
 
+/**
+ * Whether the bell may ask for its rows (GET /v1/me/bell; F-96): the API
+ * answers a session whose second factor is settled, not one still waiting
+ * for it or for its setup.
+ */
+export function bellReady(session: Session): session is SignedInSession {
+  return (
+    session.signedIn &&
+    (session.session.secondFactor === 'confirmed' || session.session.secondFactor === 'not_set_up')
+  );
+}
+
 /** GET /v1/auth/factors; dates as ISO strings. */
 export interface Factors {
   readonly passkeys: readonly {

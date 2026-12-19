@@ -6,8 +6,10 @@ import {
   GLASS_SELECT,
   dueBroadcasts,
   duePostMailings,
+  duePostNotices,
   glassOfPage,
   glassOfPost,
+  ringForPost,
   type Database,
 } from '@aera/db';
 import {
@@ -27,6 +29,7 @@ import {
   newPostMail,
   postMailJob,
   postMailJobId,
+  postNoticeJobId,
   signUnsubscribe,
   type EmailJob,
   type NewPostMail,
@@ -408,6 +411,100 @@ async function queueEmails(
   }
 }
 
+export type NoticeOutcome =
+  | { readonly kind: 'gone' | 'told_before' | 'not_live' | 'not_due' }
+  | { readonly kind: 'told'; readonly readers: number; readonly nextAt: Date | null };
+
+/**
+ * The bell's news of a post (F-97): everyone but the team who may read the
+ * whole post now, as the one access check answers, finds it on their bell.
+ * With early access (V-10) the readers of the other tiers follow when it
+ * ends. Safe to run again: a reader told once gets no second row.
+ */
+export async function tellOfPost(
+  deps: PostMailDeps,
+  ref: { readonly creatorId: string; readonly postId: string },
+): Promise<NoticeOutcome> {
+  const { creatorId, postId } = ref;
+  const tenant = deps.db.forCreator(creatorId);
+  const notice = await tenant.postNotice.findUnique({
+    where: { postId },
+    select: {
+      nextAt: true,
+      doneAt: true,
+      post: {
+        select: {
+          status: true,
+          publishAt: true,
+          publishedAt: true,
+          deletedAt: true,
+          accessRules: {
+            where: { supersededAt: null },
+            select: {
+              kind: true,
+              availableFrom: true,
+              afterHours: true,
+              tiers: { select: { tierId: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (notice === null) return { kind: 'gone' };
+  if (notice.doneAt !== null || notice.nextAt === null) return { kind: 'told_before' };
+  const at = deps.now();
+  // Saved for a later time since: that time's own job tells of it.
+  if (notice.nextAt.getTime() > at.getTime()) return { kind: 'not_due' };
+  const post = notice.post;
+  // Deleted or back to a draft: published again, the API sets the time anew.
+  if (post.deletedAt !== null || !isLive(post, at)) return { kind: 'not_live' };
+
+  let readers = 0;
+  let after: string | null = null;
+  for (;;) {
+    const fans = await deps.access.fansOf(creatorId, { after, limit: deps.batchSize });
+    if (fans.length === 0) break;
+    after = fans[fans.length - 1] ?? null;
+    const seen = await deps.access.readersOf(creatorId, 'post', postId, fans);
+    // The team wrote the post; a card alone is no news (F-97).
+    const userIds = fans.filter((userId) => {
+      const reader = seen.get(userId);
+      return reader !== undefined && reader.role === null && reader.whole.allowed;
+    });
+    readers += await ringForPost(tenant, { creatorId, postId, userIds, at });
+    if (fans.length < deps.batchSize) break;
+  }
+
+  const rules: PostRule[] = post.accessRules.map((rule) => ({
+    kind: rule.kind,
+    tierIds: rule.tiers.map((tier) => tier.tierId),
+    availableFrom: rule.availableFrom,
+    afterHours: rule.afterHours,
+  }));
+  const nextAt = earlyAccessEnds(rules, post.publishedAt, at);
+  // Only the round that was due moves on: a time saved meanwhile stays.
+  await tenant.postNotice.updateMany({
+    where: { postId, doneAt: null, nextAt: notice.nextAt },
+    data: nextAt === null ? { nextAt: null, doneAt: at } : { nextAt },
+  });
+  if (nextAt !== null) {
+    // Lost, the sweep finds it once it is due.
+    await deps.mailings.queue([
+      {
+        id: postNoticeJobId(postId, nextAt),
+        data: { kind: 'notice', creatorId, postId },
+        at: nextAt,
+      },
+    ]);
+  }
+  deps.logger.info(
+    { creatorId, postId, readers, nextAt: nextAt?.toISOString() ?? null },
+    'news of the post on the bell',
+  );
+  return { kind: 'told', readers, nextAt };
+}
+
 /**
  * Queues every mailing and broadcast that is due and was lost or stopped
  * half-way; returns how many.
@@ -419,9 +516,10 @@ export async function sweepPostMailings(deps: PostMailDeps): Promise<number> {
     staleBefore: new Date(at.getTime() - STALE_AFTER_MS),
     limit: SWEEP_LIMIT,
   };
-  const [due, broadcasts] = await Promise.all([
+  const [due, broadcasts, notices] = await Promise.all([
     duePostMailings(deps.db, window),
     dueBroadcasts(deps.db, window),
+    duePostNotices(deps.db, { now: at, limit: SWEEP_LIMIT }),
   ]);
   const jobs: QueuedJob<PostMailJob>[] = [
     ...due.map((mailing) => ({
@@ -436,9 +534,16 @@ export async function sweepPostMailings(deps: PostMailDeps): Promise<number> {
         broadcastId: broadcast.broadcastId,
       },
     })),
+    ...notices.map((notice) => ({
+      id: `sweep_${notice.postId}_${at.getTime()}`,
+      data: { kind: 'notice' as const, creatorId: notice.creatorId, postId: notice.postId },
+    })),
   ];
   if (jobs.length > 0) await deps.mailings.queue(jobs);
-  deps.logger.info({ due: due.length, broadcasts: broadcasts.length }, 'post mailings swept');
+  deps.logger.info(
+    { due: due.length, broadcasts: broadcasts.length, notices: notices.length },
+    'post mailings swept',
+  );
   return jobs.length;
 }
 
@@ -451,6 +556,7 @@ export function postMailProcessor(deps: PostMailDeps): (job: Job) => Promise<unk
     }
     if (parsed.data.kind === 'sweep') return { due: await sweepPostMailings(deps) };
     if (parsed.data.kind === 'broadcast') return sendBroadcast(deps, parsed.data);
+    if (parsed.data.kind === 'notice') return tellOfPost(deps, parsed.data);
     return sendMailing(deps, parsed.data);
   };
 }

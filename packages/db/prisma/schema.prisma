@@ -114,6 +114,11 @@ model User {
   inboxBlocksSet        InboxBlock[]           @relation("InboxBlockBy")
   forumMutes            ForumMute[]            @relation("ForumMuteOf")
   forumMutesSet         ForumMute[]            @relation("ForumMuteBy")
+  forumTopicFollows     ForumTopicFollow[]
+  forumTopicSaves       ForumTopicSave[]
+  forumMentions         ForumMention[]         @relation("ForumMentionOf")
+  forumMentionsWritten  ForumMention[]         @relation("ForumMentionAuthor")
+  bellItems             BellItem[]
   payoutReviews         PayoutReview[]         @relation("PayoutReviewBy")
   payoutHolds           PayoutHold[]           @relation("PayoutHoldBy")
   payoutReleases        PayoutHold[]           @relation("PayoutHoldReleasedBy")
@@ -306,12 +311,17 @@ model Creator {
   collections          Collection[]
   collectionPosts      CollectionPost[]
   postMailings         PostMailing[]
+  postNotices          PostNotice[]
   mailingRecipients    PostMailingRecipient[]
   broadcasts           Broadcast[]
   broadcastRecipients  BroadcastRecipient[]
   forums               Forum[]
   forumSettings        ForumSettings?
   forumMutes           ForumMute[]
+  forumTopicFollows    ForumTopicFollow[]
+  forumTopicSaves      ForumTopicSave[]
+  forumMentions        ForumMention[]
+  bellItems            BellItem[]
   forumLabels          ForumLabel[]
   forumReports         ForumReport[]
   forumTopics          ForumTopic[]
@@ -1386,10 +1396,12 @@ model Post {
   pollVotes   PollVote[]
   comments    PostComment[]
   hearts      PostHeart[]
+  bellItems   BellItem[]
   prices      Price[]
   tags        PostTag[]
   collections CollectionPost[]
   mailing     PostMailing?
+  notice      PostNotice?
   orders      Order[]
   viewDays    PostViewDay[]
 
@@ -1397,6 +1409,27 @@ model Post {
   @@index([creatorId, status, publishedAt])
   @@index([demotedWithTierId, creatorId])
   @@map("posts")
+}
+
+/// The bell's news of a post (F-97): one row once the post first goes out
+/// (published or scheduled). The worker tells everyone who may read the
+/// whole post at `next_at`, and again when early access ends for the other
+/// tiers; then `done_at`. Exactly one of the two is set (check constraint).
+model PostNotice {
+  postId    String    @id @map("post_id") @db.Uuid
+  creatorId String    @map("creator_id") @db.Uuid
+  /// When the next round is due: publication, or the end of early access.
+  nextAt    DateTime? @map("next_at") @db.Timestamptz(3)
+  doneAt    DateTime? @map("done_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([postId, creatorId])
+  @@index([creatorId])
+  @@index([nextAt])
+  @@map("post_notices")
 }
 
 /// Who may read a post (V-1, I-4). Every setting is kept with its time
@@ -1857,6 +1890,7 @@ model Broadcast {
   sender     User                 @relation("BroadcastSender", fields: [senderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   media      Media?               @relation(fields: [creatorId, mediaId], references: [creatorId, id], onDelete: Restrict, onUpdate: Restrict)
   deliveries BroadcastRecipient[]
+  bellItems  BellItem[]
 
   @@unique([creatorId, id])
   @@unique([creatorId, mediaId])
@@ -1947,13 +1981,13 @@ model Forum {
 /// (triggers). Deleting keeps the row without its words, so that votes and
 /// answers keep their place; a deleted topic is shown to nobody.
 model ForumTopic {
-  id            String           @id @default(uuid(7)) @db.Uuid
-  creatorId     String           @map("creator_id") @db.Uuid
-  forumId       String           @map("forum_id") @db.Uuid
+  id            String                   @id @default(uuid(7)) @db.Uuid
+  creatorId     String                   @map("creator_id") @db.Uuid
+  forumId       String                   @map("forum_id") @db.Uuid
   /// The person who wrote it; with `asCreator` someone of the team.
-  authorId      String           @map("author_id") @db.Uuid
+  authorId      String                   @map("author_id") @db.Uuid
   /// Written by the team under the name of the page (FO-9).
-  asCreator     Boolean          @map("as_creator")
+  asCreator     Boolean                  @map("as_creator")
   kind          ForumTopicKind
   /// 1 to 120 characters, one line (check constraint); null exactly once deleted.
   title         String?
@@ -1962,53 +1996,60 @@ model ForumTopic {
   body          String?
   /// The address of a link topic, http or https (check constraint); never
   /// fetched by the server.
-  linkUrl       String?          @map("link_url")
+  linkUrl       String?                  @map("link_url")
   /// Answers not deleted (trigger).
-  replyCount    Int              @default(0) @map("reply_count")
-  lastReplyAt   DateTime?        @map("last_reply_at") @db.Timestamptz(3)
+  replyCount    Int                      @default(0) @map("reply_count")
+  lastReplyAt   DateTime?                @map("last_reply_at") @db.Timestamptz(3)
   /// Votes up and down, their difference, and the ranks of «Beliebt» and
   /// «Umstritten» (packages/domain, popularRank and controversy; trigger).
-  votesUp       Int              @default(0) @map("votes_up")
-  votesDown     Int              @default(0) @map("votes_down")
-  score         Int              @default(0)
-  popularRank   Float            @default(0) @map("popular_rank")
-  controversy   Float            @default(0)
+  votesUp       Int                      @default(0) @map("votes_up")
+  votesDown     Int                      @default(0) @map("votes_down")
+  score         Int                      @default(0)
+  popularRank   Float                    @default(0) @map("popular_rank")
+  controversy   Float                    @default(0)
   /// Deleted by its author or with the account; final.
-  removedAt     DateTime?        @map("removed_at") @db.Timestamptz(3)
+  removedAt     DateTime?                @map("removed_at") @db.Timestamptz(3)
   /// Locked by the platform moderation (A-4, F-95): gone for everyone but
   /// the moderation, with its answers. Changed only with moderation_actions.
-  lockedAt      DateTime?        @map("locked_at") @db.Timestamptz(3)
-  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  lockedAt      DateTime?                @map("locked_at") @db.Timestamptz(3)
+  createdAt     DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   /// The label its author chose, or the team later (FO-7, F-94 point 3).
-  labelId       String?          @map("label_id") @db.Uuid
+  labelId       String?                  @map("label_id") @db.Uuid
   /// «Ankündigung»: only on topics of the team (FO-8; trigger).
-  announcement  Boolean          @default(false)
+  announcement  Boolean                  @default(false)
   /// Pinned by the team, at most 3 per area (FO-8, F-95; trigger).
-  pinnedAt      DateTime?        @map("pinned_at") @db.Timestamptz(3)
+  pinnedAt      DateTime?                @map("pinned_at") @db.Timestamptz(3)
   /// Closed by the team: no new answers (FO-8, F-95; trigger on the answers).
-  closedAt      DateTime?        @map("closed_at") @db.Timestamptz(3)
+  closedAt      DateTime?                @map("closed_at") @db.Timestamptz(3)
   /// The answer its author or the team chose: «Beantwortet» (FO-8, F-95).
   /// An answer of this topic that is not deleted (trigger); deleting it
   /// takes the mark away.
-  answerReplyId String?          @map("answer_reply_id") @db.Uuid
+  answerReplyId String?                  @map("answer_reply_id") @db.Uuid
   /// Waits for the team before anyone else sees it (F-95 points 2 and 3),
   /// and why; set when written, cleared once the team releases it. A topic
   /// the team declined keeps both and is deleted. Never on what the team
   /// writes (check constraints, trigger).
-  heldAt        DateTime?        @map("held_at") @db.Timestamptz(3)
-  heldReason    ForumHoldReason? @map("held_reason")
+  heldAt        DateTime?                @map("held_at") @db.Timestamptz(3)
+  heldReason    ForumHoldReason?         @map("held_reason")
+  /// The words of its title and text for the forum's search (F-96 point 3).
+  /// Generated by Postgres (migration forum_suche); read in src/forum-search.ts.
+  searchText    Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, ((COALESCE(title, ''::text) || ' '::text) || COALESCE(body, ''::text)))")) @map("search_text")
 
-  creator   Creator           @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  forum     Forum             @relation(fields: [forumId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  author    User              @relation("ForumTopicAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  label     ForumLabel?       @relation(fields: [labelId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  answer    ForumReply?       @relation("ForumTopicAnswer", fields: [answerReplyId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  creator   Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  forum     Forum              @relation(fields: [forumId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  author    User               @relation("ForumTopicAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  label     ForumLabel?        @relation(fields: [labelId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  answer    ForumReply?        @relation("ForumTopicAnswer", fields: [answerReplyId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
   media     ForumTopicMedia[]
   options   ForumPollOption[]
   pollVotes ForumPollVote[]
   replies   ForumReply[]
   votes     ForumTopicVote[]
   reports   ForumReport[]
+  follows   ForumTopicFollow[]
+  bellItems BellItem[]
+  saves     ForumTopicSave[]
+  mentions  ForumMention[]
 
   @@unique([creatorId, id])
   @@unique([answerReplyId, creatorId])
@@ -2060,6 +2101,86 @@ model ForumMute {
   @@index([userId])
   @@index([mutedBy])
   @@map("forum_mutes")
+}
+
+/// Following a topic (FO-12, F-96 point 1). Who starts a topic or answers
+/// in it follows it by itself; «Nicht mehr folgen» keeps the row with
+/// `following` off, so that a later answer does not follow again. `seenAt`
+/// is when the person last opened the topic: answers after it are new to
+/// them. Whether they may still read it is asked when it is shown.
+model ForumTopicFollow {
+  creatorId String    @map("creator_id") @db.Uuid
+  topicId   String    @map("topic_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  following Boolean
+  seenAt    DateTime  @map("seen_at") @db.Timestamptz(3)
+  /// The last e-mail about new answers (F-96 point 2): the next goes out
+  /// only once the person opened the topic since (`seen_at` not before it).
+  mailedAt  DateTime? @map("mailed_at") @db.Timestamptz(3)
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+
+  creator Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic   ForumTopic @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  user    User       @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([topicId, userId])
+  @@index([creatorId, userId])
+  @@index([userId])
+  @@map("forum_topic_follows")
+}
+
+/// «Speichern» (FO-12, F-96 point 1): a topic on the person's list
+/// «Gespeichert» in the forum of the page, without any message.
+model ForumTopicSave {
+  creatorId String   @map("creator_id") @db.Uuid
+  topicId   String   @map("topic_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  savedAt   DateTime @map("saved_at") @db.Timestamptz(3)
+
+  creator Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic   ForumTopic @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  user    User       @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([topicId, userId])
+  @@index([creatorId, userId, savedAt])
+  @@index([userId])
+  @@map("forum_topic_saves")
+}
+
+/// A mention with «@» (FO-11, F-96 point 4): whom a topic or an answer
+/// names, a person or the team under the page's name. Written once with
+/// what it is in, never changed. `label` is the name as the text holds it
+/// after «@», so that the mention is found there however the name changes
+/// later. Whether the person may read the topic is asked again whenever
+/// they are told (part 6c-4).
+model ForumMention {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  topicId   String   @map("topic_id") @db.Uuid
+  /// The answer that mentions; null where the topic itself does.
+  replyId   String?  @map("reply_id") @db.Uuid
+  /// The person named; null where the team is named.
+  userId    String?  @map("user_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  /// 1 to 60 characters on one line (check constraint).
+  label     String
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+
+  creator Creator     @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic   ForumTopic  @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  reply   ForumReply? @relation(fields: [replyId, topicId, creatorId], references: [id, topicId, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  user    User?       @relation("ForumMentionOf", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  author  User        @relation("ForumMentionAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  bellItems BellItem[]
+
+  @@unique([id, creatorId])
+  @@index([topicId, creatorId])
+  @@index([replyId, topicId, creatorId])
+  @@index([creatorId, userId, createdAt])
+  @@index([userId])
+  @@index([authorId])
+  @@map("forum_mentions")
 }
 
 /// A label the team made for the topics of its forum, such as «Frage» or
@@ -2201,30 +2322,33 @@ model ForumPollVote {
 /// of the same topic, one level deeper, down to depth 20 (trigger). Deleting
 /// keeps the row without its text, so that the answers to it keep their place.
 model ForumReply {
-  id         String           @id @default(uuid(7)) @db.Uuid
-  creatorId  String           @map("creator_id") @db.Uuid
-  topicId    String           @map("topic_id") @db.Uuid
-  parentId   String?          @map("parent_id") @db.Uuid
-  depth      Int              @db.SmallInt
-  authorId   String           @map("author_id") @db.Uuid
-  asCreator  Boolean          @map("as_creator")
+  id         String                   @id @default(uuid(7)) @db.Uuid
+  creatorId  String                   @map("creator_id") @db.Uuid
+  topicId    String                   @map("topic_id") @db.Uuid
+  parentId   String?                  @map("parent_id") @db.Uuid
+  depth      Int                      @db.SmallInt
+  authorId   String                   @map("author_id") @db.Uuid
+  asCreator  Boolean                  @map("as_creator")
   /// 1 to 2000 characters, \n line breaks (check constraint); null exactly
   /// once deleted.
   body       String?
   /// Answers to it that are not deleted (trigger).
-  replyCount Int              @default(0) @map("reply_count")
-  votesUp    Int              @default(0) @map("votes_up")
-  votesDown  Int              @default(0) @map("votes_down")
-  score      Int              @default(0)
-  removedAt  DateTime?        @map("removed_at") @db.Timestamptz(3)
+  replyCount Int                      @default(0) @map("reply_count")
+  votesUp    Int                      @default(0) @map("votes_up")
+  votesDown  Int                      @default(0) @map("votes_down")
+  score      Int                      @default(0)
+  removedAt  DateTime?                @map("removed_at") @db.Timestamptz(3)
   /// Locked by the platform moderation (A-4, F-95): its place stays for the
   /// answers to it, without its words. Changed only with moderation_actions.
-  lockedAt   DateTime?        @map("locked_at") @db.Timestamptz(3)
-  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  lockedAt   DateTime?                @map("locked_at") @db.Timestamptz(3)
+  createdAt  DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   /// Waits for the team before anyone else sees it, as a topic does (F-95).
   /// It counts for its topic only once released (trigger).
-  heldAt     DateTime?        @map("held_at") @db.Timestamptz(3)
-  heldReason ForumHoldReason? @map("held_reason")
+  heldAt     DateTime?                @map("held_at") @db.Timestamptz(3)
+  heldReason ForumHoldReason?         @map("held_reason")
+  /// The words of its text for the forum's search (F-96 point 3); generated
+  /// by Postgres (migration forum_suche).
+  searchText Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, body)")) @map("search_text")
 
   creator  Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   topic    ForumTopic       @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
@@ -2235,6 +2359,7 @@ model ForumReply {
   /// The topic that chose it as its answer, if any.
   answerOf ForumTopic?      @relation("ForumTopicAnswer")
   reports  ForumReport[]
+  mentions ForumMention[]
 
   @@unique([creatorId, id])
   @@unique([id, topicId, creatorId])
@@ -2282,6 +2407,66 @@ model ForumReplyVote {
   @@map("forum_reply_votes")
 }
 
+/// What the bell in Aera's top bar tells (F-96 point 2, F-97).
+enum BellKind {
+  /// New answers in a topic the person follows; one row per topic.
+  forum_reply
+  /// Someone named the person, or the team of their page, with «@».
+  forum_mention
+  /// A new post the person may read, once it is published for them.
+  new_post
+  /// A broadcast of a page, to a fan it went to.
+  broadcast
+  /// The page answered the fan in the inbox; one row per conversation.
+  inbox_answer
+
+  @@map("bell_kind")
+}
+
+/// One thing the bell tells a person (F-96 point 2, F-97). `key` names it,
+/// so that a further answer in a followed topic, or in a conversation,
+/// brings its row up again instead of adding one; a check constraint ties
+/// the key, the kind and the one reference it has. Whether the person may
+/// still see what it points to is asked again when it is shown.
+model BellItem {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  creatorId      String    @map("creator_id") @db.Uuid
+  kind           BellKind
+  /// The kind and the id of what it is about, e.g. `forum_reply:<topic id>`.
+  key            String
+  topicId        String?   @map("topic_id") @db.Uuid
+  mentionId      String?   @map("mention_id") @db.Uuid
+  postId         String?   @map("post_id") @db.Uuid
+  broadcastId    String?   @map("broadcast_id") @db.Uuid
+  conversationId String?   @map("conversation_id") @db.Uuid
+  /// When it last happened: the newest answer of a bundle.
+  at             DateTime  @db.Timestamptz(3)
+  readAt         DateTime? @map("read_at") @db.Timestamptz(3)
+  /// A mention's e-mail went out (F-96 point 2: one per mention); only
+  /// for `forum_mention` (check constraint).
+  mailedAt       DateTime? @map("mailed_at") @db.Timestamptz(3)
+  createdAt      DateTime  @map("created_at") @db.Timestamptz(3)
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator      Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic        ForumTopic?   @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  mention      ForumMention? @relation(fields: [mentionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  post         Post?         @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  broadcast    Broadcast?    @relation(fields: [broadcastId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  conversation Conversation? @relation(fields: [conversationId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userId, key])
+  @@index([userId, at])
+  @@index([creatorId, userId])
+  @@index([topicId, creatorId])
+  @@index([mentionId, creatorId])
+  @@index([postId, creatorId])
+  @@index([broadcastId, creatorId])
+  @@index([conversationId, creatorId])
+  @@map("bell_items")
+}
+
 enum NotificationKind {
   /// New posts of the creator, as e-mail (I-8).
   new_post
@@ -2293,6 +2478,10 @@ enum NotificationKind {
   inbox_paid
   /// To the team: new free messages, at most one e-mail per conversation and interval (F-73).
   inbox_free
+  /// New answers in a followed topic, at most one e-mail per topic until it is opened (F-96).
+  forum_reply
+  /// A mention in the forum, one e-mail each (F-96).
+  forum_mention
 
   @@map("notification_kind")
 }
@@ -4002,9 +4191,10 @@ model Conversation {
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  creator  Creator   @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  fan      User      @relation(fields: [fanId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  messages Message[]
+  creator   Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  fan       User       @relation(fields: [fanId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  messages  Message[]
+  bellItems BellItem[]
 
   @@unique([creatorId, fanId])
   @@unique([id, creatorId])

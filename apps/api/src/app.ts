@@ -41,6 +41,7 @@ import type { DataExportJobs } from './data-export-jobs.js';
 import type { EmailOutbox } from './email-outbox.js';
 import { ApiError, TooManyAttemptsError, causeForLog, errorBody } from './errors.js';
 import { createRedisInboxEvents, type InboxEvents } from './inbox-events.js';
+import type { ForumMailJobs } from './forum-mail-jobs.js';
 import type { InboxJobs } from './inbox-jobs.js';
 import type { MediaJobs } from './media-jobs.js';
 import {
@@ -61,6 +62,7 @@ import { collectionRoutes } from './routes/collections.js';
 import { deletionRoutes } from './routes/deletion.js';
 import { discoverRoutes } from './routes/discover.js';
 import { healthRoutes } from './routes/health.js';
+import { bellRoutes } from './routes/bell.js';
 import { inboxRoutes } from './routes/inbox.js';
 import { INBOX_LIFETIME_MS, INBOX_RECHECK_MS, inboxLiveRoutes } from './routes/inbox-live.js';
 import { inboxStudioRoutes } from './routes/inbox-studio.js';
@@ -128,6 +130,8 @@ export interface AppDeps {
   paymentJobs: PaymentJobs;
   /** Where the e-mails about conversations go: the queue of the worker (tests record them). */
   inboxJobs: InboxJobs;
+  /** Where the forum's e-mails go: the queue of the worker (tests record them). */
+  forumMails: ForumMailJobs;
   /**
    * The payment provider; defaults to Stripe with the configured key, or none
    * without one (tests pass the adapter pointed at a local server).
@@ -190,6 +194,7 @@ export async function buildApp({
   exportJobs,
   paymentJobs,
   inboxJobs,
+  forumMails,
   provider = config.stripe === null ? null : createStripeProvider(config.stripe),
   resolvers = {},
   mediaHolders = [],
@@ -450,11 +455,13 @@ export async function buildApp({
     emails,
     inboxJobs,
     inboxEvents,
+    forumMails,
     now,
   });
   await app.register(followRoutes, { config, db, sessions, limiter, emails, now });
   await app.register(collectionRoutes, { config, db, now });
   await app.register(notificationRoutes, { config, db, now });
+  await app.register(bellRoutes, { db, now });
   await app.register(libraryRoutes, { config, db, storage, exportJobs, now });
   await app.register(deletionRoutes, {
     config,

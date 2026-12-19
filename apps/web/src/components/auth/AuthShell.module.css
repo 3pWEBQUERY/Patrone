@@ -38,6 +38,12 @@
   min-height: 40px;
 }
 
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .main {
   flex: 1;
   padding-top: clamp(28px, 6vh, 72px);

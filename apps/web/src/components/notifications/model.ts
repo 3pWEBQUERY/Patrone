@@ -5,11 +5,18 @@
 
 /**
  * The kinds of e-mail one can turn off: new posts (section 10), a page's
- * broadcasts (F-93), and in the inbox (section 24) answers to a fan and new
- * messages to the team.
+ * broadcasts (F-93), in the inbox (section 24) answers to a fan and new
+ * messages to the team, and in the forum (F-96 point 2) new answers in
+ * followed topics and mentions.
  */
 export type NotificationKind =
-  'new_post' | 'broadcast' | 'inbox_answer' | 'inbox_paid' | 'inbox_free';
+  | 'new_post'
+  | 'broadcast'
+  | 'inbox_answer'
+  | 'inbox_paid'
+  | 'inbox_free'
+  | 'forum_reply'
+  | 'forum_mention';
 
 /** GET /v1/notifications/link: the creator and the choice an e-mail's link is about. */
 export interface NotificationLinkView {
@@ -34,6 +41,13 @@ export interface CreatorChoice {
   readonly broadcast: { readonly email: boolean } | null;
   /** Null where the fan never wrote to the creator (the inbox, section 24). */
   readonly inboxAnswer: { readonly email: boolean } | null;
+  /**
+   * New answers in followed topics of the forum (F-96 point 2); null where
+   * the fan never followed a topic there nor was named in it.
+   */
+  readonly forumReply: { readonly email: boolean } | null;
+  /** Mentions with «@» in the forum; null as for `forumReply`. */
+  readonly forumMention: { readonly email: boolean } | null;
 }
 
 export interface NotificationChoicesView {

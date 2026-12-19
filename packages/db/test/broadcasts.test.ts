@@ -297,6 +297,22 @@ describe('writing broadcasts (F-93 point 4)', () => {
     ).toBe('written');
   });
 
+  it('stamps a broadcast by the caller’s clock when it gives one', async () => {
+    const { creator, owner } = await createCreator(ctx.client);
+    const at = daysAgo(3);
+    const write = (body: string, dayStart: Date) =>
+      ctx.db.broadcasts.write(
+        { creatorId: creator.id, senderId: owner.id, body, audience: audience(), mediaId: null },
+        { dayStart, perDay: 1, at },
+      );
+    const first = await write('Damals', daysAgo(3.5));
+    if (first.kind !== 'written') throw new Error('not written');
+    expect(first.broadcast.createdAt).toEqual(at);
+    expect((await write('Am selben Tag', daysAgo(3.5))).kind).toBe('limit');
+    // Its day is over by that clock, whatever the database's own says.
+    expect((await write('Am nächsten Tag', daysAgo(2.5))).kind).toBe('written');
+  });
+
   it('lists the page’s broadcasts newest first, a page at a time, and only its own', async () => {
     const { creator, owner } = await createCreator(ctx.client);
     const other = await createCreator(ctx.client);

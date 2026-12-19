@@ -15,6 +15,7 @@ type Namespace = keyof Messages;
  */
 export const PAGE_HOST_NAMESPACES = [
   'auth',
+  'bell',
   'checkout',
   'collections',
   'comments',

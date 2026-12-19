@@ -655,7 +655,6 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
   );
   expect(held.status(), 'held answer').toBe(201);
   expect(((await held.json()) as { held: boolean }).held, 'held').toBe(true);
-  await other.page.context().close();
   const reported = await asker.page.request.post(
     `/v1/creators/${creator.creatorId}/forum/topics/${preset}/report`,
     { headers: fanHeaders, data: { ground: 'rules', description: 'Werbung für einen Shop.' } },
@@ -746,5 +745,88 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     fullPage: true,
     caret: 'initial',
   });
+  // Part 6c-1: the team answers once more; «Gefolgt» counts it for the asker.
+  const later = await page.request.post(
+    `/v1/creators/${creator.creatorId}/forum/topics/${question}/replies`,
+    {
+      headers: team,
+      data: { body: 'Für die Abendstreams nehme ich zusätzlich ein kleines Ringlicht.' },
+    },
+  );
+  expect(later.status(), 'later answer').toBe(201);
+  await asker.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+  await asker.page.locator('[data-forum-list="followed"]').click();
+  await expect(asker.page.locator('[data-forum-new]')).toHaveText('1 neue Antwort');
+  await asker.page.waitForTimeout(400);
+  await asker.page.screenshot({
+    path: `${out}forum-gefolgt-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+  // Part 6c-2: the search, found in an answer.
+  await asker.page.getByRole('button', { name: 'Alle Themen' }).click();
+  const search = asker.page.getByRole('searchbox', { name: 'Forum durchsuchen' });
+  await search.fill('Ringlicht');
+  await search.press('Enter');
+  await expect(asker.page.locator('article[data-topic]')).toHaveCount(1);
+  await asker.page.waitForTimeout(400);
+  await asker.page.screenshot({
+    path: `${out}forum-suche-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+  // Part 6c-3: «@» in the answer suggests Sarah, who wrote in the forum.
+  const camera = 'Welche Kamera nutzt du für die Streams?';
+  await asker.page.getByRole('link', { name: camera }).click();
+  const view = asker.page.locator(`[data-topic-view="${camera}"]`);
+  const answerField = view.getByLabel('Antwort schreiben');
+  await answerField.scrollIntoViewIfNeeded();
+  await answerField.click();
+  await answerField.pressSequentially('Danke für den Tipp mit dem Ringlicht, @Sa');
+  const mentionList = asker.page.getByRole('listbox', { name: 'Personen zum Erwähnen' });
+  await expect(mentionList.getByRole('option')).toHaveText(['Sarah R.']);
+  await asker.page.waitForTimeout(400);
+  await asker.page.screenshot({
+    path: `${out}forum-erwaehnen-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
+  await answerField.press('Enter');
+  await answerField.pressSequentially('hast du das auch schon probiert?');
+  await view.getByRole('button', { name: 'Antwort senden' }).click();
+  const mentioned = view.locator('article[data-reply]', { hasText: 'schon probiert' });
+  await expect(mentioned.locator('strong')).toHaveText(['@Sarah R.']);
+  await expect(mentioned).toContainText(
+    'Danke für den Tipp mit dem Ringlicht, @Sarah R. hast du das auch schon probiert?',
+  );
+  await mentioned.scrollIntoViewIfNeeded();
+  await asker.page.waitForTimeout(400);
+  await asker.page.screenshot({
+    path: `${out}forum-erwaehnt-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
+  // Part 6c-4a: Sarah's bell names the mention; the list opens under the head.
+  await other.page.goto(`${pageOrigin(creator.address)}/forum`);
+  const bell = other.page.getByRole('button', { name: /^Mitteilungen, \d+ neu$/ });
+  await bell.click();
+  const bellList = other.page.getByRole('region', { name: 'Mitteilungen' });
+  await expect(bellList).toContainText(
+    'hat dich in «Welche Kamera nutzt du für die Streams?» erwähnt',
+  );
+  await other.page.waitForTimeout(400);
+  await other.page.screenshot({
+    path: `${out}glocke-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
+  await other.page.context().close();
   await asker.page.context().close();
 });

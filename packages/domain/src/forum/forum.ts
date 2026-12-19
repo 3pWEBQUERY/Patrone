@@ -262,6 +262,13 @@ export function voteScore({ up, down }: VoteCount): number {
 export const TOPIC_ORDERS = ['popular', 'new', 'unanswered', 'best', 'controversial'] as const;
 export type TopicOrder = (typeof TOPIC_ORDERS)[number];
 
+/**
+ * A person's own lists of topics in a forum (FO-12, F-96 point 1):
+ * «Gefolgt», the topics they follow, and «Gespeichert».
+ */
+export const FORUM_TOPIC_LISTS = ['followed', 'saved'] as const;
+export type ForumTopicList = (typeof FORUM_TOPIC_LISTS)[number];
+
 export function isTopicOrder(value: string): value is TopicOrder {
   return (TOPIC_ORDERS as readonly string[]).includes(value);
 }
@@ -528,3 +535,78 @@ export function forumRestraintOf(
 
 /** The team's list of whom it keeps out shows so many at once. */
 export const FORUM_RESTRAINTS_PAGE_SIZE = 100;
+
+// ── Mentions with «@» (FO-11, F-96 point 4) ────────────────────────────
+
+/** Mentions in one topic or answer: enough to name a few, not to call everyone. */
+export const FORUM_MENTIONS_MAX = 10;
+/** Suggestions shown at once while typing after «@». */
+export const MENTION_SUGGESTIONS_MAX = 8;
+/** What is looked for after «@»: the start of a name, at most a name long. */
+export const MENTION_QUERY_MAX_LENGTH = 60;
+/** The handle that names the team, under the page's name (FO-9). */
+export const TEAM_MENTION = 'team';
+
+const NAME_CHARACTER = /[\p{L}\p{N}]/u;
+
+function startsAWord(text: string, index: number): boolean {
+  return index === 0 || !NAME_CHARACTER.test(text[index - 1] ?? '');
+}
+
+function endsAWord(text: string, index: number): boolean {
+  return index >= text.length || !NAME_CHARACTER.test(text[index] ?? '');
+}
+
+/**
+ * Where a text names this name with «@» before it, as a whole: «@Anna» in
+ * «Hallo @Anna!» but not in «@Annalena» or «mail@Anna». The index of each
+ * «@».
+ */
+function mentionsAt(text: string, name: string): number[] {
+  if (name === '') return [];
+  const wanted = `@${name}`;
+  const found: number[] = [];
+  for (let at = text.indexOf(wanted); at !== -1; at = text.indexOf(wanted, at + 1)) {
+    if (startsAWord(text, at) && endsAWord(text, at + wanted.length)) found.push(at);
+  }
+  return found;
+}
+
+/** Whether a text names this name with «@», as a whole. */
+export function mentionsName(text: string, name: string): boolean {
+  return mentionsAt(text, name).length > 0;
+}
+
+export interface TextPart {
+  readonly text: string;
+  /** «@» and one of the names mentioned. */
+  readonly mention: boolean;
+}
+
+/**
+ * A text in parts, the mentions of these names apart, to show them as
+ * mentions. Where names overlap, the longest wins: «@Anna Muster» before
+ * «@Anna».
+ */
+export function mentionParts(text: string, names: readonly string[]): TextPart[] {
+  const spans: { start: number; end: number }[] = [];
+  const longestFirst = [...new Set(names)].sort((a, b) => b.length - a.length);
+  for (const name of longestFirst) {
+    for (const start of mentionsAt(text, name)) {
+      const end = start + name.length + 1;
+      if (spans.every((span) => end <= span.start || start >= span.end)) {
+        spans.push({ start, end });
+      }
+    }
+  }
+  spans.sort((a, b) => a.start - b.start);
+  const parts: TextPart[] = [];
+  let at = 0;
+  for (const span of spans) {
+    if (span.start > at) parts.push({ text: text.slice(at, span.start), mention: false });
+    parts.push({ text: text.slice(span.start, span.end), mention: true });
+    at = span.end;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), mention: false });
+  return parts;
+}

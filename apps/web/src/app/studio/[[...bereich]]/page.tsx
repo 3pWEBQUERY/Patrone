@@ -1,3 +1,4 @@
+import { loadPlatformConfig } from '@aera/config';
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
@@ -31,6 +32,12 @@ export async function generateMetadata(): Promise<Metadata> {
  * (/studio/inhalte/neu, /studio/inhalte/<id>). An unknown area leads to the start.
  * `?auszahlung=…` is the way back from the payment provider's pages.
  */
+/** Aera's domain and web address, for the links of the bell (F-96 point 2). */
+function platformOf() {
+  const { domain, webOrigin } = loadPlatformConfig();
+  return { domain, webOrigin };
+}
+
 export default async function StudioPage({ params, searchParams }: StudioPageProps) {
   const [{ bereich = [] }, { auszahlung }] = await Promise.all([params, searchParams]);
   const place = placeOfSlugs(bereich);
@@ -41,6 +48,7 @@ export default async function StudioPage({ params, searchParams }: StudioPagePro
     <MyArea
       initial={state.page}
       csrfToken={state.csrfToken}
+      platform={platformOf()}
       secondFactor={state.secondFactor}
       initialMode="studio"
       initialArea={place.area}

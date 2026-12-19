@@ -542,8 +542,10 @@ export {
   createMailDirectory,
   dueBroadcasts,
   duePostMailings,
+  duePostNotices,
   type DueBroadcast,
   type DueMailing,
+  type DuePostNotice,
   type MailAddress,
   type MailDirectory,
 } from './mailings.js';
@@ -554,6 +556,32 @@ export {
   type PostSearchHit,
   type PostSearchIndex,
 } from './search.js';
+export { createForumSearch, type ForumSearch, type ForumSearchIndex } from './forum-search.js';
+export {
+  createMentionables,
+  type Mentionable,
+  type MentionableQuery,
+  type Mentionables,
+} from './forum-mentions.js';
+export {
+  BELL_READ_MAX,
+  bellKey,
+  createBell,
+  markConversationBellRead,
+  markTopicBellRead,
+  notePost,
+  ringForAnswer,
+  ringForBroadcast,
+  ringForInboxAnswer,
+  ringForMentions,
+  ringForWriting,
+  ringForPost,
+  type Bell,
+  type BellKind,
+  type BellRow,
+  type RungMention,
+} from './bell.js';
+export { claimMentionMail, claimRepliesMail, type ForumMailPages } from './forum-mail.js';
 export {
   answerConversation,
   blockFan,
@@ -661,6 +689,7 @@ export {
   type PayoutSetupLinkView,
 } from './payout-setup.js';
 export { liftForumMute, muteInForum } from './forum-mutes.js';
+export { followWhenWriting, markTopicSeen, setFollowing, setSaved } from './forum-follows.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
 export {
   IN_TRASH,

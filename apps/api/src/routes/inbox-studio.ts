@@ -15,6 +15,7 @@ import {
   isUuid,
   markRead,
   messagesOf,
+  ringForInboxAnswer,
   openPaidMessages,
   replyTemplatesOf,
   saveInboxSettings,
@@ -586,6 +587,13 @@ export const inboxStudioRoutes: FastifyPluginAsyncZod<InboxStudioRouteDeps> = as
       }
       // Who answers has read what came before.
       await markRead(tenant, { conversationId: conversation.id, side: 'creator', at });
+      // The fan's bell shows the answer (F-96 point 2).
+      await ringForInboxAnswer(tenant, {
+        creatorId,
+        conversationId: conversation.id,
+        fanId: conversation.fanId,
+        at,
+      });
       await announce(
         deps,
         request.log,

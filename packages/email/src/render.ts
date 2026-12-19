@@ -1119,6 +1119,40 @@ function inboxAnswer(job: Extract<EmailJob, { kind: 'inbox_answer' }>, t: Catalo
   });
 }
 
+function forumReplies(
+  job: Extract<EmailJob, { kind: 'forum_replies' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.forumReplies;
+  const values = { page: job.pageName, title: job.topicTitle };
+  return inboxEmail(job, {
+    subject: format(job.locale, texts.subject, values),
+    preview: format(job.locale, texts.preview, values),
+    greeting: texts.greeting,
+    lines: [format(job.locale, texts.body, values), texts.once],
+    button: texts.button,
+    footer: format(job.locale, texts.footer, values),
+    unsubscribe: format(job.locale, texts.unsubscribe, values),
+  });
+}
+
+function forumMention(
+  job: Extract<EmailJob, { kind: 'forum_mention' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.forumMention;
+  const values = { page: job.pageName, title: job.topicTitle, author: job.author };
+  return inboxEmail(job, {
+    subject: format(job.locale, texts.subject, values),
+    preview: format(job.locale, texts.preview, values),
+    greeting: texts.greeting,
+    lines: [format(job.locale, texts.body, values)],
+    button: texts.button,
+    footer: format(job.locale, texts.footer, values),
+    unsubscribe: format(job.locale, texts.unsubscribe, values),
+  });
+}
+
 /**
  * An alarm of the platform to the people who run it (section 28, F-21): what
  * was measured, since when, and where to look first. Times carry their zone,
@@ -1251,6 +1285,10 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return inboxFree(job, t);
     case 'inbox_answer':
       return inboxAnswer(job, t);
+    case 'forum_replies':
+      return forumReplies(job, t);
+    case 'forum_mention':
+      return forumMention(job, t);
     case 'platform_alert':
       return platformAlert(job, t);
   }

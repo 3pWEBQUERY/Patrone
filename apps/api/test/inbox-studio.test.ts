@@ -611,6 +611,19 @@ describe('the team’s answer (F-73 points 4 and 6)', () => {
     expect(after.conversations[0]).toMatchObject({ lastAuthor: 'creator', unread: false });
     const fanSees = await ok<{ messages: MessageView[] }>(f, 'GET', `${p.inbox}/conversation`);
     expect(fanSees.messages.map((m) => m.paid?.state ?? m.author)).toEqual(['answered', 'creator']);
+
+    // The fan's bell shows the answer (F-96 point 2) until they open the conversation.
+    type Bell = { unread: number; items: { kind: string; read: boolean; creatorId: string }[] };
+    expect(await ok<Bell>(f, 'GET', '/v1/me/bell')).toMatchObject({
+      unread: 1,
+      items: [{ kind: 'inbox_answer', read: false, creatorId: p.creatorId }],
+    });
+    expect((await ok<Bell>(p.team, 'GET', '/v1/me/bell')).items).toEqual([]);
+    expect((await send(f, 'POST', `${p.inbox}/read`)).statusCode).toBe(204);
+    expect(await ok<Bell>(f, 'GET', '/v1/me/bell')).toMatchObject({
+      unread: 0,
+      items: [{ kind: 'inbox_answer', read: true }],
+    });
   });
 
   it('sends a free or a paid attachment; the fan sees the paid one closed', async () => {

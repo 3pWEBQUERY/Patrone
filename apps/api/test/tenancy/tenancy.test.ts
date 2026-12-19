@@ -80,7 +80,8 @@ describe('tenant matrix (criterion 15)', () => {
   it('seeded creator A with the data the probes must not reveal', async () => {
     // F-05 added A's question with its answer (and its id); F-48 A's short link; F-92 A's promo code;
     // F-94 A's forum; F-95 its label, rule and a member's report to the team.
-    expect(world.markers).toHaveLength(114);
+    // F-96 two rows of the bell at A.
+    expect(world.markers).toHaveLength(116);
     expect(await client.shortLink.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.faqEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
@@ -132,6 +133,14 @@ describe('tenant matrix (criterion 15)', () => {
       }
     });
   }
+
+  it('left the rows of the bell at A unread after all probes', async () => {
+    const rows = await client.bellItem.findMany({
+      where: { id: { in: [world.a.bellMentionId, world.a.bellAnswerId] } },
+      select: { readAt: true },
+    });
+    expect(rows).toEqual([{ readAt: null }, { readAt: null }]);
+  });
 
   it('left A’s orders as they were after all probes', async () => {
     const orders = await client.order.findMany({
