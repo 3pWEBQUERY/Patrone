@@ -124,3 +124,17 @@ Alexander hat «Put 7a live» beauftragt.
   - `/v1/creators/…/channels` antwortet für eine unbekannte Seite mit 200 und einer leeren Liste statt mit 404 «Route not found». Die Route ist also ausgeliefert, und die Tabellen der Migration sind da.
   - Die Nachrichten eines unbekannten Kanals antworten mit 404 `not_found`, das Studio `/v1/creators/…/studio/channels` ohne Anmeldung mit 401.
   - Kanäle schreiben, Threads und die Echtzeit habe ich nicht angemeldet durchgeklickt. Auf der Vorschau gibt es für diese Sitzung kein Konto; die Abläufe sind in den Browser-Tests der CI geprüft.
+
+## Nachtrag 19.12.2026: Kanäle Teil 7b
+
+Alexander hat «Put 7b live» beauftragt.
+- **Merge:** PR #12 (Teil 7b: Reaktionen, Erwähnungen, Glocke und Bilder in Kanälen) ist am 19.12.2026 um 21:53 UTC in `claude/busy-bell-d98a0o` gemergt (`62f5415`). Vorher war die CI zum letzten Stand `a0bb052` in allen 14 Jobs grün. Der erste CI-Lauf zum PR war rot (ein API-Test über seine Zeit, Bericht 31, Teil 7b-3); behoben in `a0bb052`.
+- **Was der Merge gebaut hat:** api, web, worker, cron-5min, cron-stuendlich und cron-taeglich, alle mit Status «SUCCESS» (21:55 UTC).
+- **Im Log des Ausrollens:**
+  - Die fünf Migrationen `20261219200000_kanaele_reaktionen` bis `20261219220100_kanaele_bilder` sind angewendet.
+  - `bucket:setup`: «uploads allowed from https://web-vorschau-b32233bf.up.railway.app, https://*.web-vorschau-b32233bf.up.railway.app». Der Speicher der Vorschau nimmt die Regel mit Sternchen also an.
+- **Von aussen geprüft:**
+  - `/health`, `/`, `/entdecken` und `/v1/health` antworten mit 200; `/v1/health` meldet Postgres und Redis «ok».
+  - Die neuen Routen für Vorschläge (`…/channels/:id/mentions`), Bilder (`…/channels/:id/media`) und Reaktionen (`…/messages/:id/reactions/:reaction`) antworten ohne Anmeldung mit 401, eine unbekannte Route mit 404 «Route not found». Sie sind also ausgeliefert.
+  - Reaktionen, Erwähnungen, Glocke und Bilder habe ich nicht angemeldet durchgeklickt. Auf der Vorschau gibt es für diese Sitzung kein Konto; die Abläufe sind in den Browser-Tests der CI geprüft.
+- **Nach dem Merge korrigiert (`2781747`, kommt mit dem nächsten Merge):** Die Regel für Uploads nimmt jetzt die Seiten unter `PLATFORM_DOMAIN` statt der Subdomains des Web-Ursprungs. Liegt `WEB_ORIGIN` auf `PLATFORM_DOMAIN` selbst, ändert sich nichts.
