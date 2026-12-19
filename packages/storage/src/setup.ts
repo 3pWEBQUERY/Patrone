@@ -3,12 +3,15 @@ import { createStorage } from './storage.js';
 
 /**
  * The origins a browser uploads from: the web origin itself (studio,
- * onboarding) and every creator page, which lives on a subdomain of it
- * (forum and channel pictures from fans). S3 takes one «*» per origin.
+ * onboarding) and every creator page, which lives at
+ * <address>.<platform domain> with the web origin's scheme and port, as
+ * pageUrl in apps/web builds it (forum and channel pictures from fans).
+ * S3 takes one «*» per origin.
  */
-export function uploadOriginsFor(webOrigin: string): readonly string[] {
+export function uploadOriginsFor(webOrigin: string, platformDomain: string): readonly string[] {
   const web = new URL(webOrigin);
-  return [web.origin, `${web.protocol}//*.${web.host}`];
+  const port = web.port === '' ? '' : `:${web.port}`;
+  return [web.origin, `${web.protocol}//*.${platformDomain.toLowerCase()}${port}`];
 }
 
 /**
@@ -22,7 +25,7 @@ export async function prepareBucket(
   const config = loadStorageSetupConfig(env);
   const storage = createStorage(config.storage);
   try {
-    const uploadOrigins = uploadOriginsFor(config.webOrigin);
+    const uploadOrigins = uploadOriginsFor(config.webOrigin, config.platformDomain);
     await storage.prepareBucket({ uploadOrigins });
     return { bucket: config.storage.bucket, uploadOrigins };
   } finally {

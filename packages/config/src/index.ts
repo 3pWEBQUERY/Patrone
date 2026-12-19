@@ -417,6 +417,7 @@ export const workerSchema = platformSchema.extend({
 /** For `pnpm --filter @aera/storage setup`: the bucket and who may upload into it. */
 export const storageSetupSchema = storageSchema.extend({
   NODE_ENV: platformSchema.shape.NODE_ENV,
+  PLATFORM_DOMAIN: platformSchema.shape.PLATFORM_DOMAIN,
   WEB_ORIGIN: platformSchema.shape.WEB_ORIGIN,
 });
 
@@ -732,8 +733,10 @@ export interface WorkerConfig extends PlatformConfig {
 
 export interface StorageSetupConfig {
   storage: StorageConfig;
-  /** The only origin whose pages may put files into the bucket. */
+  /** The platform's own pages put files into the bucket from here (studio, onboarding). */
   webOrigin: string;
+  /** Creator pages live at <address>.<platformDomain> and upload from there (forum, channels). */
+  platformDomain: string;
 }
 
 /** A database role that logs in with a password. */
@@ -1340,7 +1343,11 @@ function mailConfig(
 /** Reads what the bucket setup needs. */
 export function loadStorageSetupConfig(env: Env = process.env): StorageSetupConfig {
   const parsed = parse(storageSetupSchema, env);
-  return { storage: storageConfig(parsed), webOrigin: parsed.WEB_ORIGIN };
+  return {
+    storage: storageConfig(parsed),
+    webOrigin: parsed.WEB_ORIGIN,
+    platformDomain: parsed.PLATFORM_DOMAIN,
+  };
 }
 
 const postgresUrl = apiSchema.shape.DATABASE_URL;

@@ -617,13 +617,20 @@ describe('storage and uploads', () => {
   });
 
   it('give the bucket setup only what it needs', () => {
-    expect(
-      loadStorageSetupConfig({ ...storageEnv, WEB_ORIGIN: 'http://aera.localhost:3000' }),
-    ).toEqual({
+    const setup = {
+      ...storageEnv,
+      PLATFORM_DOMAIN: 'aera.localhost',
+      WEB_ORIGIN: 'http://aera.localhost:3000',
+    };
+    expect(loadStorageSetupConfig(setup)).toEqual({
       storage: expect.objectContaining({ bucket: 'aera-local' }),
       webOrigin: 'http://aera.localhost:3000',
+      platformDomain: 'aera.localhost',
     });
-    expect(() => loadStorageSetupConfig(storageEnv)).toThrow(/WEB_ORIGIN/);
+    expect(() => loadStorageSetupConfig({ ...setup, WEB_ORIGIN: undefined })).toThrow(/WEB_ORIGIN/);
+    expect(() => loadStorageSetupConfig({ ...setup, PLATFORM_DOMAIN: undefined })).toThrow(
+      /PLATFORM_DOMAIN/,
+    );
   });
 });
 

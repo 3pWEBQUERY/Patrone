@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigError } from '@aera/config';
 import { prepareBucket, uploadOriginsFor } from '../src/setup.js';
-import { storageOptions, WEB_ORIGIN } from './helpers.js';
+import { PLATFORM_DOMAIN, storageOptions, WEB_ORIGIN } from './helpers.js';
 
 describe('bucket setup', () => {
   it('prepares the configured bucket for uploads from the web origin', async () => {
     const options = storageOptions();
     const result = await prepareBucket({
       NODE_ENV: 'test',
+      PLATFORM_DOMAIN,
       WEB_ORIGIN,
       S3_ENDPOINT: options.endpoint,
       S3_REGION: options.region,
@@ -22,15 +23,25 @@ describe('bucket setup', () => {
     });
   });
 
-  it('names the web origin and its subdomains, on the same scheme and port', () => {
-    expect(uploadOriginsFor('https://aera.ch')).toEqual(['https://aera.ch', 'https://*.aera.ch']);
-    expect(uploadOriginsFor('http://aera.localhost:3000/')).toEqual([
+  it('names the web origin and the pages on the platform domain, on its scheme and port', () => {
+    expect(uploadOriginsFor('https://aera.ch', 'aera.ch')).toEqual([
+      'https://aera.ch',
+      'https://*.aera.ch',
+    ]);
+    // The web origin may be a subdomain; the pages are still <address>.<domain>.
+    expect(uploadOriginsFor('https://app.aera.ch', 'aera.ch')).toEqual([
+      'https://app.aera.ch',
+      'https://*.aera.ch',
+    ]);
+    expect(uploadOriginsFor('http://aera.localhost:3000/', 'aera.localhost')).toEqual([
       'http://aera.localhost:3000',
       'http://*.aera.localhost:3000',
     ]);
   });
 
   it('stops without a complete configuration', async () => {
-    await expect(prepareBucket({ WEB_ORIGIN })).rejects.toBeInstanceOf(ConfigError);
+    await expect(prepareBucket({ PLATFORM_DOMAIN, WEB_ORIGIN })).rejects.toBeInstanceOf(
+      ConfigError,
+    );
   });
 });
