@@ -1,0 +1,147 @@
+import { expect, test } from '@playwright/test';
+import { pageOrigin, type Creator } from '../support/creator';
+import { makeFan } from '../support/fans';
+import { personOn } from '../support/inbox';
+import { membershipScene } from '../support/memberships';
+import { newPerson } from '../support/staff';
+import { photoFolder } from './prototypes';
+
+/**
+ * Photos for docs/berichte/31-studio.md, part 7a (F-98): the studio's tab
+ * «Kanäle» with a thread open, the tab «Kanäle» on the page for a member,
+ * and a channel locked for them, at 390 and 1440 px. There is no image of
+ * the channels; the forum's look is the model. Run with
+ * `pnpm --filter @aera/web report:photos kanaele`.
+ */
+
+const out = photoFolder('31-studio');
+const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
+const headersOf = (creator: Creator) => ({ 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN });
+
+test('the channels in the studio and on the page (F-98)', async ({ page, browser }) => {
+  test.slow();
+  const viewport = page.viewportSize();
+  const width = viewport?.width ?? 1440;
+  const scene = await membershipScene(page, 'kanal-fotos');
+  const { creator } = scene;
+  const team = headersOf(creator);
+  const id = creator.creatorId;
+  const on = await page.request.put(`/v1/creators/${id}/areas/channels`, {
+    headers: team,
+    data: { on: true },
+  });
+  expect(on.status(), 'channels on').toBe(200);
+
+  const channels: Record<string, string> = {};
+  for (const made of [
+    {
+      name: 'Allgemein',
+      description: 'Hier reden alle mit: Fragen, Ideen, Hallo sagen.',
+      access: {
+        read: { audience: 'public', tierIds: [] },
+        write: { audience: 'followers', tierIds: [] },
+      },
+    },
+    {
+      name: 'Tour 2027',
+      description: 'Daten, Tickets und wer wo dabei ist.',
+      access: {
+        read: { audience: 'members', tierIds: [] },
+        write: { audience: 'members', tierIds: [] },
+      },
+    },
+    {
+      name: 'Backstage',
+      description: 'Proben, Skizzen und was sonst niemand hört.',
+      access: {
+        read: { audience: 'tiers', tierIds: [scene.backstage.id] },
+        write: { audience: 'tiers', tierIds: [scene.backstage.id] },
+      },
+    },
+  ]) {
+    const response = await page.request.post(`/v1/creators/${id}/studio/channels`, {
+      headers: team,
+      data: made,
+    });
+    expect(response.status(), `POST channel ${made.name}`).toBe(201);
+    channels[made.name] = ((await response.json()) as { id: string }).id;
+  }
+
+  const person = await newPerson(browser, 'kanal-foto-fan', viewport);
+  const fan = await personOn(person.page);
+  await makeFan(fan.userId, id, scene.fan.id);
+  const named = await fan.page.request.put('/v1/me/profile', {
+    headers: { 'x-csrf-token': fan.csrfToken, origin: WEB_ORIGIN },
+    data: { displayName: 'Ruth' },
+  });
+  expect(named.ok(), 'display name').toBe(true);
+
+  const write = async (
+    who: typeof page,
+    headers: Record<string, string>,
+    body: string,
+    parentId: string | null = null,
+  ) => {
+    const response = await who.request.post(
+      `/v1/creators/${id}/channels/${channels.Allgemein}/messages`,
+      { headers, data: { body, parentId } },
+    );
+    expect(response.status(), `message ${body}`).toBe(201);
+    return ((await response.json()) as { id: string }).id;
+  };
+  const fanHeaders = { 'x-csrf-token': fan.csrfToken, origin: WEB_ORIGIN };
+  await write(page, team, 'Willkommen in den Kanälen! Hier geht es schneller als im Forum.');
+  const question = await write(
+    fan.page,
+    fanHeaders,
+    'Hallo zusammen! Weiss schon jemand, ob es in Bern eine Zusatzshow gibt?',
+  );
+  await write(page, team, 'Wir sind dran. Mehr dazu Ende Januar.', question);
+  await write(fan.page, fanHeaders, 'Super, danke!', question);
+  await write(fan.page, fanHeaders, 'Ich bringe dann meine Schwester mit.');
+
+  // The studio: «Community › Kanäle» with the thread open.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/studio/community');
+  await page.locator('[data-channel="Allgemein"]').click();
+  await page
+    .locator('[data-channel-log] li', { hasText: 'Zusatzshow' })
+    .getByRole('button', { name: '2 Antworten' })
+    .click();
+  await expect(
+    page.getByRole('region', { name: 'Thread' }).getByText('Super, danke!'),
+  ).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}kanaele-studio-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+
+  // The page: the member in «Allgemein», then the locked channel.
+  await fan.page.emulateMedia({ reducedMotion: 'reduce' });
+  await fan.page.goto(`${pageOrigin(creator.address)}/kanaele`);
+  await fan.page.locator('[data-channel="Allgemein"]').click();
+  await expect(fan.page.getByText('Ich bringe dann meine Schwester mit.')).toBeVisible();
+  await fan.page.waitForTimeout(400);
+  await fan.page.screenshot({
+    path: `${out}kanaele-fan-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+  await fan.page.locator('[data-channel="Backstage"]').click();
+  await expect(fan.page.getByText('Diesen Kanal lesen nur Mitglieder.')).toBeVisible();
+  await fan.page.waitForTimeout(400);
+  await fan.page.screenshot({
+    path: `${out}kanaele-gesperrt-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+  await fan.page.context().close();
+});

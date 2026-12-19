@@ -109,6 +109,8 @@
       "inboxText": "Fans schreiben dir direkt, auch gegen Bezahlung.",
       "forumName": "Forum",
       "forumText": "Ein eigenes Forum für deine Community.",
+      "channelsName": "Kanäle",
+      "channelsText": "Chat-Kanäle mit Threads für deine Community.",
       "laterText": "{text} Wir schalten es frei, sobald es verfügbar ist.",
       "later": "Kommt später",
       "adultOnly": "Ab 18 Jahren",
@@ -537,6 +539,7 @@
       "tips": "Trinkgeld",
       "courses": "Kurse",
       "forum": "Forum",
+      "channels": "Kanäle",
       "events": "Termine",
       "faq": "FAQ"
     },
@@ -3802,14 +3805,16 @@
         "uploads": "Uploads",
         "post_mailings": "Beitrags-E-Mails versenden",
         "broadcasts": "Rundnachrichten versenden",
-        "forum": "Im Forum schreiben"
+        "forum": "Im Forum schreiben",
+        "channels": "In Kanälen schreiben"
       },
       "description": {
         "creator_signup": "Ausgeschaltet kann niemand eine neue Seite eröffnen. Bestehende Seiten laufen weiter.",
         "uploads": "Ausgeschaltet nimmt Aera keine neuen Dateien an.",
         "post_mailings": "Ausgeschaltet warten neue Beitrags-E-Mails und gehen raus, sobald der Schalter wieder an ist.",
         "broadcasts": "Ausgeschaltet warten neue Rundnachrichten und gehen raus, sobald der Schalter wieder an ist.",
-        "forum": "Ausgeschaltet kann niemand ein Thema erstellen, antworten oder werten. Was im Forum steht, bleibt lesbar."
+        "forum": "Ausgeschaltet kann niemand ein Thema erstellen, antworten oder werten. Was im Forum steht, bleibt lesbar.",
+        "channels": "Ausgeschaltet kann niemand in Kanälen schreiben. Was in den Kanälen steht, bleibt lesbar."
       },
       "changedAt": "Geändert am {date}",
       "turnOff": "«{name}» ausschalten",
@@ -4026,7 +4031,8 @@
         "origins": "Solange du der Messung zustimmst: über welchen Kanal du vor einem Kauf oder einer Mitgliedschaft auf eine Seite gekommen bist.",
         "exports": "Deine bisherigen Exporte.",
         "comments": "Deine Kommentare mit Beitrag und Seite, gelöschte ohne Text, und die Beiträge, denen du ein Herz gegeben hast.",
-        "forum": "Deine Themen und Antworten in Foren mit Bereich und Seite, gelöschte ohne Text, deine Wertungen und deine Stimmen in Umfragen im Forum."
+        "forum": "Deine Themen und Antworten in Foren mit Bereich und Seite, gelöschte ohne Text, deine Wertungen und deine Stimmen in Umfragen im Forum.",
+        "channels": "Deine Nachrichten in Kanälen mit Kanal und Seite, gelöschte ohne Text, und wie weit du jeden Kanal gelesen hast."
       },
       "times": "Zeiten stehen in UTC (ISO 8601). Titel von Beiträgen und Namen von Produkten stehen nur dort, wo du sie noch sehen darfst.",
       "notIncluded": "Nicht enthalten: Notizen, die das Team einer Seite über dich führt, ob es dich im Postfach gesperrt hat, wer im Team eine Nachricht geschrieben hat, und wer in der Moderation entschieden hat."
@@ -4791,7 +4797,8 @@
     "tabs": {
       "label": "Community",
       "forum": "Forum",
-      "inbox": "Postfach"
+      "inbox": "Postfach",
+      "channels": "Kanäle"
     },
     "errors": {
       "forum_name_empty": "Gib dem Bereich einen Namen.",
@@ -5144,5 +5151,111 @@
     "newPost": "Neuer Beitrag: «{title}»",
     "broadcast": "{page} hat dir eine Nachricht geschickt",
     "inboxAnswer": "{page} hat dir im Postfach geantwortet"
+  },
+  "channels": {
+    "list": "Kanäle",
+    "locked": "Nur für Mitglieder",
+    "news": "Neue Nachrichten",
+    "addChannel": "Kanal anlegen",
+    "editChannel": "{name} bearbeiten",
+    "moveUp": "{name} nach oben schieben",
+    "moveDown": "{name} nach unten schieben",
+    "moved": "{name} ist jetzt Kanal {position} von {count}.",
+    "none": "Hier gibt es noch keine Kanäle.",
+    "noneStudio": "Noch keine Kanäle. Leg den ersten an, zum Beispiel «Allgemein».",
+    "loading": "Die Kanäle werden geladen …",
+    "loadingMessages": "Die Nachrichten werden geladen …",
+    "empty": "Noch keine Nachrichten. Schreib die erste.",
+    "emptyRead": "Noch keine Nachrichten.",
+    "older": "Ältere Nachrichten laden",
+    "previewNote": "Die Vorschau zeigt die Kanäle nicht. Auf deiner Seite siehst du sie so, wie du sie als Team siehst; Kanäle verwaltest du im Studio unter «Community».",
+    "signInAction": "Anmelden",
+    "joinAction": "Mitglied werden",
+    "refusal": {
+      "sign_in_required": "Melde dich an, um diesen Kanal zu lesen.",
+      "no_entitlement": "Diesen Kanal lesen nur Mitglieder."
+    },
+    "writeRefusal": {
+      "sign_in_required": "Melde dich an, um mitzuschreiben.",
+      "no_entitlement": "In diesem Kanal schreiben nur bestimmte Mitglieder."
+    },
+    "restraint": {
+      "blocked": "Die Seite hat dich gesperrt. In den Kanälen kannst du weiter lesen, aber nichts mehr schreiben.",
+      "muted": "Du bist bis {date} stummgeschaltet. Lesen kannst du weiter."
+    },
+    "composer": {
+      "label": "Nachricht an {name}",
+      "threadLabel": "Antwort im Thread",
+      "send": "Senden",
+      "count": "{length} von {max} Zeichen"
+    },
+    "message": {
+      "creator": "Creator",
+      "gone": "Gelöschtes Konto",
+      "edited": "bearbeitet",
+      "removed": "Diese Nachricht wurde gelöscht.",
+      "reply": "Antworten",
+      "replyLabel": "Im Thread der Nachricht von {name} antworten",
+      "replies": "{count, plural, one {# Antwort} other {# Antworten}}",
+      "edit": "Bearbeiten",
+      "editLabel": "Deine Nachricht bearbeiten",
+      "editField": "Nachricht bearbeiten",
+      "save": "Speichern",
+      "saved": "Nachricht gespeichert.",
+      "delete": "Löschen",
+      "deleteLabel": "Deine Nachricht löschen",
+      "deleteTitle": "Nachricht löschen?",
+      "deleteText": "Die Nachricht verschwindet für alle. Antworten in ihrem Thread bleiben stehen.",
+      "deleteConfirm": "Nachricht löschen",
+      "deleted": "Nachricht gelöscht.",
+      "arrived": "Neue Nachricht von {name}"
+    },
+    "thread": {
+      "title": "Thread",
+      "close": "Thread schliessen",
+      "more": "Weitere Antworten laden",
+      "empty": "Noch keine Antworten.",
+      "gone": "Diesen Thread gibt es nicht mehr."
+    },
+    "dialog": {
+      "newTitle": "Kanal anlegen",
+      "editTitle": "Kanal bearbeiten",
+      "name": "Name",
+      "description": "Beschreibung (freiwillig)",
+      "read": "Wer darf lesen?",
+      "write": "Wer darf schreiben?",
+      "create": "Kanal anlegen",
+      "save": "Speichern",
+      "created": "Kanal angelegt.",
+      "saved": "Kanal gespeichert.",
+      "delete": "Kanal löschen",
+      "deleteTitle": "Kanal löschen?",
+      "deleteText": "Der Kanal verschwindet. Löschen lässt sich nur ein Kanal ohne Nachrichten.",
+      "deleteConfirm": "Kanal löschen",
+      "deleted": "Kanal gelöscht."
+    },
+    "errors": {
+      "channel_name_empty": "Gib dem Kanal einen Namen.",
+      "channel_name_too_long": "Der Name ist zu lang. Höchstens {max} Zeichen.",
+      "channel_description_too_long": "Die Beschreibung ist zu lang. Höchstens {max} Zeichen.",
+      "channel_tiers_missing": "Wähl mindestens eine Stufe.",
+      "channel_tier_unknown": "Diese Stufe gibt es nicht mehr. Wähl eine andere.",
+      "channel_tiers_unexpected": "Stufen wählst du nur bei «Einzelne Stufen».",
+      "channel_wider_than_read": "Schreiben dürfen nur Personen, die auch lesen dürfen.",
+      "channel_no_paid_tier": "Lege zuerst eine bezahlte Stufe an.",
+      "channels_full": "Mehr Kanäle gehen nicht. Höchstens {max}.",
+      "channel_not_empty": "Der Kanal hat Nachrichten. Löschen lässt sich nur ein leerer Kanal.",
+      "channel_order_invalid": "Die Kanäle haben sich inzwischen geändert. Lade die Seite neu.",
+      "channel_blocked": "Die Seite hat dich gesperrt. Lesen kannst du weiter, schreiben nicht mehr.",
+      "channel_muted": "Du bist stummgeschaltet. Lesen kannst du weiter.",
+      "message_empty": "Schreib zuerst etwas.",
+      "message_too_long": "Die Nachricht ist zu lang. Höchstens {max} Zeichen.",
+      "message_parent_answer": "Auf eine Antwort im Thread lässt sich nicht weiter antworten.",
+      "message_parent_deleted": "Diese Nachricht wurde gelöscht. Ihr Thread nimmt keine Antworten mehr.",
+      "switched_off": "In den Kanälen kann gerade niemand schreiben. Versuch es später noch einmal.",
+      "no_access": "Hier darfst du nicht schreiben."
+    },
+    "editNote": "Kanäle legst du im Studio unter «Community» an. Auf der Seite stehen sie unter dem Reiter «Kanäle».",
+    "editAction": "Kanäle im Studio öffnen"
   }
 }

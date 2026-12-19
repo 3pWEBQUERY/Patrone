@@ -25,8 +25,25 @@ export const AREAS = [
   'stream',
   'courses',
   'forum',
+  'channels',
 ] as const;
 export type Area = (typeof AREAS)[number];
+
+/**
+ * The areas step 3 of the onboarding shows, as in the template. Chat channels
+ * (F-98) came later and are switched on under «Einstellungen › Funktionen».
+ */
+export const ONBOARDING_AREAS = [
+  'posts',
+  'membership',
+  'tips',
+  'shop',
+  'inbox',
+  'stream',
+  'courses',
+  'forum',
+] as const satisfies readonly Area[];
+export type OnboardingArea = (typeof ONBOARDING_AREAS)[number];
 
 /** Areas each type switches on, as in the PRD table and the template. */
 export const AREA_PRESETS: Readonly<Record<CreatorType, readonly Area[]>> = {

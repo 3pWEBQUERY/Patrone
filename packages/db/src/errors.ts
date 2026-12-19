@@ -40,6 +40,7 @@ export const DB_RULE_CODES = {
   promoCodeChange: 'AE037',
   promoUnavailable: 'AE038',
   forumChange: 'AE039',
+  chatChange: 'AE040',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;

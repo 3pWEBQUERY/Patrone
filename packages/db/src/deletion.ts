@@ -128,6 +128,12 @@ interface Removed {
   /** What the bell told the person, and others of mentions that went (F-96). */
   readonly bellItems: number;
   readonly forumTopicSaves: number;
+  /**
+   * Messages the person wrote in channels as a fan: their text goes, the
+   * answers of their threads keep their place (F-98); what they last read goes.
+   */
+  readonly chatMessages: number;
+  readonly chatReads: number;
   readonly guestAddresses: number;
   readonly exportsExpired: number;
   readonly trashed: Record<'posts' | 'tiers' | 'products' | 'collections' | 'media', number>;
@@ -345,6 +351,12 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             where: { OR: [{ userId }, { mention: goneMentions }] },
           });
           const forumMentions = await tx.forumMention.deleteMany({ where: goneMentions });
+          // What the team wrote under the page's name stays the page's.
+          const chatMessages = await tx.chatMessage.updateMany({
+            where: { authorId: userId, asCreator: false, removedAt: null },
+            data: { removedAt: at, body: null },
+          });
+          const chatReads = await tx.chatRead.deleteMany({ where: { userId } });
           const guestOrders = await tx.order.updateMany({
             where: { guestEmail: user.email },
             data: { guestEmail: null },
@@ -386,6 +398,8 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             forumTopicSaves: forumTopicSaves.count,
             forumMentions: forumMentions.count,
             bellItems: bellItems.count,
+            chatMessages: chatMessages.count,
+            chatReads: chatReads.count,
             guestAddresses: guestOrders.count + guestMemberships.count,
             exportsExpired: exportsExpired.count,
             trashed,

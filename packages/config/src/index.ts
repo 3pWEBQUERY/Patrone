@@ -267,6 +267,9 @@ export const apiSchema = platformSchema.extend({
   // F-96 point 4: how often one account may look up whom to mention with «@»
   // per hour, against reading out a page's members. Example value.
   FORUM_MENTION_LOOKUPS_PER_USER_PER_HOUR: positiveInt.default(600),
+  // F-98: messages one account may write in chat channels per minute, across
+  // a page's channels. A starting value, a setting by decision.
+  CHANNEL_MESSAGES_PER_USER_PER_MINUTE: positiveInt.default(30),
   // F-75, point 7: where the Studio sends a creator whose payouts are held;
   // without it the Studio gives the reason alone.
   SUPPORT_EMAIL: z.preprocess((value) => (value === '' ? undefined : value), z.email().optional()),
@@ -577,6 +580,8 @@ export interface ApiConfig extends PlatformConfig {
     /** Lookups of whom to mention with «@» (F-96 point 4). */
     mentionLookupsPerUserPerHour: number;
   };
+  /** Chat channels (F-98): messages one account may write per minute. */
+  channels: { messagesPerUserPerMinute: number };
   /** The support's address the Studio names (F-75, point 7); null while none is set. */
   supportEmail: string | null;
   stripe: StripeConfig | null;
@@ -1158,6 +1163,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
       picturesPerUserPerDay: parsed.FORUM_PICTURES_PER_USER_PER_DAY,
       mentionLookupsPerUserPerHour: parsed.FORUM_MENTION_LOOKUPS_PER_USER_PER_HOUR,
     },
+    channels: { messagesPerUserPerMinute: parsed.CHANNEL_MESSAGES_PER_USER_PER_MINUTE },
     postViews: { perIpPerHour: parsed.POST_VIEWS_PER_IP_PER_HOUR },
     pages: { popularTierDays: parsed.POPULAR_TIER_DAYS },
     origins: {

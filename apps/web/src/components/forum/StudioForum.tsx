@@ -598,7 +598,7 @@ function LabelDialog({
 type AreaField = 'name' | 'description' | ForumAction;
 
 /** Which audiences a page can offer: «Mitglieder» and «Einzelne Stufen» need a paid tier. */
-function audiencesFor(paid: boolean): readonly ForumAudience[] {
+export function audiencesFor(paid: boolean): readonly ForumAudience[] {
   return paid
     ? FORUM_AUDIENCES
     : FORUM_AUDIENCES.filter((value) => value === 'public' || value === 'followers');
@@ -790,7 +790,9 @@ function AreaDialog({
         {FORUM_ACTIONS.map((action) => (
           <AudienceField
             key={action}
-            action={action}
+            label={t(action)}
+            writing={action !== 'read'}
+            marker={action}
             id={`${formId}-${action}`}
             value={access[action]}
             audiences={audiences}
@@ -812,8 +814,14 @@ function AreaDialog({
   );
 }
 
-function AudienceField({
-  action,
+/**
+ * «Wer darf …?» with its audiences, and the tiers for «Einzelne Stufen»;
+ * the forum's areas and the channels (F-98) ask the same.
+ */
+export function AudienceField({
+  label: title,
+  writing,
+  marker,
   id,
   value,
   audiences,
@@ -821,7 +829,11 @@ function AudienceField({
   error,
   onChange,
 }: {
-  action: ForumAction;
+  label: string;
+  /** Asks who may write: «Alle» then means everyone with an account. */
+  writing: boolean;
+  /** The value of `data-area-audience`, for the end-to-end tests. */
+  marker: string;
   id: string;
   value: AccessDraft['read'];
   audiences: readonly ForumAudience[];
@@ -831,15 +843,13 @@ function AudienceField({
 }) {
   const t = useTranslations('forum.area');
   const label = (audience: ForumAudience) =>
-    audience === 'public' && action !== 'read'
-      ? t('audiences.publicWrite')
-      : t(`audiences.${audience}`);
+    audience === 'public' && writing ? t('audiences.publicWrite') : t(`audiences.${audience}`);
   // An area saved with an audience this page cannot offer any more still shows it.
   const shown = audiences.includes(value.audience) ? audiences : [...audiences, value.audience];
   return (
     <div className={styles.field}>
       <label className={styles.label} htmlFor={id}>
-        {t(action)}
+        {title}
       </label>
       <select
         id={id}
@@ -847,7 +857,7 @@ function AudienceField({
         value={value.audience}
         aria-invalid={error === undefined ? undefined : true}
         aria-describedby={error === undefined ? undefined : `${id}-error`}
-        data-area-audience={action}
+        data-area-audience={marker}
         onChange={(event) => {
           const audience = FORUM_AUDIENCES.find((entry) => entry === event.target.value);
           if (audience !== undefined) onChange({ audience, tierIds: value.tierIds });

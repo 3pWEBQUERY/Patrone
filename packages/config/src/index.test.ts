@@ -424,6 +424,16 @@ describe('loadApiConfig', () => {
     );
   });
 
+  it('limits messages in chat channels per minute, 30 unless set (F-98)', () => {
+    expect(loadApiConfig(apiEnv).channels).toEqual({ messagesPerUserPerMinute: 30 });
+    expect(
+      loadApiConfig({ ...apiEnv, CHANNEL_MESSAGES_PER_USER_PER_MINUTE: '5' }).channels,
+    ).toEqual({ messagesPerUserPerMinute: 5 });
+    expect(() => loadApiConfig({ ...apiEnv, CHANNEL_MESSAGES_PER_USER_PER_MINUTE: '0' })).toThrow(
+      /CHANNEL_MESSAGES_PER_USER_PER_MINUTE/,
+    );
+  });
+
   it('limits the comments of one account per hour, 30 unless set (F-46)', () => {
     expect(loadApiConfig(apiEnv).comments).toEqual({ perUserPerHour: 30 });
     expect(loadApiConfig({ ...apiEnv, COMMENTS_PER_USER_PER_HOUR: '5' }).comments).toEqual({

@@ -125,6 +125,7 @@ import {
   useBroadcastHistory,
 } from './Broadcasts';
 import { PromosCard } from './Promos';
+import { StudioChannelsPanel } from '../channels/StudioChannels';
 import { StudioForumPanel } from '../forum/StudioForum';
 import { ExportLink, Head, Kpi, NO_FIGURE, None, ReadTable } from './parts';
 import styles from './Studio.module.css';
@@ -171,6 +172,10 @@ export interface StudioProps {
   startTopic?: boolean;
   /** The studio opened it; asked once only. */
   onTopicStarted?: () => void;
+  /** «Kanäle im Studio öffnen» on the page: the tab «Kanäle» in «Community» (F-98). */
+  openChannels?: boolean;
+  /** The studio showed it; asked once only. */
+  onChannelsOpened?: () => void;
   /** The editor holds changes not saved yet: leaving asks first. */
   onDirty: (dirty: boolean) => void;
   /** An open task of the checklist: done on the page. */
@@ -1528,6 +1533,8 @@ function CommunityArea({
   conversation,
   startTopic = false,
   onTopicStarted,
+  openChannels = false,
+  onChannelsOpened,
 }: PanelProps & { conversation: string | null }) {
   const t = useTranslations('studio');
   const forumT = useTranslations('forum');
@@ -1535,11 +1542,16 @@ function CommunityArea({
   const [history, setHistory] = useBroadcastHistory(view.creatorId);
   const forumOn = studio.areasOn.includes('forum');
   const inboxOn = studio.areasOn.includes('inbox');
+  const channelsOn = studio.areasOn.includes('channels');
   // Image 7 of 16.12.2026: «Forum» and «Postfach» as tabs; a conversation opens the inbox.
   // «Forenthema» in «Erstellen» (F-94) opens the forum's tab with «Thema erstellen».
   const wanted = startTopic && forumOn;
   const [tab, setTab] = useState<CommunityTab>(
-    forumOn && (wanted || conversation === null) ? 'forum' : 'inbox',
+    forumOn && (wanted || conversation === null)
+      ? 'forum'
+      : channelsOn && conversation === null
+        ? 'channels'
+        : 'inbox',
   );
   const [compose, setCompose] = useState(wanted ? 1 : 0);
   const [seenWanted, setSeenWanted] = useState(wanted);
@@ -1553,8 +1565,23 @@ function CommunityArea({
   useEffect(() => {
     if (startTopic) onTopicStarted?.();
   }, [startTopic, onTopicStarted]);
-  const tabs: CommunityTab[] = forumOn ? ['forum', 'inbox'] : ['inbox'];
-  const shown: CommunityTab = forumOn ? tab : 'inbox';
+  // «Kanäle im Studio öffnen» on the page shows the channels' tab.
+  const channelsWanted = openChannels && channelsOn;
+  const [seenChannels, setSeenChannels] = useState(false);
+  if (channelsWanted !== seenChannels) {
+    setSeenChannels(channelsWanted);
+    if (channelsWanted) setTab('channels');
+  }
+  useEffect(() => {
+    if (openChannels) onChannelsOpened?.();
+  }, [openChannels, onChannelsOpened]);
+  // «Kanäle» beside «Forum» (F-98 point 2).
+  const tabs: CommunityTab[] = [
+    ...(forumOn ? (['forum'] as const) : []),
+    ...(channelsOn ? (['channels'] as const) : []),
+    'inbox',
+  ];
+  const shown: CommunityTab = tabs.includes(tab) ? tab : 'inbox';
   const paidTiers = view.tiers
     .filter((tier) => tier.kind === 'paid')
     .map((tier) => ({ id: tier.id, name: tier.name }));
@@ -1609,6 +1636,12 @@ function CommunityArea({
             paidTiers={paidTiers}
             composeSignal={compose}
           />
+        ) : shown === 'channels' ? (
+          <StudioChannelsPanel
+            creatorId={view.creatorId}
+            csrfToken={csrfToken}
+            paidTiers={paidTiers}
+          />
         ) : (
           <>
             {inboxOn && (
@@ -1636,9 +1669,9 @@ function CommunityArea({
   );
 }
 
-type CommunityTab = 'forum' | 'inbox';
+type CommunityTab = 'forum' | 'channels' | 'inbox';
 
-/** «Forum» and «Postfach» (image 7): tabs, moved between with the arrow keys. */
+/** «Forum», «Kanäle» (F-98) and «Postfach» (image 7): tabs, moved between with the arrow keys. */
 function CommunityTabs({
   tabs,
   value,

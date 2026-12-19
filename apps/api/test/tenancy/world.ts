@@ -158,6 +158,14 @@ export interface World {
     readonly promoCode: string;
     /** A test alert of A's stream (section 25, F-74). */
     readonly streamAlertId: string;
+    /** A's chat channel for its tier (F-98): a fan's message and an answer in its thread. */
+    readonly channelId: string;
+    readonly channelName: string;
+    readonly channelDescription: string;
+    readonly channelMessageId: string;
+    readonly channelMessageBody: string;
+    readonly channelReplyId: string;
+    readonly channelReplyBody: string;
     /** A's forum for members (F-94): an area, a fan's picture topic and answer, a poll. */
     readonly forumId: string;
     readonly forumName: string;
@@ -706,6 +714,48 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     at: new Date(),
   });
 
+  // A's chat channel (F-98): for A's tier, with a message of A's fan and an
+  // answer in its thread.
+  const chatChannel = await tenantA.chatChannel.create({
+    data: {
+      creatorId: creatorA.id,
+      name: 'Geheimer-Chatkanal-A',
+      description: 'Geheime-Kanalbeschreibung-A',
+      position: 0,
+      readAudience: 'tiers',
+      readTierIds: [tierId],
+      writeAudience: 'tiers',
+      writeTierIds: [tierId],
+    },
+  });
+  const chatMessage = await tenantA.chatMessage.create({
+    data: {
+      creatorId: creatorA.id,
+      channelId: chatChannel.id,
+      authorId: fanA.id,
+      asCreator: false,
+      body: 'Geheime-Kanalnachricht-A',
+    },
+  });
+  const chatReply = await tenantA.chatMessage.create({
+    data: {
+      creatorId: creatorA.id,
+      channelId: chatChannel.id,
+      parentId: chatMessage.id,
+      authorId: fanA.id,
+      asCreator: false,
+      body: 'Geheime-Threadantwort-A',
+    },
+  });
+  await tenantA.chatRead.create({
+    data: {
+      creatorId: creatorA.id,
+      channelId: chatChannel.id,
+      userId: fanA.id,
+      readAt: new Date(),
+    },
+  });
+
   // A's forum (F-94): an area for A's members with a picture topic of A's
   // fan, an answer to it, and a poll of A's team.
   const forum = await tenantA.forum.create({
@@ -974,6 +1024,13 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     promoCodeId: promo.id,
     promoCode: promo.code,
     streamAlertId: streamAlert.id,
+    channelId: chatChannel.id,
+    channelName: chatChannel.name,
+    channelDescription: chatChannel.description,
+    channelMessageId: chatMessage.id,
+    channelMessageBody: 'Geheime-Kanalnachricht-A',
+    channelReplyId: chatReply.id,
+    channelReplyBody: 'Geheime-Threadantwort-A',
     forumId: forum.id,
     forumName: forum.name,
     forumDescription: forum.description,

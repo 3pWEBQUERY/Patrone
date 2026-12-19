@@ -84,6 +84,8 @@ model User {
   forumPollVotes        ForumPollVote[]
   forumTopicVotes       ForumTopicVote[]
   forumReplyVotes       ForumReplyVote[]
+  chatMessages          ChatMessage[]          @relation("ChatMessageAuthor")
+  chatReads             ChatRead[]
   notificationPrefs     NotificationPref[]
   memberNotes           MemberNote[]           @relation("MemberNoteAbout")
   memberNotesBy         MemberNote[]           @relation("MemberNoteBy")
@@ -331,6 +333,9 @@ model Creator {
   forumReplies         ForumReply[]
   forumTopicVotes      ForumTopicVote[]
   forumReplyVotes      ForumReplyVote[]
+  chatChannels         ChatChannel[]
+  chatMessages         ChatMessage[]
+  chatReads            ChatRead[]
   notificationPrefs    NotificationPref[]
   memberNotes          MemberNote[]
   reports              Report[]
@@ -414,6 +419,8 @@ enum ResourceType {
   forum
   /// A topic in an area: read with its area.
   forum_topic
+  /// A chat channel (F-98): never granted, its audiences read and write it.
+  channel
 
   @@map("resource_type")
 }
@@ -729,6 +736,8 @@ enum Area {
   stream
   courses
   forum
+  /// Chat channels (C-1, F-98).
+  channels
 
   @@map("area")
 }
@@ -829,6 +838,7 @@ enum PageSectionKind {
   tips
   courses
   forum
+  channels
   events
   faq
 
@@ -4643,4 +4653,91 @@ model SaleOrigin {
   @@index([creatorId, channelKind])
   @@index([userId])
   @@map("sale_origins")
+}
+
+/// A chat channel of a page (C-1, F-98 point 1): who may read it and who may
+/// write in it, each by an audience as an area of the forum; writing never
+/// wider than reading (packages/domain, checked by the API).
+model ChatChannel {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  creatorId     String        @map("creator_id") @db.Uuid
+  /// 1 to 60 characters, one line (check constraint).
+  name          String
+  /// Up to 300 characters, one line; empty without one (check constraint).
+  description   String        @default("")
+  /// Its place in the list of channels, from 0.
+  position      Int
+  readAudience  ForumAudience @map("read_audience")
+  /// The paid tiers of the audience `tiers`; empty otherwise (check constraint).
+  readTierIds   String[]      @default([]) @map("read_tier_ids") @db.Uuid
+  writeAudience ForumAudience @map("write_audience")
+  writeTierIds  String[]      @default([]) @map("write_tier_ids") @db.Uuid
+  /// The newest message in it, threads included (trigger); for the dot of news.
+  lastMessageAt DateTime?     @map("last_message_at") @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator  Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  messages ChatMessage[]
+  reads    ChatRead[]
+
+  @@unique([creatorId, id])
+  @@index([creatorId, position])
+  @@map("channels")
+}
+
+/// A message in a channel (C-2). One without a parent stands in the channel;
+/// one with a parent answers it in its thread, one level only. It can be
+/// edited until deleted; deleting keeps the row without its words, so that
+/// the answers of its thread keep their place.
+model ChatMessage {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  creatorId   String    @map("creator_id") @db.Uuid
+  channelId   String    @map("channel_id") @db.Uuid
+  /// The message whose thread it answers; null in the channel itself.
+  parentId    String?   @map("parent_id") @db.Uuid
+  authorId    String    @map("author_id") @db.Uuid
+  /// Written by the team under the page's name.
+  asCreator   Boolean   @map("as_creator")
+  /// 1 to 2000 characters, \n line breaks (check constraint); null exactly
+  /// once deleted.
+  body        String?
+  /// Its answers that are not deleted (trigger); 0 for an answer.
+  replyCount  Int       @default(0) @map("reply_count")
+  lastReplyAt DateTime? @map("last_reply_at") @db.Timestamptz(3)
+  editedAt    DateTime? @map("edited_at") @db.Timestamptz(3)
+  removedAt   DateTime? @map("removed_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  channel ChatChannel   @relation(fields: [channelId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  author  User          @relation("ChatMessageAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  parent  ChatMessage?  @relation("ChatThread", fields: [parentId, channelId, creatorId], references: [id, channelId, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  answers ChatMessage[] @relation("ChatThread")
+
+  @@unique([creatorId, id])
+  @@unique([id, channelId, creatorId])
+  @@index([channelId, parentId, createdAt])
+  @@index([parentId, createdAt])
+  @@index([authorId])
+  @@index([creatorId])
+  @@map("channel_messages")
+}
+
+/// When a person last read a channel (F-98): a channel with a newer message
+/// from someone else has news for them.
+model ChatRead {
+  channelId String   @map("channel_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  readAt    DateTime @map("read_at") @db.Timestamptz(3)
+
+  creator Creator     @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  channel ChatChannel @relation(fields: [channelId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([channelId, userId])
+  @@index([userId])
+  @@index([creatorId])
+  @@map("channel_reads")
 }

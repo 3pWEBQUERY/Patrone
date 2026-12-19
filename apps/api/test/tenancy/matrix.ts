@@ -595,6 +595,172 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
 }
 
 /**
+ * A's chat channels (F-98): A's channel is for A's tier on a draft page, so
+ * only A's team reaches it. Outsiders find neither the channel's name, nor
+ * its messages or threads, and cannot write, edit, delete or mark it read;
+ * B's studio and B's address do not take A's channel. The socket is asked for
+ * plainly; the upgrade itself is probed in channels.test.ts.
+ */
+function channelProbes(): Readonly<Record<string, MatrixEntry>> {
+  const base = (world: World, creatorId = world.a.creatorId) => `/v1/creators/${creatorId}`;
+  const both = (world: World) => [world.a.creatorId, world.b.creatorId];
+  const channel = (world: World) => ({
+    name: 'Kanal',
+    description: '',
+    access: {
+      read: { audience: 'tiers', tierIds: [world.a.tierId] },
+      write: { audience: 'tiers', tierIds: [world.a.tierId] },
+    },
+  });
+  const messages = (world: World, creatorId: string) =>
+    `${base(world, creatorId)}/channels/${world.a.channelId}/messages`;
+  const entries: Record<string, MatrixEntry> = {
+    'POST /v1/creators/:creatorId/studio/channels': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // A channel in A's studio, or one in B's with A's tier.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/channels`,
+          payload: channel(world),
+        })),
+    },
+    'PUT /v1/creators/:creatorId/studio/channels/order': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${base(world, creatorId)}/studio/channels/order`,
+          payload: { channelIds: [world.a.channelId] },
+        })),
+    },
+    'PUT /v1/creators/:creatorId/studio/channels/:channelId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${base(world, creatorId)}/studio/channels/${world.a.channelId}`,
+          payload: channel(world),
+        })),
+    },
+    'DELETE /v1/creators/:creatorId/studio/channels/:channelId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'DELETE' as const,
+          url: `${base(world, creatorId)}/studio/channels/${world.a.channelId}`,
+        })),
+    },
+    'POST /v1/creators/:creatorId/channels/:channelId/messages': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // A message in A's channel, or an answer in the thread of A's fan.
+      probes: (world) =>
+        both(world).flatMap((creatorId) => [
+          { method: 'POST' as const, url: messages(world, creatorId), payload: { body: 'Hallo' } },
+          {
+            method: 'POST' as const,
+            url: messages(world, creatorId),
+            payload: { body: 'Hallo', parentId: world.a.channelMessageId },
+          },
+        ]),
+    },
+    'PUT /v1/creators/:creatorId/channels/:channelId/messages/:messageId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).flatMap((creatorId) =>
+          [world.a.channelMessageId, world.a.channelReplyId].map((id) => ({
+            method: 'PUT' as const,
+            url: `${messages(world, creatorId)}/${id}`,
+            payload: { body: 'Anders' },
+          })),
+        ),
+    },
+    'DELETE /v1/creators/:creatorId/channels/:channelId/messages/:messageId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).flatMap((creatorId) =>
+          [world.a.channelMessageId, world.a.channelReplyId].map((id) => ({
+            method: 'DELETE' as const,
+            url: `${messages(world, creatorId)}/${id}`,
+          })),
+        ),
+    },
+    'PUT /v1/creators/:creatorId/channels/:channelId/read': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${base(world, creatorId)}/channels/${world.a.channelId}/read`,
+        })),
+    },
+  };
+  for (const method of ['GET', 'HEAD'] as const) {
+    entries[`${method} /v1/creators/:creatorId/studio/channels`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/studio/channels`,
+        })),
+    };
+    entries[`${method} /v1/creators/:creatorId/channels`] = {
+      tenancy: 'creator',
+      auth: 'public',
+      probes: (world) =>
+        both(world).map((creatorId) => ({ method, url: `${base(world, creatorId)}/channels` })),
+    };
+    entries[`${method} /v1/creators/:creatorId/channels/:channelId/messages`] = {
+      tenancy: 'creator',
+      auth: 'public',
+      probes: (world) =>
+        both(world).flatMap((creatorId) => [
+          { method, url: messages(world, creatorId) },
+          { method, url: `${messages(world, creatorId)}?before=${world.a.channelReplyId}` },
+        ]),
+    };
+    entries[`${method} /v1/creators/:creatorId/channels/:channelId/messages/:messageId`] = {
+      tenancy: 'creator',
+      auth: 'public',
+      probes: (world) =>
+        both(world).flatMap((creatorId) =>
+          [world.a.channelMessageId, world.a.channelReplyId].map((id) => ({
+            method,
+            url: `${messages(world, creatorId)}/${id}`,
+          })),
+        ),
+    };
+    entries[`${method} /v1/creators/:creatorId/channels/:channelId/messages/:messageId/thread`] = {
+      tenancy: 'creator',
+      auth: 'public',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${messages(world, creatorId)}/${world.a.channelMessageId}/thread`,
+        })),
+    };
+    entries[`${method} /v1/creators/:creatorId/channels/live`] = {
+      tenancy: 'creator',
+      auth: 'public',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/channels/live`,
+        })),
+    };
+  }
+  return entries;
+}
+
+/**
  * A fan's inbox at A (section 24): outsiders find neither A's page, which is
  * a draft, nor the conversation of A's fan, and write nothing there. The
  * sockets are asked for plainly; the upgrade itself is probed in inbox.test.ts.
@@ -1594,6 +1760,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
   ...inboxProbes(),
   ...streamProbes(),
   ...forumProbes(),
+  ...channelProbes(),
   'POST /v1/creators/:creatorId/subscriptions': {
     tenancy: 'creator',
     auth: 'public',

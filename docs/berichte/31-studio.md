@@ -1648,3 +1648,128 @@ Die Festlegungen von Claude stehen bei F-96:
 - Im zweiten Lauf (Commit `e25f05e`) war Chromium in beiden Läufen grün, WebKit in einem. Firefox (zweimal) und WebKit (einmal) brachen bei Test 337 bis 345 von 352 ab, an der Grenze von 45 Minuten je Job. Ein Test schlug dabei nicht fehl.
 - Ursache: Mit dem Forum ist die Testsammlung so gewachsen, dass beide Breiten nacheinander in einem Job für Firefox und WebKit zu lange dauern. Jetzt hat jede Kombination aus Browser und Breite ihren eigenen Job (sechs statt drei), die nebeneinander laufen. Kein Test wurde entfernt oder übersprungen.
 - In Firefox schlugen zwei Tests je einmal fehl und liefen beim zweiten Versuch grün: «fans report to the team …» (`forum.spec.ts`, 1440 px) und die Glocke (`glocke.spec.ts`, 390 px). Die Ursache liess sich nicht lesen, weil die abgebrochenen Jobs keinen Bericht hochgeladen haben. Beide waren in allen anderen Läufen grün. Sie bleiben unter Beobachtung.
+- Dritter Lauf (Commit `2f3bf13`, sechs Jobs je Browser und Breite): alle grün, auch Firefox und WebKit. Chromium bei 390 px brauchte 15 statt 33 Minuten. PR #10 ist danach gemergt (19.12.2026).
+
+## Teil 7a: Kanäle (19.12.2026)
+
+Gebaut nach F-98: Chat mit Threads, je Kanal eine Stufe fürs Lesen und eine fürs Schreiben, ein Reiter «Kanäle» auf der Seite, Moderation gemeinsam mit dem Forum. Für Kanäle gibt es kein Bild in `vorlagen/studio-2026-12-16/` und keines in `vorlagen/seite-2026-12-17/`. Darum folgt das Aussehen dem Forum: Karten mit der Ecke, Liste links, Inhalt in der Mitte.
+
+### Gebaut
+
+- **Domain** (`packages/domain/src/chat/chat.ts`):
+  - Kanalname bis 60 Zeichen, Beschreibung bis 300, höchstens 50 Kanäle je Seite.
+  - Nachrichten bis 2000 Zeichen, mit Zeilenumbrüchen.
+  - Je 50 Nachrichten pro Seite im Kanal und im Thread.
+  - Wer schreiben darf, darf auch lesen: Schreiben ist nie offener als Lesen.
+  - Die Schranke für Lesen und Schreiben ist dieselbe wie im Forum: alle, Mitglieder oder einzelne Stufen.
+  - «Kanäle» steht in `AREAS` und hat den Pfad `/kanaele`. Ein- und ausgeschaltet wird der Bereich unter «Einstellungen › Funktionen» wie jeder andere.
+  - Im Onboarding erscheint «Kanäle» nicht (`ONBOARDING_AREAS`).
+- **Datenbank:**
+  - Migration `20261219190000_kanaele` mit drei Tabellen:
+    - `channels`: Name, Beschreibung, Reihenfolge, Schranken.
+    - `channel_messages`: Text, Thread-Kopf, Zahl der Antworten, bearbeitet, gelöscht.
+    - `channel_reads`: wie weit eine Person einen Kanal gelesen hat.
+  - Threads sind eine Ebene tief: Eine Antwort gehört zum selben Kanal und nie zu einer gelöschten oder einer anderen Antwort. CHECKs und ein Trigger sichern das auch bei direktem Schreiben.
+  - Ein Kanal mit Nachrichten lässt sich nicht löschen.
+  - Gelöschte Nachrichten werden nie entfernt, nur als gelöscht markiert und ohne Text gezeigt.
+  - Der Gelesen-Stand geht nie zurück.
+  - Wird ein Konto gelöscht, verschwindet der Text des Fans. Was das Team geschrieben hat, bleibt.
+  - Die Kanäle stehen in Datenschutz-Auskunft und Export: eigene Nachrichten mit Kanal und Seite, gelöschte ohne Text, dazu der Gelesen-Stand.
+- **Zugriff** (`packages/access/src/channels.ts`, über die eine Prüfung in `entitlements`):
+  - Ein gesperrter Kanal zeigt allen seinen Namen und das Schloss. Nachrichten liefert der Server dort nicht aus.
+  - Schreiben erfordert eine Anmeldung. Ein Gastkauf genügt nicht.
+  - Entwurfsseiten und ausgeschaltete Kanäle sieht nur das Team.
+  - Wer im Forum gesperrt oder stummgeschaltet ist, liest weiter, schreibt aber nicht mehr (F-98 Punkt 4). Das Team ist davon nie betroffen.
+- **API** (`apps/api/src/routes/channels.ts`):
+  - Studio: Kanäle anlegen, ändern, verschieben und löschen, nur für das Team.
+  - Fans:
+    - Kanäle mit ihren Rechten auflisten.
+    - Nachrichten lesen, die neuesten zuletzt, ältere seitenweise nachladen.
+    - Schreiben, im Kanal oder im Thread.
+    - Eigene Nachrichten bearbeiten (Anzeige «bearbeitet») und löschen.
+    - Thread lesen, gelesen markieren.
+  - Eine gelöschte Nachricht mit Antworten bleibt als Zeile «Diese Nachricht wurde gelöscht.» stehen. Ohne Antworten verschwindet sie.
+  - Wer zum ersten Mal schreibt, wählt einen Anzeigenamen, wie in Kommentaren und im Forum. Das Team schreibt unter dem Namen der Seite.
+  - Höchstens `CHANNEL_MESSAGES_PER_USER_PER_MINUTE` Nachrichten pro Minute und Konto (Startwert 30, in `.env.example`).
+  - Plattform-Schalter «In Kanälen schreiben» im Admin-Bereich: Ausgeschaltet kann niemand schreiben, alles bleibt lesbar.
+- **Echtzeit:**
+  - WebSocket `/v1/creators/:id/channels/live` über Redis Pub/Sub (`apps/api/src/channel-events.ts`).
+  - Das Ereignis trägt nur IDs (Kanal, Nachricht, Thread-Kopf). Den Inhalt holt sich die Seite über die normale API, also über dieselbe Zugriffsprüfung.
+  - Ereignisse gehen nur an Personen, die den Kanal lesen dürfen.
+  - Die Verbindung endet mit der Sitzung und nach ihrer Laufzeit. Je Person sind nur wenige Tabs zugleich erlaubt.
+  - Fällt die Verbindung aus, fragt die Seite in Abständen nach, wie im Postfach. Dafür ist der Ablauf jetzt allgemein (`followLive`) und wird vom Postfach und von den Kanälen gemeinsam genutzt.
+- **Web:**
+  - Studio «Community»: neuer Reiter «Kanäle» zwischen «Forum» und «Postfach».
+    - Kanäle mit «Kanal anlegen», «bearbeiten» und «nach oben/unten schieben».
+    - Dialog mit Name, Beschreibung, «Wer darf lesen?» und «Wer darf schreiben?».
+    - Das Team liest und schreibt dort wie auf der Seite.
+  - Seite: Reiter «Kanäle» (`/kanaele`) mit drei Spalten ab 900 px: Kanäle, Nachrichten, Thread.
+    - Gesperrte Kanäle tragen ein Schloss. Gewählt zeigen sie «Diesen Kanal lesen nur Mitglieder.» mit «Mitglied werden», ohne Anmeldung «Melde dich an, um diesen Kanal zu lesen.».
+    - Ein Punkt markiert Neues seit dem letzten Lesen, auch live.
+    - Enter sendet, Shift+Enter macht eine neue Zeile, mit Zähler «x von 2000 Zeichen».
+    - Auf dem Handy ersetzt der Thread den Kanal. «Thread schliessen» führt zurück.
+  - Kanäle erscheinen nicht auf «Start», nur als eigener Reiter.
+  - Im Seiteneditor zeigt der Abschnitt «Kanäle» einen Hinweis und «Kanäle im Studio öffnen». Die Schaltfläche öffnet direkt den Studio-Reiter «Kanäle».
+  - «Als Fan ansehen» zeigt bei den Kanälen nur einen Hinweis, wie beim Forum.
+
+### Entscheide in diesem Teil
+
+F-98 ist von Alexander beantwortet. Diese kleineren Festlegungen hat Claude getroffen, weil weder PRD noch F-98 etwas dazu sagen:
+- Nachrichten bis 2000 Zeichen.
+- Eigene Nachrichten lassen sich bearbeiten (mit «bearbeitet») und löschen.
+- Gelesen-Stand je Kanal, mit Punkt bei Neuem.
+- Grenze von 30 Nachrichten pro Minute als Einstellung.
+- Höchstens 50 Kanäle je Seite.
+- Kein Platz auf «Start», kein Schritt im Onboarding.
+- In der Fan-Vorschau nur ein Hinweis.
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **7b:** Reaktionen mit sechs festen Emojis, Erwähnungen mit «@», bis 4 Bilder je Nachricht, Glocke für Erwähnungen und Antworten in Threads.
+- **7c:** Moderation in den Kanälen, nämlich Melden, Wortliste mit Freigabe, Stummschalten und Sperren direkt an der Nachricht sowie Entfernen fremder Nachrichten durch das Team. Bis dahin gelten in den Kanälen nur Sperre und Stummschalten, die im Forum gesetzt wurden.
+- Keine E-Mails zu Kanälen; das ist so festgelegt (F-98).
+
+### Fehler beim Bauen gefunden
+
+- Der Namensdialog lag im Formular der Nachricht. Ein Formular in einem Formular: Nach «Namen speichern und senden» wurde die Nachricht nicht gesendet. Der Dialog steht jetzt ausserhalb, wie im Forum.
+- Kam das Live-Ereignis zur eigenen, neuen Nachricht, verschwand sie: Jede Nachricht ohne Antworten galt als gelöscht. Jetzt verschwindet nur eine gelöschte ohne Antworten (Unit-Test ergänzt).
+- axe meldete Listeneinträge ausserhalb einer Liste, weil `role="log"` auf der `<ol>` lag. Jetzt trägt das umschliessende Element die Rolle.
+
+### Fotos
+
+`docs/berichte/bilder/31-studio/`, je bei 390 und 1440 px:
+- `kanaele-studio-…`: Studio «Community › Kanäle» mit offenem Thread.
+- `kanaele-fan-…`: Fan mit Stufe «Fan» im Kanal «Allgemein», der Kanal «Backstage» mit Schloss.
+- `kanaele-gesperrt-…`: Besucher im gesperrten Kanal.
+
+### Tests
+
+- `domain`: `chat/chat.test.ts`, 9 Tests (Name, Beschreibung, Schranken, Schloss, Nachrichten, gelöschte Zeile, Neues).
+- `db`: `test/chat.test.ts`, 14 Tests (Kanäle, Nachrichten, Threads eine Ebene tief, Gelesen-Stand, gelöschtes Konto, Trigger und CHECKs).
+- `access`: `test/channels.test.ts`, 9 Tests (Lesen und Schreiben je Schranke, Gastkauf, Schloss nur mit Namen, Entwurf, fremde Seite, Vorschau, Sperre und Stummschalten aus dem Forum).
+- `api`: `test/channels.test.ts`, 19 von 19 (Studio, Rechte, Schreiben mit Namen, Sperre, Plattform-Schalter, Grenze pro Minute, Seiten, Threads, Bearbeiten, Löschen, Gelesen, WebSocket mit Herkunft, Sitzung, Tabs und Inhalt der Ereignisse).
+- Mandantenmatrix (`apps/api/test/tenancy`): alle 14 Routen der Kanäle gegen Seite A und B, GET auch als HEAD, mit sieben neuen geheimen Markern; 467 von 467.
+- `web`: `channels/model.test.ts`, 9 Tests; Postfach-Tests nach dem Umbau auf `followLive` weiter grün.
+- Browser `e2e/kanaele.spec.ts` bei 390 und 1440 px mit axe, 2 von 2:
+  - Kanal anlegen mit Prüfung, zweiten Kanal für «Backstage» anlegen, verschieben, schreiben; Löschen eines Kanals mit Nachrichten abgelehnt.
+  - Besucher mit Schloss.
+  - Fan mit Namensdialog; das Studio sieht die Nachricht ohne Neuladen.
+  - Punkt für Neues.
+  - Antwort im Thread erscheint live beim Fan.
+  - Bearbeiten, Löschen mit und ohne Antworten.
+  - «Kanäle im Studio öffnen» aus dem Seiteneditor.
+- `e2e/abnahme/seiten.ts`: zwei neue geprüfte Zustände (Reiter auf der Seite, Studio).
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün. Darunter:
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 753 |
+  | api | 1343 |
+  | worker | 339 |
+  | domain | 723 |
+  | access | 130 |
+  | config | 85 |
+  | web | 583 |
+
+  `pnpm format:check` ist sauber.
+- Alle Browser-Tests in Chromium bei 390 und 1440 px, weil Forum, Postfach, Seite und Studio mitgeändert sind: 352 von 352 grün (23.7 Minuten).

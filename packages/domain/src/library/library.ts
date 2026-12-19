@@ -121,6 +121,7 @@ export const EXPORT_PARTS = [
   'polls',
   'comments',
   'forum',
+  'channels',
   'emails',
   'notifications',
   'reports',

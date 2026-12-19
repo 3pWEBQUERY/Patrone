@@ -20,6 +20,7 @@ export const PAGE_SECTIONS = [
   'tips',
   'courses',
   'forum',
+  'channels',
   'events',
   'faq',
 ] as const;
@@ -29,7 +30,14 @@ export type PageSection = (typeof PAGE_SECTIONS)[number];
 export const FIXED_SECTION = 'about' satisfies PageSection;
 
 /** Sections whose name is a link in the page navigation (template: tab). */
-export const TAB_SECTION_LIST = ['membership', 'posts', 'shop', 'courses', 'forum'] as const;
+export const TAB_SECTION_LIST = [
+  'membership',
+  'posts',
+  'shop',
+  'courses',
+  'forum',
+  'channels',
+] as const;
 export type TabSection = (typeof TAB_SECTION_LIST)[number];
 export const TAB_SECTIONS: ReadonlySet<PageSection> = new Set(TAB_SECTION_LIST);
 
@@ -43,6 +51,7 @@ export const TAB_PATHS = {
   shop: 'shop',
   courses: 'kurse',
   forum: 'forum',
+  channels: 'kanaele',
 } as const satisfies Record<TabSection, string>;
 
 export function isTabSection(section: string): section is TabSection {
@@ -307,6 +316,8 @@ export interface FanContent {
   readonly faq: number;
   /** Areas of the forum (F-94); a locked one counts, its titles are shown. */
   readonly forums: number;
+  /** Channels (F-98 point 2); a locked one counts, its name is shown. */
+  readonly channels: number;
 }
 
 /**
@@ -329,6 +340,8 @@ export function isVisibleForFans(section: PageSection, content: FanContent): boo
       return content.faq > 0;
     case 'forum':
       return content.forums > 0;
+    case 'channels':
+      return content.channels > 0;
     case 'courses':
     case 'events':
       return false;

@@ -1390,6 +1390,7 @@ describe('switches (A-9)', () => {
     );
     expect(listed.switches.map((entry) => entry.key).sort()).toEqual([
       'broadcasts',
+      'channels',
       'creator_signup',
       'forum',
       'post_mailings',

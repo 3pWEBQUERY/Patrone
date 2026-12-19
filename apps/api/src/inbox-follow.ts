@@ -19,6 +19,27 @@ export const CLOSE_GONE = 4404;
 /** The server could not listen or look. */
 export const CLOSE_FAILED = 1011;
 
+/** What a live socket needs: hear, look, send; generic over what it hears and says. */
+export interface LiveFollower<Event, Message> {
+  /** Hears every change on this side. */
+  listen(onChange: (event: Event) => void): Promise<() => void>;
+  /** What to tell the page of this change, or null where this person may not hear of it. */
+  messageOf(event: Event): Promise<Message | null>;
+  /** The first message, once the page is heard. */
+  readonly ready: Message;
+  /** Whether the socket may stay open: still signed in, still on the team. */
+  stillOpen(): Promise<boolean>;
+  send(message: Message): void;
+  /** Keeps the socket alive through proxies. */
+  ping(): void;
+  close(code: number): void;
+  /** Between two pings and two looks at `stillOpen`. */
+  readonly recheckMs: number;
+  /** The socket closes after this long, whatever happens. */
+  readonly lifetimeMs: number;
+  onFailed(error: unknown): void;
+}
+
 export interface InboxFollower {
   /** Hears every change on this side (InboxEvents.listen). */
   listen(onChange: (event: InboxChanged) => void): Promise<() => void>;
@@ -52,6 +73,30 @@ export interface FollowedInbox {
  * listen or look, it closes, and the page reads afresh when it opens again.
  */
 export function followInbox(f: InboxFollower): FollowedInbox {
+  return followLive<InboxChanged, InboxMessage>({
+    listen: (onChange) => f.listen(onChange),
+    messageOf: async (event) =>
+      (await f.mayHear(event))
+        ? { type: 'conversation', creatorId: event.creatorId, conversationId: event.conversationId }
+        : null,
+    ready: { type: 'ready' },
+    stillOpen: () => f.stillOpen(),
+    send: (message) => f.send(message),
+    ping: () => f.ping(),
+    close: (code) => f.close(code),
+    recheckMs: f.recheckMs,
+    lifetimeMs: f.lifetimeMs,
+    onFailed: (error) => f.onFailed(error),
+  });
+}
+
+/**
+ * Follows changes for one socket, as followInbox does for the inbox: says
+ * `ready` once heard, then each change the person may hear of, one look at
+ * a time and in the order heard; pings and looks at `stillOpen` every
+ * `recheckMs`, closes after `lifetimeMs` or when it cannot listen or look.
+ */
+export function followLive<Event, Message>(f: LiveFollower<Event, Message>): FollowedInbox {
   let closed = false;
   let stop: (() => void) | null = null;
   let queue: Promise<void> = Promise.resolve();
@@ -92,12 +137,9 @@ export function followInbox(f: InboxFollower): FollowedInbox {
     try {
       const stopListening = await f.listen((event) =>
         enqueue(async () => {
-          if (!(await f.mayHear(event)) || closed) return;
-          f.send({
-            type: 'conversation',
-            creatorId: event.creatorId,
-            conversationId: event.conversationId,
-          });
+          const message = await f.messageOf(event);
+          if (message === null || closed) return;
+          f.send(message);
         }),
       );
       if (closed) {
@@ -105,7 +147,7 @@ export function followInbox(f: InboxFollower): FollowedInbox {
         return;
       }
       stop = stopListening;
-      f.send({ type: 'ready' });
+      f.send(f.ready);
     } catch (error) {
       f.onFailed(error);
       finish(CLOSE_FAILED);

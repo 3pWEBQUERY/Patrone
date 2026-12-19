@@ -492,6 +492,12 @@ export const PAGES: readonly PageEntry[] = [
         test: 'the tabs are views with their own address',
       },
       {
+        state:
+          '«Kanäle»: a locked channel for visitors and fans, a message, a thread on a phone beside or in place of the channel, a deleted message (F-98)',
+        spec: 'kanaele.spec.ts',
+        test: 'the team sets up channels, fans chat in them and answer in threads',
+      },
+      {
         state: '«Forum»: areas, a closed area, a topic with answers (F-94)',
         spec: 'forum.spec.ts',
         test: 'the team sets up areas, fans read what they may and answer',
@@ -692,6 +698,11 @@ export const PAGES: readonly PageEntry[] = [
         state: 'the inbox and an answer',
         spec: 'postfach.spec.ts',
         test: 'an answer in time plans the creator’s share',
+      },
+      {
+        state: '«Community» › «Kanäle»: the channel dialog, a message of the team, a thread (F-98)',
+        spec: 'kanaele.spec.ts',
+        test: 'the team sets up channels, fans chat in them and answer in threads',
       },
       {
         state: '«Community» › «Forum»: areas, the area dialog, a poll (F-94)',

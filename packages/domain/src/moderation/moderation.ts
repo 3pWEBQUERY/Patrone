@@ -290,6 +290,7 @@ export const PLATFORM_SWITCHES = [
   'post_mailings',
   'broadcasts',
   'forum',
+  'channels',
 ] as const;
 export type PlatformSwitch = (typeof PLATFORM_SWITCHES)[number];
 

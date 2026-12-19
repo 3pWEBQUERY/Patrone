@@ -1,0 +1,1067 @@
+'use client';
+
+import {
+  CHANNEL_DESCRIPTION_MAX_LENGTH,
+  CHANNEL_NAME_MAX_LENGTH,
+  CHANNELS_MAX,
+  messageProblem,
+  normalizeMessage,
+} from '@aera/domain';
+import { Badge, Button, ButtonLink, Dialog, Icon, TextButton } from '@aera/ui';
+import { useFormatter, useTranslations } from 'next-intl';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { callApi } from '../../auth/api';
+import { useGeneralError } from '../onboarding/steps/common';
+import { NameDialog } from '../page/Comments';
+import {
+  withChannelMessage,
+  channelPaths,
+  isChannelError,
+  shownChannel,
+  withMessage,
+  withNews,
+  withOlder,
+  withoutMessage,
+  type ChannelFrame,
+  type ChannelMe,
+  type ChannelRestraint,
+  type ChannelsView,
+  type ChatMessageView,
+  type FanChannel,
+  type MessagesView,
+  type ThreadView,
+} from './model';
+import { useChannelsLive } from './useChannelsLive';
+import styles from './Channels.module.css';
+
+/** Where the channels are shown: on the page for a fan, or in the studio. */
+export interface ChannelPlace {
+  readonly creatorId: string;
+  /** Null signed out. */
+  readonly csrfToken: string | null;
+  /** Where «Anmelden» leads; null without one. */
+  readonly signInUrl: string | null;
+  /** «Mitglied werden» beside a lock, where the page has tiers. */
+  readonly join?: ReactNode;
+}
+
+/** The studio's tools on the list of channels. */
+export interface ChannelTools {
+  readonly onAdd: () => void;
+  readonly onEdit: (channelId: string) => void;
+  readonly onMove: (channelId: string, delta: -1 | 1) => void;
+}
+
+function useChannelError() {
+  const t = useTranslations('channels.errors');
+  const general = useGeneralError();
+  return useCallback(
+    (code: string, limits: { readonly messageMaxLength?: number } = {}) => {
+      if (!isChannelError(code)) return general(code);
+      const max = code.startsWith('channel_name')
+        ? CHANNEL_NAME_MAX_LENGTH
+        : code.startsWith('channel_description')
+          ? CHANNEL_DESCRIPTION_MAX_LENGTH
+          : code === 'channels_full'
+            ? CHANNELS_MAX
+            : (limits.messageMaxLength ?? 0);
+      return t(code, { max });
+    },
+    [general, t],
+  );
+}
+
+/**
+ * The channels (F-98): the list on the left with a lock on those the viewer
+ * may not read and a dot where something is new, the chosen channel's
+ * messages with the newest at the bottom, and a thread in a column beside
+ * them (on a phone, in place of the channel). New messages arrive at once
+ * over the page's socket.
+ */
+export function ChannelBoard({
+  place,
+  tools,
+  version = 0,
+}: {
+  place: ChannelPlace;
+  tools?: ChannelTools;
+  /** Counts up when the studio changed the channels: the list is read again. */
+  version?: number;
+}) {
+  const t = useTranslations('channels');
+  const error = useChannelError();
+  const { creatorId, csrfToken } = place;
+  const [view, setView] = useState<ChannelsView | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [wanted, setWanted] = useState<string | null>(null);
+  const [messages, setMessages] = useState<MessagesView | null>(null);
+  const [threadOf, setThreadOf] = useState<string | null>(null);
+  const [thread, setThread] = useState<ThreadView | null>(null);
+  const [note, setNote] = useState('');
+  // Counts up when everything may be stale (the socket was away).
+  const [stale, setStale] = useState(0);
+  const channelId = view === null ? null : shownChannel(view.channels, wanted);
+  const channel = view?.channels.find((entry) => entry.id === channelId) ?? null;
+  const readable = channel !== null && channel.read === null;
+
+  useEffect(() => {
+    let current = true;
+    void callApi<ChannelsView>(channelPaths.channels(creatorId)).then((result) => {
+      if (!current) return;
+      if (result.ok) {
+        setView(result.data);
+        setProblem(null);
+      } else setProblem(error(result.code));
+    });
+    return () => {
+      current = false;
+    };
+  }, [creatorId, error, version, stale]);
+
+  const markRead = useCallback(
+    (id: string) => {
+      if (csrfToken === null) return;
+      setView((now) =>
+        now === null ? now : { ...now, channels: withNews(now.channels, id, false) },
+      );
+      void callApi(channelPaths.read(creatorId, id), { method: 'PUT', csrfToken });
+    },
+    [creatorId, csrfToken],
+  );
+
+  // The chosen channel's newest messages, again whenever it changes.
+  useEffect(() => {
+    if (channelId === null || !readable) return;
+    let current = true;
+    void callApi<MessagesView>(channelPaths.messages(creatorId, channelId)).then((result) => {
+      if (!current) return;
+      if (result.ok) {
+        setMessages(result.data);
+        markRead(channelId);
+      } else setProblem(error(result.code));
+    });
+    return () => {
+      current = false;
+    };
+  }, [creatorId, channelId, readable, error, markRead, stale]);
+
+  // The open thread, again when everything may be stale.
+  useEffect(() => {
+    if (channelId === null || threadOf === null) return;
+    let current = true;
+    void callApi<ThreadView>(channelPaths.thread(creatorId, channelId, threadOf)).then((result) => {
+      if (!current) return;
+      if (result.ok) setThread(result.data);
+      else if (result.status === 404) {
+        setThreadOf(null);
+        setThread(null);
+        setNote(t('thread.gone'));
+      } else setProblem(error(result.code));
+    });
+    return () => {
+      current = false;
+    };
+  }, [creatorId, channelId, threadOf, error, t, stale]);
+
+  /** Reads one message afresh and puts it where it belongs, or takes it away. */
+  const refresh = useCallback(
+    async (id: string, messageId: string, parentId: string | null) => {
+      const read = (wanted: string) =>
+        callApi<ChatMessageView>(channelPaths.message(creatorId, id, wanted)).then((result) =>
+          result.ok ? result.data : result.status === 404 ? null : undefined,
+        );
+      /** A message in the channel: there, in its new state, or gone. */
+      const placeHead = (headId: string, found: ChatMessageView | null) => {
+        setMessages((now) =>
+          now === null
+            ? now
+            : {
+                ...now,
+                messages:
+                  found === null
+                    ? withoutMessage(now.messages, headId)
+                    : withChannelMessage(now.messages, found),
+              },
+        );
+        setThread((now) =>
+          now === null || now.head.id !== headId
+            ? now
+            : found === null
+              ? null
+              : { ...now, head: found },
+        );
+        if (found === null) setThreadOf((now) => (now === headId ? null : now));
+      };
+      const found = await read(messageId);
+      if (found === undefined) return;
+      if (parentId === null) {
+        placeHead(messageId, found);
+        return;
+      }
+      setThread((now) => {
+        if (now === null || now.head.id !== parentId) return now;
+        const replies =
+          found === null || found.removed
+            ? withoutMessage(now.replies, messageId)
+            : withMessage(now.replies, found);
+        return { ...now, replies };
+      });
+      // The message the thread answers counts its answers anew.
+      const head = await read(parentId);
+      if (head !== undefined) placeHead(parentId, head);
+    },
+    [creatorId],
+  );
+
+  const onFrame = useCallback(
+    (frame: ChannelFrame | null) => {
+      if (frame === null) {
+        setStale((now) => now + 1);
+        return;
+      }
+      if (frame.channelId !== channelId) {
+        setView((now) =>
+          now === null ? now : { ...now, channels: withNews(now.channels, frame.channelId, true) },
+        );
+        return;
+      }
+      void refresh(frame.channelId, frame.messageId, frame.parentId).then(() => {
+        if (document.visibilityState === 'visible') markRead(frame.channelId);
+      });
+    },
+    [channelId, markRead, refresh],
+  );
+  useChannelsLive(creatorId, view !== null, onFrame);
+
+  function choose(id: string) {
+    if (id === channelId) return;
+    setWanted(id);
+    setMessages(null);
+    setThreadOf(null);
+    setThread(null);
+  }
+
+  function openThread(messageId: string | null) {
+    setThread(null);
+    setThreadOf(messageId);
+  }
+
+  if (view === null) {
+    return (
+      <p className={styles.note} role={problem === null ? undefined : 'alert'}>
+        {problem ?? t('loading')}
+      </p>
+    );
+  }
+
+  return (
+    <div
+      className={styles.board}
+      data-channels-board=""
+      data-thread={threadOf === null ? undefined : ''}
+    >
+      <section className={styles.list} aria-labelledby={`${creatorId}-channels`}>
+        <h3 id={`${creatorId}-channels`}>{t('list')}</h3>
+        {view.channels.length === 0 ? (
+          <p className={styles.note}>{tools === undefined ? t('none') : t('noneStudio')}</p>
+        ) : (
+          <ul className={styles.channels}>
+            {view.channels.map((entry, index) => (
+              <li key={entry.id} className={styles.channelRow}>
+                <button
+                  type="button"
+                  className={styles.channel}
+                  aria-pressed={entry.id === channelId}
+                  data-channel={entry.name}
+                  onClick={() => choose(entry.id)}
+                >
+                  <span className={styles.hash} aria-hidden="true">
+                    #
+                  </span>
+                  <span className={styles.channelName}>{entry.name}</span>
+                  {entry.read !== null && (
+                    <>
+                      <Icon name="lock" />
+                      <span className="sr-only">, {t('locked')}</span>
+                    </>
+                  )}
+                  {entry.news && entry.id !== channelId && (
+                    <>
+                      <span className={styles.dot} aria-hidden="true" data-channel-news="" />
+                      <span className="sr-only">, {t('news')}</span>
+                    </>
+                  )}
+                </button>
+                {tools !== undefined && (
+                  <span className={styles.tools}>
+                    <button
+                      type="button"
+                      className={styles.tool}
+                      disabled={index === 0}
+                      aria-label={t('moveUp', { name: entry.name })}
+                      onClick={() => tools.onMove(entry.id, -1)}
+                    >
+                      <Icon name="up" />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.tool}
+                      disabled={index === view.channels.length - 1}
+                      aria-label={t('moveDown', { name: entry.name })}
+                      onClick={() => tools.onMove(entry.id, 1)}
+                    >
+                      <Icon name="down" />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.tool}
+                      aria-label={t('editChannel', { name: entry.name })}
+                      data-channel-edit={entry.name}
+                      onClick={() => tools.onEdit(entry.id)}
+                    >
+                      <Icon name="pen" />
+                    </button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {tools !== undefined && view.channels.length < CHANNELS_MAX && (
+          <TextButton className={styles.add} onClick={tools.onAdd} data-channel-add="">
+            <Icon name="plus" />
+            {t('addChannel')}
+          </TextButton>
+        )}
+      </section>
+
+      {channel !== null && (
+        <section className={styles.main} aria-labelledby={`${creatorId}-channel-name`}>
+          <header className={styles.head}>
+            <h3 id={`${creatorId}-channel-name`}>
+              <span aria-hidden="true">#</span>
+              {channel.name}
+            </h3>
+            {channel.description !== '' && (
+              <p className={styles.description}>{channel.description}</p>
+            )}
+          </header>
+          {channel.read !== null ? (
+            <Refusal refusal={channel.read} place={place} kind="read" />
+          ) : (
+            <>
+              <MessageLog
+                key={channel.id}
+                channel={channel}
+                place={place}
+                view={messages}
+                onOlder={(older) =>
+                  setMessages((now) => (now === null ? older : withOlder(now, older)))
+                }
+                onChanged={(message) =>
+                  setMessages((now) =>
+                    now === null ? now : { ...now, messages: withMessage(now.messages, message) },
+                  )
+                }
+                onDeleted={(message) => void refresh(channel.id, message.id, null)}
+                onThread={openThread}
+                threadOf={threadOf}
+                onNote={setNote}
+              />
+              <Writing
+                channel={channel}
+                place={place}
+                me={view.me}
+                limit={view.limits.messageMaxLength}
+                parentId={null}
+                label={t('composer.label', { name: channel.name })}
+                onMe={(me) => setView((now) => (now === null ? now : { ...now, me }))}
+                onSent={(message) =>
+                  setMessages((now) =>
+                    now === null
+                      ? { messages: [message], more: false }
+                      : { ...now, messages: withMessage(now.messages, message) },
+                  )
+                }
+              />
+            </>
+          )}
+        </section>
+      )}
+
+      {channel !== null && threadOf !== null && (
+        <section className={styles.thread} aria-labelledby={`${creatorId}-thread`}>
+          <header className={styles.threadHead}>
+            <h3 id={`${creatorId}-thread`}>{t('thread.title')}</h3>
+            <button
+              type="button"
+              className={styles.tool}
+              aria-label={t('thread.close')}
+              data-thread-close=""
+              onClick={() => openThread(null)}
+            >
+              <Icon name="cross" />
+            </button>
+          </header>
+          {thread === null ? (
+            <p className={styles.note}>{t('loadingMessages')}</p>
+          ) : (
+            <>
+              <ol className={styles.threadList}>
+                <MessageItem
+                  message={thread.head}
+                  place={place}
+                  channelId={channel.id}
+                  inThread
+                  onChanged={(message) => {
+                    setThread((now) => (now === null ? now : { ...now, head: message }));
+                    setMessages((now) =>
+                      now === null ? now : { ...now, messages: withMessage(now.messages, message) },
+                    );
+                  }}
+                  onDeleted={(message) => void refresh(channel.id, message.id, null)}
+                  onNote={setNote}
+                />
+                {thread.replies.map((reply) => (
+                  <MessageItem
+                    key={reply.id}
+                    message={reply}
+                    place={place}
+                    channelId={channel.id}
+                    inThread
+                    onChanged={(message) =>
+                      setThread((now) =>
+                        now === null ? now : { ...now, replies: withMessage(now.replies, message) },
+                      )
+                    }
+                    onDeleted={(message) => void refresh(channel.id, message.id, thread.head.id)}
+                    onNote={setNote}
+                  />
+                ))}
+              </ol>
+              {thread.replies.length === 0 && <p className={styles.note}>{t('thread.empty')}</p>}
+              {thread.more && (
+                <Button
+                  variant="line"
+                  size="small"
+                  onClick={() => {
+                    const last = thread.replies[thread.replies.length - 1];
+                    if (last === undefined) return;
+                    void callApi<ThreadView>(
+                      channelPaths.thread(creatorId, channel.id, thread.head.id, last.id),
+                    ).then((result) => {
+                      if (!result.ok) return;
+                      setThread((now) =>
+                        now === null
+                          ? now
+                          : {
+                              ...now,
+                              replies: result.data.replies.reduce(withMessage, [...now.replies]),
+                              more: result.data.more,
+                            },
+                      );
+                    });
+                  }}
+                >
+                  {t('thread.more')}
+                </Button>
+              )}
+              {thread.head.canReply && (
+                <Writing
+                  channel={channel}
+                  place={place}
+                  me={view.me}
+                  limit={view.limits.messageMaxLength}
+                  parentId={thread.head.id}
+                  label={t('composer.threadLabel')}
+                  onMe={(me) => setView((now) => (now === null ? now : { ...now, me }))}
+                  onSent={(message) => {
+                    setThread((now) =>
+                      now === null ? now : { ...now, replies: withMessage(now.replies, message) },
+                    );
+                    void refresh(channel.id, thread.head.id, null);
+                  }}
+                />
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      <p className="sr-only" role="status" aria-live="polite">
+        {note}
+      </p>
+    </div>
+  );
+}
+
+function Refusal({
+  refusal,
+  place,
+  kind,
+}: {
+  refusal: 'sign_in_required' | 'no_entitlement';
+  place: ChannelPlace;
+  kind: 'read' | 'write';
+}) {
+  const t = useTranslations('channels');
+  return (
+    <p className={styles.refusal} data-channel-refusal={`${kind}-${refusal}`}>
+      <Icon name="lock" />
+      <span>{t(kind === 'read' ? `refusal.${refusal}` : `writeRefusal.${refusal}`)}</span>
+      {refusal === 'sign_in_required' && place.signInUrl !== null && (
+        <ButtonLink variant="line" size="small" href={place.signInUrl}>
+          {t('signInAction')}
+        </ButtonLink>
+      )}
+      {refusal === 'no_entitlement' && place.join}
+    </p>
+  );
+}
+
+/** Told to a fan the team keeps out of writing (F-98 point 4, as in the forum). */
+function RestraintNote({ restraint }: { restraint: ChannelRestraint }) {
+  const t = useTranslations('channels.restraint');
+  const format = useFormatter();
+  return (
+    <p className={styles.refusal} data-channel-restraint={restraint.kind}>
+      <Icon name="lock" />
+      <span>
+        {restraint.kind === 'blocked'
+          ? t('blocked')
+          : t('muted', {
+              date: format.dateTime(new Date(restraint.until), {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }),
+            })}
+      </span>
+    </p>
+  );
+}
+
+/** How far from the bottom the log still counts as read to the end. */
+const NEAR_BOTTOM = 80;
+
+/**
+ * The channel's messages, the newest at the bottom (F-98 point 1). The log
+ * keeps to the bottom while the reader is there; older messages load above
+ * without moving what is read.
+ */
+function MessageLog({
+  channel,
+  place,
+  view,
+  onOlder,
+  onChanged,
+  onDeleted,
+  onThread,
+  threadOf,
+  onNote,
+}: {
+  channel: FanChannel;
+  place: ChannelPlace;
+  view: MessagesView | null;
+  onOlder: (older: MessagesView) => void;
+  onChanged: (message: ChatMessageView) => void;
+  onDeleted: (message: ChatMessageView) => void;
+  onThread: (messageId: string) => void;
+  threadOf: string | null;
+  onNote: (text: string) => void;
+}) {
+  const t = useTranslations('channels');
+  const log = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  // Height before older messages were put above: the view stays where it was.
+  const heightBefore = useRef<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const count = view?.messages.length ?? 0;
+  const last = view?.messages[count - 1]?.id ?? null;
+
+  useLayoutEffect(() => {
+    const element = log.current;
+    if (element === null) return;
+    if (heightBefore.current !== null) {
+      element.scrollTop += element.scrollHeight - heightBefore.current;
+      heightBefore.current = null;
+      return;
+    }
+    if (atBottom.current) element.scrollTop = element.scrollHeight;
+  }, [count, last]);
+
+  async function older() {
+    const first = view?.messages[0];
+    if (first === undefined || loading) return;
+    setLoading(true);
+    const result = await callApi<MessagesView>(
+      channelPaths.messages(place.creatorId, channel.id, first.id),
+    );
+    setLoading(false);
+    if (!result.ok) return;
+    heightBefore.current = log.current?.scrollHeight ?? null;
+    onOlder(result.data);
+  }
+
+  if (view === null) return <p className={styles.note}>{t('loadingMessages')}</p>;
+  return (
+    <div className={styles.logWrap}>
+      {view.more && (
+        <Button
+          variant="line"
+          size="small"
+          className={styles.older}
+          loading={loading}
+          onClick={() => void older()}
+        >
+          {t('older')}
+        </Button>
+      )}
+      {view.messages.length === 0 ? (
+        <p className={styles.note}>{channel.write === null ? t('empty') : t('emptyRead')}</p>
+      ) : (
+        <div
+          ref={log}
+          className={styles.log}
+          role="log"
+          aria-label={channel.name}
+          // The log scrolls; the keyboard reaches it too.
+          tabIndex={0}
+          data-channel-log=""
+          onScroll={(event) => {
+            const element = event.currentTarget;
+            atBottom.current =
+              element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM;
+          }}
+        >
+          <ol className={styles.logList}>
+            {view.messages.map((message) => (
+              <MessageItem
+                key={message.id}
+                message={message}
+                place={place}
+                channelId={channel.id}
+                threadOpen={threadOf === message.id}
+                onThread={() => onThread(message.id)}
+                onChanged={onChanged}
+                onDeleted={onDeleted}
+                onNote={onNote}
+              />
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** «14:05» today, else the day with the time. */
+function When({ at }: { at: string }) {
+  const format = useFormatter();
+  const date = new Date(at);
+  const today = new Date().toDateString() === date.toDateString();
+  const text = today
+    ? format.dateTime(date, { hour: '2-digit', minute: '2-digit' })
+    : format.dateTime(date, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return <time dateTime={at}>{text}</time>;
+}
+
+function MessageItem({
+  message,
+  place,
+  channelId,
+  inThread = false,
+  threadOpen = false,
+  onThread,
+  onChanged,
+  onDeleted,
+  onNote,
+}: {
+  message: ChatMessageView;
+  place: ChannelPlace;
+  channelId: string;
+  inThread?: boolean;
+  threadOpen?: boolean;
+  onThread?: () => void;
+  onChanged: (message: ChatMessageView) => void;
+  onDeleted: (message: ChatMessageView) => void;
+  onNote: (text: string) => void;
+}) {
+  const t = useTranslations('channels.message');
+  const error = useChannelError();
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const name = message.author.name ?? t('gone');
+  const csrfToken = place.csrfToken;
+
+  async function remove() {
+    if (csrfToken === null) return;
+    setDeleting(false);
+    const result = await callApi(channelPaths.message(place.creatorId, channelId, message.id), {
+      method: 'DELETE',
+      csrfToken,
+    });
+    if (!result.ok) {
+      setProblem(error(result.code));
+      return;
+    }
+    onNote(t('deleted'));
+    onDeleted(message);
+  }
+
+  return (
+    <li
+      className={styles.message}
+      data-message={message.removed ? 'removed' : (message.body ?? '')}
+      data-own={message.mine ? '' : undefined}
+    >
+      <div className={styles.messageHead}>
+        <b className={styles.author}>{message.removed ? t('gone') : name}</b>
+        {message.author.creator && !message.removed && <Badge tone="live">{t('creator')}</Badge>}
+        <span className={styles.meta}>
+          <When at={message.createdAt} />
+          {message.editedAt !== null && !message.removed && (
+            <span data-message-edited="">{` · ${t('edited')}`}</span>
+          )}
+        </span>
+      </div>
+      {message.removed ? (
+        <p className={styles.removed}>{t('removed')}</p>
+      ) : editing && csrfToken !== null ? (
+        <EditForm
+          message={message}
+          place={place}
+          channelId={channelId}
+          onCancel={() => setEditing(false)}
+          onSaved={(saved) => {
+            setEditing(false);
+            onNote(t('saved'));
+            onChanged(saved);
+          }}
+        />
+      ) : (
+        <p className={styles.body}>{message.body}</p>
+      )}
+      {problem !== null && (
+        <p className={styles.error} role="alert">
+          {problem}
+        </p>
+      )}
+      {!editing && (
+        <div className={styles.actions}>
+          {!inThread && message.replyCount > 0 && (
+            <button
+              type="button"
+              className={styles.replies}
+              aria-pressed={threadOpen}
+              data-message-replies=""
+              onClick={onThread}
+            >
+              <Icon name="talk" />
+              {t('replies', { count: message.replyCount })}
+            </button>
+          )}
+          {!inThread && message.replyCount === 0 && message.canReply && (
+            <button
+              type="button"
+              className={styles.action}
+              aria-label={t('replyLabel', { name })}
+              data-message-reply=""
+              onClick={onThread}
+            >
+              {t('reply')}
+            </button>
+          )}
+          {message.canEdit && (
+            <button
+              type="button"
+              className={styles.action}
+              aria-label={t('editLabel')}
+              data-message-edit=""
+              onClick={() => setEditing(true)}
+            >
+              {t('edit')}
+            </button>
+          )}
+          {message.canDelete && (
+            <button
+              type="button"
+              className={styles.action}
+              aria-label={t('deleteLabel')}
+              data-message-delete=""
+              onClick={() => setDeleting(true)}
+            >
+              {t('delete')}
+            </button>
+          )}
+        </div>
+      )}
+      {deleting && (
+        <DeleteDialog onCancel={() => setDeleting(false)} onConfirm={() => void remove()} />
+      )}
+    </li>
+  );
+}
+
+function DeleteDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+  const t = useTranslations('channels.message');
+  const common = useTranslations('common');
+  return (
+    <Dialog
+      open
+      onClose={onCancel}
+      title={t('deleteTitle')}
+      lede={t('deleteText')}
+      closeLabel={common('close')}
+      actions={
+        <>
+          <Button variant="line" onClick={onCancel}>
+            {common('cancel')}
+          </Button>
+          <Button variant="black" onClick={onConfirm} data-message-delete-confirm="">
+            {t('deleteConfirm')}
+          </Button>
+        </>
+      }
+    />
+  );
+}
+
+function EditForm({
+  message,
+  place,
+  channelId,
+  onCancel,
+  onSaved,
+}: {
+  message: ChatMessageView;
+  place: ChannelPlace;
+  channelId: string;
+  onCancel: () => void;
+  onSaved: (message: ChatMessageView) => void;
+}) {
+  const t = useTranslations('channels.message');
+  const common = useTranslations('common');
+  const error = useChannelError();
+  const id = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [text, setText] = useState(message.body ?? '');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (busy || place.csrfToken === null) return;
+    const wrong = messageProblem(normalizeMessage(text));
+    if (wrong !== null) {
+      setProblem(error(`message_${wrong}`));
+      field.current?.focus();
+      return;
+    }
+    setBusy(true);
+    const result = await callApi<ChatMessageView>(
+      channelPaths.message(place.creatorId, channelId, message.id),
+      { method: 'PUT', csrfToken: place.csrfToken, body: { body: text } },
+    );
+    setBusy(false);
+    if (!result.ok) {
+      setProblem(error(result.code));
+      return;
+    }
+    onSaved(result.data);
+  }
+
+  return (
+    <form className={styles.edit} noValidate onSubmit={(event) => void save(event)}>
+      <label htmlFor={id} className="sr-only">
+        {t('editField')}
+      </label>
+      <textarea
+        ref={field}
+        id={id}
+        className={styles.field}
+        rows={3}
+        value={text}
+        aria-invalid={problem === null ? undefined : true}
+        aria-describedby={problem === null ? undefined : `${id}-error`}
+        data-message-edit-field=""
+        onChange={(event) => {
+          setText(event.target.value);
+          setProblem(null);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            onCancel();
+          }
+        }}
+      />
+      {problem !== null && (
+        <p id={`${id}-error`} className={styles.error} role="alert">
+          {problem}
+        </p>
+      )}
+      <span className={styles.editActions}>
+        <Button variant="line" size="small" onClick={onCancel}>
+          {common('cancel')}
+        </Button>
+        <Button type="submit" size="small" variant="black" loading={busy} data-message-save="">
+          {t('save')}
+        </Button>
+      </span>
+    </form>
+  );
+}
+
+/**
+ * Below the channel or the thread: the field to write in, or why the
+ * viewer may not write there. Enter sends, Shift and Enter starts a line.
+ */
+function Writing({
+  channel,
+  place,
+  me,
+  limit,
+  parentId,
+  label,
+  onMe,
+  onSent,
+}: {
+  channel: FanChannel;
+  place: ChannelPlace;
+  me: ChannelMe;
+  limit: number;
+  parentId: string | null;
+  label: string;
+  onMe: (me: ChannelMe) => void;
+  onSent: (message: ChatMessageView) => void;
+}) {
+  const t = useTranslations('channels.composer');
+  const error = useChannelError();
+  const id = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [text, setText] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const csrfToken = place.csrfToken;
+
+  if (channel.write !== null) return <Refusal refusal={channel.write} place={place} kind="write" />;
+  if (me.restraint !== null && !me.team) return <RestraintNote restraint={me.restraint} />;
+  if (csrfToken === null) return <Refusal refusal="sign_in_required" place={place} kind="write" />;
+
+  async function send(named = me.team || me.displayName !== null) {
+    if (busy || csrfToken === null) return;
+    const wrong = messageProblem(normalizeMessage(text));
+    if (wrong !== null) {
+      setProblem(error(`message_${wrong}`, { messageMaxLength: limit }));
+      field.current?.focus();
+      return;
+    }
+    // A fan names themselves once before writing (as for comments and the forum).
+    if (!named) {
+      setNaming(true);
+      return;
+    }
+    setBusy(true);
+    const result = await callApi<ChatMessageView>(
+      channelPaths.messages(place.creatorId, channel.id),
+      { method: 'POST', csrfToken, body: { body: text, parentId } },
+    );
+    setBusy(false);
+    if (!result.ok) {
+      if (result.code === 'display_name_missing') {
+        setNaming(true);
+        return;
+      }
+      setProblem(error(result.code, { messageMaxLength: limit }));
+      return;
+    }
+    setText('');
+    setProblem(null);
+    onSent(result.data);
+    field.current?.focus();
+  }
+
+  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    void send();
+  };
+  const length = normalizeMessage(text).length;
+
+  return (
+    <>
+      <form
+        className={styles.composer}
+        noValidate
+        data-channel-composer={parentId === null ? 'channel' : 'thread'}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <label htmlFor={id} className="sr-only">
+          {label}
+        </label>
+        <textarea
+          ref={field}
+          id={id}
+          className={styles.field}
+          rows={2}
+          placeholder={label}
+          value={text}
+          aria-invalid={problem === null ? undefined : true}
+          aria-describedby={`${id}-count${problem === null ? '' : ` ${id}-error`}`}
+          onChange={(event) => {
+            setText(event.target.value);
+            setProblem(null);
+          }}
+          onKeyDown={onKey}
+        />
+        <span className={styles.composerFoot}>
+          <span
+            id={`${id}-count`}
+            className={length > limit ? `${styles.count} ${styles.over}` : styles.count}
+          >
+            {t('count', { length, max: limit })}
+          </span>
+          <Button type="submit" size="small" variant="black" loading={busy} data-channel-send="">
+            {t('send')}
+          </Button>
+        </span>
+        {problem !== null && (
+          <p id={`${id}-error`} className={styles.error} role="alert">
+            {problem}
+          </p>
+        )}
+      </form>
+      {/* Outside the composer: a form inside a form would submit both. */}
+      {naming && (
+        <NameDialog
+          csrfToken={csrfToken}
+          onDone={(name) => {
+            setNaming(false);
+            if (name === null) return;
+            onMe({ ...me, displayName: name });
+            void send(true);
+          }}
+        />
+      )}
+    </>
+  );
+}

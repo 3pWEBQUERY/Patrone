@@ -276,6 +276,7 @@ describe('the overview (SN-1, SN-2, ST-2)', () => {
       'inbox',
       'stream',
       'forum',
+      'channels',
     ]);
     expect(studio.nav).toEqual(['start', 'content', 'income', 'insights', 'settings']);
     expect(studio.dock).toEqual(['start', 'content', 'income', 'insights']);
