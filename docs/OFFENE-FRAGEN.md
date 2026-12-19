@@ -131,6 +131,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-95~~ | ~~Forum-Moderation: Meldungen, automatischer Filter, Prüfung neuer Mitglieder, Sperren~~ | – | – | beantwortet |
 | F-96 | Forum: Folgen, Speichern, Mitteilungen, Suche, Erwähnungen | – | – | beantwortet, gebaut (Teil 6c) |
 | F-97 | Glocke: welche neuen Beiträge erscheinen | – | – | beantwortet, gebaut (Teil 6c-4a) |
+| F-98 | Kanäle: Aufbau, Ort für Fans, Reaktionen, Moderation | – | – | beantwortet |
 
 ---
 
@@ -1842,3 +1843,25 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Das Team bekommt keine Mitteilung über die eigenen Beiträge.
   - Die E-Mail und das Postfach folgen weiter dem Schalter «Rundnachricht an Mitglieder».
 - **Umsetzung:** BAUPLAN Abschnitt 31, Teil 6c-4.
+
+### F-98 Kanäle: Aufbau, Ort für Fans, Reaktionen, Moderation
+- **Frage:** Wie arbeiten die Kanäle (PRD C-1 bis C-3; BAUPLAN Abschnitt 31, Teil 7)?
+- **Hintergrund:**
+  - Die PRD nennt nur drei Zeilen: «Kanäle je Creator, Zugriff nach Stufe» (C-1), «Threads, Reaktionen, Erwähnungen, Bilder» (C-2), «Moderation: Rollen, Stummschalten, Sperren, Wortfilter, Meldungen» (C-3). Dazu: «Kanäle sind Echtzeit-Chat; Foren sind dauerhafte, durchsuchbare Diskussionen.» Chat läuft über WebSocket.
+  - Die Bilder vom 16.12.2026 zeigen nur den Reiter «Kanäle» neben «Forum» und «Postfach», aber keine Ansicht dazu. Für die Fan-Ansicht gibt es kein Bild.
+  - Rollen im Team (C-3, ST-9) kommen mit Teil 8. Mitgliederprofil (C-4) und Discord (C-5) sind nicht Teil 7.
+- **Vorschlag:**
+  1. **Aufbau:** Ein Kanal ist ein Chat-Raum der Seite. Wie bei den Bereichen des Forums legt das Team je Kanal fest, ab welcher Stufe man lesen und ab welcher man schreiben darf; die Prüfung läuft über die eine Zugriffsprüfung. Nachrichten erscheinen sofort, die neuesten unten. Auf eine Nachricht antwortet man in einem Thread in einer Spalte daneben.
+  2. **Ort für Fans:** ein Reiter «Kanäle» auf der Seite, neben «Forum», sobald die Seite Kanäle hat. Gesperrte Kanäle stehen mit Schloss und ohne Nachrichten in der Liste (wie gesperrte Bereiche im Forum).
+  3. **Reaktionen:** eine feste Auswahl von sechs Emojis (👍 ❤️ 😂 😮 😢 🔥), je Person jedes höchstens einmal je Nachricht, mit Zahl.
+  4. **Moderation:** wie im Forum und gemeinsam damit. Meldungen gehen an das Team («Verstösst gegen die Regeln») oder an die Moderation von Aera («Rechtswidrig»). Die Wortliste, «Stummschalten» und die Sperre der Seite gelten für Forum und Kanäle zusammen. Eine Nachricht mit einem Wort aus der Liste erscheint erst nach Freigabe. Das Team kann jede Nachricht entfernen.
+- **Kleinere Festlegungen ohne eigene Frage (Claude, wie vorgeschlagen; Alexander kann sie jederzeit ändern):**
+  - Text bis 2000 Zeichen, bis 4 Bilder je Nachricht, geprüft wie im Forum. Erwähnungen mit «@» wie im Forum (Teil 6c-3).
+  - Eigene Nachrichten lassen sich bearbeiten (mit «bearbeitet») und löschen.
+  - Je Kanal und Person merkt sich Aera, was gelesen ist; Kanäle mit Neuem tragen einen Punkt.
+  - Die Glocke meldet Erwähnungen und Antworten in Threads, in denen man geschrieben hat. Es gibt keine E-Mails für Kanäle.
+  - Wie oft jemand schreiben darf, ist eine Einstellung (Startwert 30 Nachrichten pro Minute und Person).
+  - Kanäle schaltet der Creator unter «Einstellungen › Funktionen» ein, wie das Forum.
+  - Teil 7 kommt in drei Stücken: 7a Kanäle, Nachrichten in Echtzeit und Threads; 7b Reaktionen, Erwähnungen, Bilder und Glocke; 7c Moderation.
+- **Antworten (Alexander, 19.12.2026, im Chat):** alle vier wie vorgeschlagen: «Chat mit Threads», «Reiter auf der Seite», «Sechs feste Emojis», «Wie im Forum, gemeinsam».
+- **Umsetzung:** BAUPLAN Abschnitt 31, Teil 7 (7a, 7b, 7c).
