@@ -1776,7 +1776,7 @@ F-98 ist von Alexander beantwortet. Diese kleineren Festlegungen hat Claude getr
 
 ## Teil 7b-1 und 7b-2: Reaktionen, Erwähnungen und Glocke in Kanälen (19.12.2026)
 
-Gebaut nach F-98 Punkt 3 und den Antworten zu Reaktionen, Erwähnungen und Glocke. Teil 7b-3 (bis 4 Bilder je Nachricht) folgt; der Bericht wird dann ergänzt. Bilder für Kanäle gibt es nicht. Wie in 7a folgt das Aussehen dem Forum.
+Gebaut nach F-98 Punkt 3 und den Antworten zu Reaktionen, Erwähnungen und Glocke. Teil 7b-3 (bis 4 Bilder je Nachricht) steht im nächsten Abschnitt. Bilder für Kanäle gibt es nicht. Wie in 7a folgt das Aussehen dem Forum.
 
 ### Gebaut
 
@@ -1814,7 +1814,7 @@ Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen:
 
 ### Was noch fehlt (ausdrücklich, nicht still)
 
-- **7b-3:** bis 4 Bilder je Nachricht, geprüft wie im Forum.
+- **7b-3:** bis 4 Bilder je Nachricht, geprüft wie im Forum (inzwischen gebaut, siehe Teil 7b-3).
 - **7c:** Moderation in den Kanälen (siehe Teil 7a).
 
 ### Fehler beim Bauen gefunden
@@ -1854,3 +1854,86 @@ Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen:
 
   `pnpm format:check` ist sauber.
 - Nicht gelaufen: alle Browser-Tests aller Bereiche. Gelaufen sind die der geänderten Bereiche (Kanäle, Glocke, Forum).
+
+## Teil 7b-3: Bilder in Kanälen (19.12.2026)
+
+Gebaut nach F-98 («bis 4 Bilder je Nachricht, geprüft wie im Forum»). Bilder für Kanäle gibt es keine; Aufbau und Hochladen folgen dem Forum. Damit ist 7b fertig.
+
+### Gebaut
+
+- **Domain:** `MESSAGE_IMAGES_MAX = 4` und `messageImagesProblem` in `packages/domain`. `messageProblem(text, pictures)` lässt einen leeren Text zu, sobald mindestens ein Bild dabei ist.
+- **Medien:** neuer Zweck `channel_image` mit den Grössen w480, w960 und w1600, geprüft wie `forum_image`: Virenprüfung, Typ aus dem Inhalt, Metadaten entfernt, im Worker verkleinert. Höchstgrösse und Typen (JPG, PNG, WebP) wie im Forum. Bilder aus Kanälen erscheinen nicht in der Mediathek des Creators.
+- **Datenbank** (Migrationen `20261219220000_kanaele_bilder_werte` und `20261219220100_kanaele_bilder`):
+  - Tabelle `channel_message_media` (Nachricht, Bild, Kanal, Seite, Position 0 bis 3). Ein Bild gehört zu höchstens einer Nachricht.
+  - Ein Trigger lässt nur zu: eine stehende Nachricht im selben Kanal und auf derselben Seite, ein fertig geprüftes, nicht gelöschtes `channel_image`, das die Person hochgeladen hat, die die Nachricht schreibt. Zeilen werden nie geändert oder gelöscht (auch kein `TRUNCATE`).
+  - `channel_messages_body_valid` erlaubt jetzt einen leeren Text. Ein aufgeschobener Constraint-Trigger verlangt dann beim Commit mindestens ein Bild: Eine leere Nachricht ohne Bild kommt auch an der API vorbei nicht in die Datenbank.
+  - `ChatMessageMedia` steht im Mandanten-Filter (`creatorId`).
+- **Zugriff:** `channelMediaHolders` in der einen Zugriffsprüfung: Ein Bild in einer stehenden Nachricht sieht, wer den Kanal lesen darf. Bilder gelöschter Nachrichten bekommen Fans nicht mehr; die API legt sie beim Löschen zudem in den Papierkorb, danach bekommt sie auch das Team nicht mehr. Die Dateien kommen über `/v1/creators/:id/media/:mediaId/files/:variant` wie überall.
+- **API** (`apps/api/src/routes/channels.ts`):
+  - `POST …/channels/:channelId/media` gibt eine signierte Adresse zum Hochladen, `POST …/media/:mediaId/complete` meldet das Ende, `GET …/media/:mediaId` den Stand der Prüfung. Nur wer im Kanal schreiben darf; Sperre, Stummschalten und die Plattform-Schalter «Hochladen» und «In Kanälen schreiben» gelten. Falscher Typ 415, zu gross 413.
+  - Höchstens `CHANNEL_PICTURES_PER_USER_PER_DAY` Bilder pro Person und Tag (Startwert 30, in `.env.example`).
+  - `POST …/messages` nimmt `mediaIds` (höchstens 4, sonst 422 `message_images_too_many`). Jedes Bild muss fertig geprüft, von der schreibenden Person und noch in keiner Nachricht sein, sonst 422 `message_images_unknown`.
+  - Jede Nachricht trägt `pictures` mit Kennung, Breite und Höhe, in der gewählten Reihenfolge. Bearbeiten ändert nur den Text; eine Nachricht nur aus Bildern darf ohne Text bleiben.
+  - Löschen legt die Bilder in derselben Transaktion in den Papierkorb, danach räumt der Worker die Dateien weg.
+- **Web:**
+  - Im Feld «Nachricht an …» der Knopf «Bild hinzufügen» mit dem Hinweis «Bis zu 4 Bilder als JPG, PNG oder WebP, je höchstens …» für Screenreader. Jedes Bild erscheint mit Vorschau unter dem Feld, mit «… wird geprüft …» bis zur Freigabe und «… entfernen».
+  - «Senden» wartet, bis alle Bilder geprüft sind («Warte, bis die Bilder geprüft sind.»).
+  - In der Nachricht stehen die Bilder in einem Raster mit zwei Spalten; ein einzelnes Bild zeigt sich ganz. Alternativtext «Bild 1 von 2».
+  - Das Hochladen ist jetzt eine gemeinsame Funktion für Forum und Kanäle (`components/forum/upload-picture.ts`).
+- **Konto löschen:** Bilder, die eine Person als Fan in Kanälen gesendet hat, gehen in den Papierkorb. Bilder in Nachrichten, die sie als Team geschrieben hat, bleiben wie die Nachrichten selbst. Im Export stehen bei jeder Nachricht die Bilder (Kennung und Position).
+
+### Fehler beim Bauen gefunden
+
+- **Hochladen von der Seite eines Creators ging nicht (betrifft auch das Forum seit 6a).** Der Speicher erlaubte das Hochladen (CORS) nur vom Web-Ursprung. Die Seite eines Creators liegt aber auf einer eigenen Subdomain (`<name>.aera.localhost`). Fans konnten deshalb weder im Forum noch in Kanälen Bilder hochladen. Der Browser-Test des Forums hatte das nie geprüft. Jetzt erlaubt `bucket:setup` den Web-Ursprung und seine Subdomains mit demselben Schema und Port (`http://*.aera.localhost:3000`, `uploadOriginsFor` in `packages/storage`). Der Speicher-Test prüft, dass die Seite eines Creators hochladen darf und ähnlich aussehende Ursprünge nicht (andere Domain, anderer Port, anderes Schema, `evil-aera.localhost`).
+  - **Für Railway:** `bucket:setup` läuft dort vor dem Start (Bericht 29) und setzt die neue Regel beim nächsten Ausliefern. Ob der Speicher auf Railway das Sternchen im Ursprung annimmt, wird nach dem nächsten Live-Gang auf der Vorschau geprüft: ein Bild als Fan im Forum oder in einem Kanal hochladen.
+- Die Schlüssel der Bilder unter dem Feld kamen aus `Math.random()`, was die Lint-Regel `react-hooks/purity` ablehnt. Jetzt zählt ein `useRef` hoch.
+
+### Entscheide in diesem Teil
+
+Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen:
+- Eine Nachricht darf nur aus Bildern bestehen. Der Text ist dann leer, nie `null`. So ist es im Forum mit Bild-Themen auch.
+- Bilder lassen sich nach dem Senden nicht ändern. Wer andere zeigen will, löscht die Nachricht und schreibt neu.
+- Ein eigener Zweck `channel_image` statt `forum_image`, damit Zugriff, Löschen und Mediathek die beiden Orte nie verwechseln.
+- Höchstens 30 Bilder pro Person und Tag als Einstellung.
+- Antworten im Thread dürfen auch Bilder haben, mit denselben Regeln.
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **7c:** Moderation in den Kanälen (siehe Teil 7a).
+- Auf den Fotos bei 390 px liegt die mitlaufende Reiterleiste über dem Kopf des Kanals. Das kommt vom Foto über die ganze Seite (die Leiste bleibt beim Scrollen oben) und war schon in den Fotos von 7a und 7b-1/2 so. Im Browser selbst liegt sie richtig.
+
+### Fotos
+
+`docs/berichte/bilder/31-studio/`, je bei 390 und 1440 px, alle neu aufgenommen:
+- `kanaele-bilder-…` (neu): Ruths Nachricht mit zwei Bildern und Text, ein drittes Bild wartet geprüft unter dem Feld. Die Bilder sind die freigegebenen Beispielbilder aus `apps/web/public/beispiele/`.
+- `kanaele-studio-…`, `kanaele-erwaehnen-…`, `kanaele-fan-…`, `kanaele-gesperrt-…`: neu aufgenommen; neu ist nur der Knopf «Bild hinzufügen» im Feld.
+
+### Tests
+
+- `domain`: `chat.test.ts` 12 von 12 (Nachricht nur aus Bildern, höchstens 4).
+- `media`: `rules.test.ts` 11 von 11 (`channel_image` mit Grössen und Typen).
+- `storage`: 34 von 34, davon neu: Subdomains dürfen hochladen, ähnlich aussehende Ursprünge nicht; `uploadOriginsFor`.
+- `db`: `test/chat.test.ts` 29 von 29, davon neu «pictures (C-2, F-98: up to 4 per message)» mit 4 Tests: Nachricht nur aus Bildern, aber eine Nachricht ohne Bild lässt sich nicht leeren; Trigger (fremdes, ungeprüftes und gelöschtes Bild, Bild fürs Forum, Position 4); ein Bild nur in einer Nachricht, keine Änderung, kein Löschen, keine Bilder für gelöschte Nachrichten; Export. Der Test zum Löschen eines Kontos prüft die Bilder des Fans (Papierkorb) und die des Teams (bleiben).
+- `access`: `test/channels.test.ts` 12 von 12, neu «pictures in channels» mit 2 Tests (lesen wie der Kanal; nach dem Löschen der Nachricht nichts mehr für Fans, im Papierkorb auch nichts mehr fürs Team).
+- `config`: 85 von 85 (`CHANNEL_PICTURES_PER_USER_PER_DAY`).
+- `api`: `test/channels.test.ts` 37 von 37, davon neu 6: Hochladen mit Typ und Grösse, Grenze pro Tag, Nachricht mit und ohne Text, nur geprüfte und eigene Bilder, Bilder lesen wie der Kanal und Papierkorb beim Löschen, Plattform-Schalter. Mandantenmatrix mit den drei neuen Routen und einem Kanal-Bild in der Welt.
+- `web`: `channels/model.test.ts` 11 von 11 (Pfade und Fehlermeldungen); alle Web-Tests 586 von 586.
+- Browser bei 390 und 1440 px mit axe: `e2e/kanaele.spec.ts` 2 von 2. Neu: Ruth wählt zwei Bilder und eine Textdatei; die Textdatei wird abgewiesen, die Bilder werden geprüft, eines entfernt, das andere ohne Text gesendet. Das Team sieht es sofort, aus `…/files/w480`. Nach dem Löschen ist das Bild für beide weg. (Nur in Chromium: Firefox und WebKit lösen die Namen unter `localhost` nicht selbst auf, wie bei den Bildern in `beitraege.spec.ts`.)
+
+- Ausserdem `e2e/forum.spec.ts` und `e2e/glocke.spec.ts` 20 von 20, weil das Forum jetzt die gemeinsame Funktion zum Hochladen nutzt.
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün.
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 768 |
+  | api | 1369 |
+  | worker | 339 |
+  | domain | 726 |
+  | access | 133 |
+  | storage | 34 |
+  | config | 85 |
+  | media | 11 |
+  | web | 586 |
+
+  `pnpm format:check` ist sauber.
+- Nicht gelaufen: die Browser-Tests der übrigen Bereiche.

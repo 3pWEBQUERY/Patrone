@@ -30,7 +30,22 @@ export interface ChannelMe {
 export interface ChannelsView {
   readonly channels: readonly FanChannel[];
   readonly me: ChannelMe;
-  readonly limits: { readonly messageMaxLength: number };
+  readonly limits: ChannelLimits;
+}
+
+export interface ChannelLimits {
+  readonly messageMaxLength: number;
+  /** Pictures per message (F-98). */
+  readonly imagesMax: number;
+  /** The largest picture accepted, in bytes. */
+  readonly pictureMaxBytes: number;
+}
+
+/** A picture of a message, ready to be shown. */
+export interface MessagePicture {
+  readonly id: string;
+  readonly width: number | null;
+  readonly height: number | null;
 }
 
 export interface ChatMessageView {
@@ -55,6 +70,8 @@ export interface ChatMessageView {
   readonly canReact: boolean;
   /** The names its words mention with «@» (F-98); none once deleted. */
   readonly mentions: readonly string[];
+  /** Its pictures in their order (F-98); none once deleted. */
+  readonly pictures: readonly MessagePicture[];
 }
 
 export interface ReactionView {
@@ -115,6 +132,13 @@ export const channelPaths = {
   reaction: (creatorId: string, channelId: string, messageId: string, reaction: ChannelReaction) =>
     `${one(creatorId, channelId)}/messages/${encodeURIComponent(messageId)}/reactions/${reaction}`,
   read: (creatorId: string, channelId: string) => `${one(creatorId, channelId)}/read`,
+  /** Where pictures for a message are uploaded, and asked after by id. */
+  media: (creatorId: string, channelId: string) => `${one(creatorId, channelId)}/media`,
+  mediaOne: (creatorId: string, channelId: string, mediaId: string) =>
+    `${one(creatorId, channelId)}/media/${encodeURIComponent(mediaId)}`,
+  /** A scaled picture, through the one access check. */
+  picture: (creatorId: string, mediaId: string, variant: 'w480' | 'w960' | 'w1600') =>
+    `${page(creatorId)}/media/${encodeURIComponent(mediaId)}/files/${variant}`,
   live: (creatorId: string) => `${page(creatorId)}/channels/live`,
   studio: (creatorId: string) => `${page(creatorId)}/studio/channels`,
   studioOrder: (creatorId: string) => `${page(creatorId)}/studio/channels/order`,
@@ -301,6 +325,11 @@ export const CHANNEL_ERRORS = [
   'message_parent_answer',
   'message_parent_deleted',
   'message_deleted',
+  'message_images_too_many',
+  'message_images_unknown',
+  'upload_wrong_type',
+  'upload_too_large',
+  'upload_rejected',
   'reaction_unknown',
   'switched_off',
   'no_access',

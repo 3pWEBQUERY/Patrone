@@ -45,6 +45,39 @@ function message(
   });
 }
 
+const DAY = 24 * 60 * 60 * 1000;
+
+/** A channel picture sent to the page; ready unless said otherwise. */
+function upload(
+  s: Scene,
+  uploadedBy: string,
+  data: Partial<{ status: 'ready' | 'processing'; purpose: 'channel_image' | 'forum_image' }> = {},
+) {
+  const status = data.status ?? 'ready';
+  return s.tenant.media.create({
+    data: {
+      creatorId: s.creatorId,
+      uploadedBy,
+      purpose: data.purpose ?? 'channel_image',
+      status,
+      fileName: 'aufbau.png',
+      declaredType: 'image/png',
+      contentType: 'image/png',
+      byteSize: 4096n,
+      variants:
+        status === 'ready' ? [{ name: 'original', contentType: 'image/png', byteSize: 4096 }] : [],
+      uploadExpiresAt: new Date(Date.now() + DAY),
+      processedAt: status === 'ready' ? new Date() : null,
+    },
+  });
+}
+
+function picture(s: Scene, messageId: string, mediaId: string, position = 0) {
+  return s.tenant.chatMessageMedia.create({
+    data: { messageId, mediaId, channelId: s.channel.id, creatorId: s.creatorId, position },
+  });
+}
+
 async function checkOf(promise: Promise<unknown>): Promise<string> {
   const error = await promise.then(
     () => null,
@@ -141,7 +174,7 @@ describe('channels (C-1, F-98 point 1)', () => {
 describe('messages (C-2)', () => {
   it('keeps its text as typed and makes its channel the newest', async () => {
     const s = await scene();
-    expect(await checkOf(message(s, { body: '' }))).toContain('channel_messages_body_valid');
+    expect(await ruleOf(message(s, { body: '' }))).toBe('chatChange');
     expect(await checkOf(message(s, { body: ' Hallo' }))).toContain('channel_messages_body_valid');
     expect(await checkOf(message(s, { body: 'x'.repeat(2001) }))).toContain(
       'channel_messages_body_valid',
@@ -247,6 +280,119 @@ describe('messages (C-2)', () => {
         }),
       ),
     ).toBe('chatChange');
+  });
+});
+
+describe('pictures (C-2, F-98: up to 4 per message)', () => {
+  it('lets a message be pictures alone, never nothing', async () => {
+    const s = await scene();
+    const media = await upload(s, s.fan.id);
+    const m = await s.tenant.transaction(async (tx) => {
+      const created = await tx.chatMessage.create({
+        data: {
+          creatorId: s.creatorId,
+          channelId: s.channel.id,
+          authorId: s.fan.id,
+          asCreator: false,
+          body: '',
+        },
+      });
+      await tx.chatMessageMedia.create({
+        data: {
+          messageId: created.id,
+          mediaId: media.id,
+          channelId: s.channel.id,
+          creatorId: s.creatorId,
+          position: 0,
+        },
+      });
+      return created;
+    });
+    expect(m.body).toBe('');
+    // A text emptied by editing is fine while pictures stand beside it.
+    const texted = await message(s, { body: 'Schau mal' });
+    await picture(s, texted.id, (await upload(s, s.fan.id)).id);
+    await s.tenant.chatMessage.update({
+      where: { id: texted.id },
+      data: { body: '', editedAt: new Date(Date.now() + 1000) },
+    });
+    // Without pictures it is not.
+    const bare = await message(s, { body: 'Nur Text' });
+    expect(
+      await ruleOf(
+        s.tenant.chatMessage.update({
+          where: { id: bare.id },
+          data: { body: '', editedAt: new Date(Date.now() + 1000) },
+        }),
+      ),
+    ).toBe('chatChange');
+    // Deleting takes the text, empty or not.
+    await s.tenant.chatMessage.update({
+      where: { id: m.id },
+      data: { body: null, removedAt: new Date(Date.now() + 2000) },
+    });
+  });
+
+  it('takes ready channel pictures its author sent, four places at most', async () => {
+    const s = await scene();
+    const m = await message(s);
+    // Another person's, one still checked, one for the forum, one in the trash.
+    for (const media of [
+      await upload(s, s.owner.id),
+      await upload(s, s.fan.id, { status: 'processing' }),
+      await upload(s, s.fan.id, { purpose: 'forum_image' }),
+    ]) {
+      expect(await ruleOf(picture(s, m.id, media.id))).toBe('chatChange');
+    }
+    const trashed = await upload(s, s.fan.id);
+    await s.tenant.media.update({ where: { id: trashed.id }, data: { deletedAt: new Date() } });
+    expect(await ruleOf(picture(s, m.id, trashed.id))).toBe('chatChange');
+    for (const position of [0, 1, 2, 3]) {
+      await picture(s, m.id, (await upload(s, s.fan.id)).id, position);
+    }
+    expect(await checkOf(picture(s, m.id, (await upload(s, s.fan.id)).id, 4))).toContain(
+      'channel_message_media_position_valid',
+    );
+    expect(await s.tenant.chatMessageMedia.count({ where: { messageId: m.id } })).toBe(4);
+  });
+
+  it('belongs to one standing message and stays with it', async () => {
+    const s = await scene();
+    const m = await message(s);
+    const other = await message(s, { body: 'Noch eine' });
+    const media = await upload(s, s.fan.id);
+    await picture(s, m.id, media.id);
+    // Never in two messages.
+    const twice = await picture(s, other.id, media.id).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(String(twice)).toContain('Unique constraint');
+    const where = { messageId_mediaId: { messageId: m.id, mediaId: media.id } };
+    expect(await ruleOf(s.tenant.chatMessageMedia.update({ where, data: { position: 1 } }))).toBe(
+      'chatChange',
+    );
+    expect(await ruleOf(s.tenant.chatMessageMedia.delete({ where }))).toBe('chatChange');
+    // A deleted message takes no new ones.
+    await s.tenant.chatMessage.update({
+      where: { id: other.id },
+      data: { body: null, removedAt: new Date(Date.now() + 1000) },
+    });
+    expect(await ruleOf(picture(s, other.id, (await upload(s, s.fan.id)).id))).toBe('chatChange');
+  });
+
+  it('goes into the person’s data with the message that shows it', async () => {
+    const s = await scene();
+    const m = await message(s);
+    const media = await upload(s, s.fan.id);
+    await picture(s, m.id, media.id);
+    const data = await ctx.db.privacy.personalDataOf(s.fan.id);
+    expect(data?.channels.messages).toEqual([
+      expect.objectContaining({ id: m.id, pictures: [{ mediaId: media.id, position: 0 }] }),
+    ]);
+    expect(data?.uploads).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: media.id, purpose: 'channel_image' })]),
+    );
   });
 });
 
@@ -769,6 +915,11 @@ describe('a deleted account (C-2)', () => {
     });
     await react(s, team.id, 'heart');
     await react(s, team.id, 'heart', s.owner.id);
+    // The fan's picture goes to the trash with their words; the team's stays.
+    const fanPicture = await upload(s, s.fan.id);
+    await picture(s, own.id, fanPicture.id);
+    const teamPicture = await upload(s, s.owner.id);
+    await picture(s, team.id, teamPicture.id);
     // A mention in the fan's words and one of the fan in the team's words go.
     const named = await mention(s, own.id);
     const ofFan = await s.tenant.chatMessage.create({
@@ -802,6 +953,7 @@ describe('a deleted account (C-2)', () => {
     });
     expect(audit.metadata).toMatchObject({
       chatMessages: 2,
+      chatPictures: 1,
       chatReads: 1,
       chatReactions: 1,
       chatMentions: 2,
@@ -817,6 +969,12 @@ describe('a deleted account (C-2)', () => {
       expect(gone.body).toBeNull();
       expect(gone.removedAt).not.toBeNull();
     }
+    const pictures = await s.tenant.media.findMany({
+      where: { id: { in: [fanPicture.id, teamPicture.id] } },
+      select: { id: true, deletedAt: true },
+    });
+    expect(pictures.find((p) => p.id === fanPicture.id)?.deletedAt).not.toBeNull();
+    expect(pictures.find((p) => p.id === teamPicture.id)?.deletedAt).toBeNull();
     const kept = await s.tenant.chatMessage.findUniqueOrThrow({ where: { id: team.id } });
     expect(kept.body).toBe('Willkommen!');
     expect(kept.removedAt).toBeNull();

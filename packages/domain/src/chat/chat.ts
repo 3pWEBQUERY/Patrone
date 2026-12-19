@@ -104,10 +104,21 @@ export function normalizeMessage(text: string): string {
   return normalizeComment(text);
 }
 
-export function messageProblem(text: string): MessageProblem | null {
+/**
+ * A message needs a text unless it shows pictures (F-98: «Text bis 2000
+ * Zeichen, bis 4 Bilder je Nachricht»); `pictures` counts those it keeps.
+ */
+export function messageProblem(text: string, pictures = 0): MessageProblem | null {
   const normalized = normalizeMessage(text);
-  if (normalized === '') return 'empty';
+  if (normalized === '') return pictures > 0 ? null : 'empty';
   return lengthOf(normalized) > MESSAGE_MAX_LENGTH ? 'too_long' : null;
+}
+
+/** Up to so many pictures per message, checked as in the forum (F-98). */
+export const MESSAGE_IMAGES_MAX = 4;
+
+export function messageImagesProblem(count: number): 'too_many' | null {
+  return count > MESSAGE_IMAGES_MAX ? 'too_many' : null;
 }
 
 /** A channel shows so many messages at once; older ones load on scrolling up. */

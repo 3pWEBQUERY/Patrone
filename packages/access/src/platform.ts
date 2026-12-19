@@ -10,7 +10,7 @@ import {
   broadcastMediaHolders,
   broadcastResolvers,
 } from './broadcasts.js';
-import { channelBatchResolvers, channelResolvers } from './channels.js';
+import { channelBatchResolvers, channelMediaHolders, channelResolvers } from './channels.js';
 import { forumBatchResolvers, forumMediaHolders, forumResolvers } from './forum.js';
 import { attachmentMediaHolders, inboxBatchResolvers, inboxResolvers } from './inbox.js';
 import {
@@ -73,6 +73,7 @@ export function createPlatformAccess({
       attachmentMediaHolders,
       broadcastMediaHolders,
       forumMediaHolders,
+      channelMediaHolders,
       ...mediaHolders,
     ],
     ...(now === undefined ? {} : { now }),

@@ -4,13 +4,14 @@ import { makeFan } from '../support/fans';
 import { personOn } from '../support/inbox';
 import { membershipScene } from '../support/memberships';
 import { newPerson } from '../support/staff';
-import { photoFolder } from './prototypes';
+import { photoFolder, repo } from './prototypes';
 
 /**
  * Photos for docs/berichte/31-studio.md, part 7a (F-98): the studio's tab
  * «Kanäle» with a thread open, the tab «Kanäle» on the page for a member,
  * and a channel locked for them, at 390 and 1440 px; part 7b adds the
- * reactions, a mention in bold and the suggestions after «@». There is no image of
+ * reactions, a mention in bold, the suggestions after «@» and a message with
+ * pictures, one more waiting in the composer. There is no image of
  * the channels; the forum's look is the model. Run with
  * `pnpm --filter @aera/web report:photos kanaele`.
  */
@@ -196,6 +197,32 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
   await fan.page.waitForTimeout(400);
   await fan.page.screenshot({
     path: `${out}kanaele-fan-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+  // Pictures (part 7b): two sent with a few words, a third waits in the composer.
+  await fan.page.keyboard.press('Escape');
+  const example = (name: string) => `${repo}apps/web/public/beispiele/${name}.jpg`;
+  const files = fan.page.locator('[data-channel-picture]');
+  const uploads = fan.page.locator('[data-channel-uploads] li');
+  await files.setInputFiles([example('mira-vale'), example('zimmerlautstaerke')]);
+  await expect(uploads).toHaveCount(2);
+  await expect(uploads.filter({ hasText: 'wird geprüft' })).toHaveCount(0, { timeout: 60_000 });
+  const own = fan.page.getByRole('textbox', { name: 'Nachricht an Allgemein', exact: true });
+  await own.fill('Zwei Bilder vom Soundcheck gestern.');
+  await own.press('Enter');
+  const sent = fan.page.locator('[data-channel-log] li', { hasText: 'Soundcheck' });
+  await expect(sent.locator('[data-message-pictures] img')).toHaveCount(2);
+  for (const picture of await sent.locator('[data-message-pictures] img').all()) {
+    await expect(picture).toHaveJSProperty('complete', true);
+  }
+  await files.setInputFiles([example('yuna-park')]);
+  await expect(uploads.filter({ hasText: 'wird geprüft' })).toHaveCount(0, { timeout: 60_000 });
+  await fan.page.waitForTimeout(400);
+  await fan.page.screenshot({
+    path: `${out}kanaele-bilder-${width}-aera.jpg`,
     type: 'jpeg',
     quality: 80,
     fullPage: true,

@@ -534,6 +534,8 @@ export async function buildApp({
     db,
     limiter,
     channelEvents,
+    storage,
+    jobs: mediaJobs,
     recheckMs: channelRecheckMs,
     lifetimeMs: channelLifetimeMs,
     now,

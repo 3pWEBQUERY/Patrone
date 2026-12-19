@@ -4,13 +4,15 @@ import { pageOrigin, type Creator } from './support/creator';
 import { makeFan } from './support/fans';
 import { personOn } from './support/inbox';
 import { membershipScene } from './support/memberships';
+import { pngPicture } from './support/image';
 import { newPerson } from './support/staff';
 
 // The channels (F-98), part 7a: channels with who may read and write, set
 // up in the studio under «Community › Kanäle», the tab «Kanäle» on the
 // page, messages that arrive at once, threads in a column beside the
 // channel, editing and deleting one's own messages, and the dot of news.
-// Part 7b: the six reactions, mentions with «@» and the bell.
+// Part 7b: the six reactions, mentions with «@» and the bell, and up to
+// four pictures in a message, checked as in the forum.
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 const headersOf = (creator: Creator) => ({ 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN });
@@ -39,6 +41,7 @@ test.describe('Kanäle (F-98)', () => {
   test('the team sets up channels, fans chat in them and answer in threads', async ({
     page,
     browser,
+    browserName,
   }) => {
     test.slow();
     const viewport = page.viewportSize();
@@ -298,6 +301,54 @@ test.describe('Kanäle (F-98)', () => {
     await expect(fanThread.getByText('Bis Freitag!')).toBeVisible();
     await expect(fan.page).toHaveURL(/\/kanaele#kanal-[0-9a-f-]{36}-thread-[0-9a-f-]{36}$/);
     await fanThread.getByRole('button', { name: 'Thread schliessen' }).click();
+
+    // ── Pictures in a message (part 7b) ──────────────────────────────────
+    // Only Chromium resolves every name under localhost by itself; the
+    // pictures come from the storage under such a name.
+    if (browserName === 'chromium') {
+      const attach = fan.page.getByRole('button', { name: 'Bild hinzufügen' });
+      await expect(attach).toHaveAccessibleDescription(
+        /^Bis zu 4 Bilder als JPG, PNG oder WebP, je höchstens [\d.]+ MB\.$/,
+      );
+      const files = fan.page.locator('[data-channel-picture]');
+      await files.setInputFiles([
+        { name: 'buehne.png', mimeType: 'image/png', buffer: pngPicture(800, 600, [44, 70, 184]) },
+        { name: 'saal.png', mimeType: 'image/png', buffer: pngPicture(640, 800, [190, 96, 60]) },
+        { name: 'notiz.txt', mimeType: 'text/plain', buffer: Buffer.from('kein Bild') },
+      ]);
+      await expect(fan.page.getByText('Nur JPG, PNG oder WebP.')).toBeVisible();
+      const uploads = fan.page.locator('[data-channel-uploads] li');
+      await expect(uploads).toHaveCount(2);
+      // Each is checked by the worker before it can go out.
+      await expect(uploads.filter({ hasText: 'wird geprüft' })).toHaveCount(0, {
+        timeout: 60_000,
+      });
+      // One goes again before sending.
+      await fan.page.getByRole('button', { name: 'saal.png entfernen' }).click();
+      await expect(uploads).toHaveCount(1);
+      await expectNoBlockingFindings(fan.page);
+      // A picture alone is a message: no words needed.
+      await fan.page.getByRole('button', { name: 'Senden' }).click();
+      const shown = fan.page.locator('[data-channel-log] [data-message-pictures]');
+      await expect(shown).toHaveAttribute('data-count', '1');
+      await expect(shown.getByRole('img', { name: 'Bild 1 von 1' })).toBeVisible();
+      await expect(uploads).toHaveCount(0);
+      // The team sees it at once, from the same place.
+      const teamShown = page.locator('[data-channel-log] [data-message-pictures]');
+      await expect(teamShown.getByRole('img', { name: 'Bild 1 von 1' })).toBeVisible();
+      await expect(teamShown.locator('img')).toHaveAttribute('src', /\/files\/w480$/);
+      // Deleting it takes the picture along.
+      const withPicture = fan.page.locator('[data-channel-log] li', {
+        has: fan.page.locator('[data-message-pictures]'),
+      });
+      await withPicture.getByRole('button', { name: 'Deine Nachricht löschen' }).click();
+      await fan.page
+        .getByRole('dialog', { name: 'Nachricht löschen?' })
+        .getByRole('button', { name: 'Nachricht löschen' })
+        .click();
+      await expect(shown).toHaveCount(0);
+      await expect(teamShown).toHaveCount(0);
+    }
 
     // ── Editing and deleting one's own message ───────────────────────────
     const own = message(fan.page, 'Hallo zusammen');

@@ -42,6 +42,7 @@ export {
 export {
   channelBatchResolvers,
   channelGatesOf,
+  channelMediaHolders,
   channelResolvers,
   type ChannelGates,
 } from './channels.js';

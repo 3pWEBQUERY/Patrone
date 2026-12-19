@@ -302,6 +302,30 @@
   height: 16px;
 }
 
+/* Up to four pictures of a message (F-98): one shown whole, more in two columns. */
+.pictures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-width: 420px;
+  margin: 2px 0 0;
+}
+.pictures[data-count='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pictures img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--corner-s);
+  background: var(--paper);
+}
+.pictures:not([data-count='1']) img {
+  aspect-ratio: 1;
+  height: 100%;
+  object-fit: cover;
+}
+
 /* ── Writing ───────────────────────────────────────────────────────── */
 
 .composer,
@@ -342,6 +366,60 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px 12px;
+}
+.uploads {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.uploads li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+.uploads img {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.uploadName {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.uploadRemove,
+.attach {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.uploadRemove {
+  width: 32px;
+  height: 32px;
+  border-color: transparent;
+  color: var(--muted);
+}
+.uploadRemove:hover,
+.attach:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.uploadRemove svg,
+.attach svg {
+  width: 18px;
+  height: 18px;
 }
 .count {
   margin-right: auto;

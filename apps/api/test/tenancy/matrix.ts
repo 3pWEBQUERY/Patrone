@@ -709,6 +709,27 @@ function channelProbes(): Readonly<Record<string, MatrixEntry>> {
         } satisfies MatrixEntry,
       ]),
     ),
+    'POST /v1/creators/:creatorId/channels/:channelId/media': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // A picture for A's channel, where outsiders may write nothing (F-98).
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/channels/${world.a.channelId}/media`,
+          payload: { fileName: 'bild.jpg', contentType: 'image/jpeg', byteSize: 1000 },
+        })),
+    },
+    'POST /v1/creators/:creatorId/channels/:channelId/media/:mediaId/complete': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // The picture of A's fan, named by someone else.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/channels/${world.a.channelId}/media/${world.a.channelPictureId}/complete`,
+        })),
+    },
     'PUT /v1/creators/:creatorId/channels/:channelId/read': {
       tenancy: 'creator',
       auth: 'signed_in',
@@ -774,6 +795,15 @@ function channelProbes(): Readonly<Record<string, MatrixEntry>> {
           { method, url: `${base(world, creatorId)}/channels/${world.a.channelId}/mentions?q=` },
           { method, url: `${base(world, creatorId)}/channels/${world.a.channelId}/mentions?q=a` },
         ]),
+    };
+    entries[`${method} /v1/creators/:creatorId/channels/:channelId/media/:mediaId`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/channels/${world.a.channelId}/media/${world.a.channelPictureId}`,
+        })),
     };
     entries[`${method} /v1/creators/:creatorId/channels/live`] = {
       tenancy: 'creator',

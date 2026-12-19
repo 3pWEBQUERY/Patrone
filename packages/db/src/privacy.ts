@@ -801,6 +801,8 @@ export function createPrivacy(
             createdAt: true,
             editedAt: true,
             removedAt: true,
+            // Which of their uploads (under «uploads») the message shows.
+            pictures: { select: { mediaId: true, position: true }, orderBy: { position: 'asc' } },
           },
           orderBy: [oldestFirst, { id: 'asc' }],
         }),

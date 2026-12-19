@@ -5191,7 +5191,12 @@
       "threadLabel": "Antwort im Thread",
       "send": "Senden",
       "count": "{length} von {max} Zeichen",
-      "mentionHint": "Mit «@» erwähnst du jemanden."
+      "mentionHint": "Mit «@» erwähnst du jemanden.",
+      "addPicture": "Bild hinzufügen",
+      "picturesHint": "Bis zu {max} Bilder als JPG, PNG oder WebP, je höchstens {size}.",
+      "removePicture": "{name} entfernen",
+      "checking": "{name} wird geprüft …",
+      "waitPictures": "Warte, bis die Bilder geprüft sind."
     },
     "message": {
       "creator": "Creator",
@@ -5214,7 +5219,8 @@
       "deleteText": "Die Nachricht verschwindet für alle. Antworten in ihrem Thread bleiben stehen.",
       "deleteConfirm": "Nachricht löschen",
       "deleted": "Nachricht gelöscht.",
-      "arrived": "Neue Nachricht von {name}"
+      "arrived": "Neue Nachricht von {name}",
+      "picture": "Bild {position} von {count}"
     },
     "reactions": {
       "given": "Reaktionen",
@@ -5274,7 +5280,12 @@
       "switched_off": "In den Kanälen kann gerade niemand schreiben. Versuch es später noch einmal.",
       "no_access": "Hier darfst du nicht schreiben.",
       "message_deleted": "Diese Nachricht wurde gelöscht. Reagieren geht nicht mehr.",
-      "reaction_unknown": "Wähl eine der sechs Reaktionen."
+      "reaction_unknown": "Wähl eine der sechs Reaktionen.",
+      "message_images_too_many": "Zu viele Bilder. Höchstens {max}.",
+      "message_images_unknown": "Ein Bild fehlt oder ist noch nicht geprüft. Füge es noch einmal hinzu.",
+      "upload_wrong_type": "Nur JPG, PNG oder WebP.",
+      "upload_too_large": "Das Bild ist zu gross. Höchstens {size}.",
+      "upload_rejected": "Dieses Bild liess sich nicht prüfen. Versuch ein anderes."
     },
     "editNote": "Kanäle legst du im Studio unter «Community» an. Auf der Seite stehen sie unter dem Reiter «Kanäle».",
     "editAction": "Kanäle im Studio öffnen"

@@ -261,6 +261,85 @@ describe('who reads a channel and writes in it (C-1, F-98 point 1)', () => {
   });
 });
 
+describe('pictures in channels (F-98: up to 4 per message)', () => {
+  async function picture(page: Page, channelId: string) {
+    const message = await page.tenant.chatMessage.create({
+      data: {
+        creatorId: page.creatorId,
+        channelId,
+        authorId: page.atelierMember,
+        asCreator: false,
+        body: 'Schau mal',
+      },
+    });
+    const media = await page.tenant.media.create({
+      data: {
+        creatorId: page.creatorId,
+        uploadedBy: page.atelierMember,
+        purpose: 'channel_image',
+        status: 'ready',
+        fileName: 'aufbau.png',
+        declaredType: 'image/png',
+        contentType: 'image/png',
+        byteSize: 4096n,
+        variants: [
+          { name: 'original', contentType: 'image/png', byteSize: 4096 },
+          { name: 'w960', contentType: 'image/webp', byteSize: 2048 },
+        ],
+        uploadExpiresAt: new Date(Date.now() + HOUR),
+        processedAt: new Date(),
+      },
+    });
+    await page.tenant.chatMessageMedia.create({
+      data: {
+        messageId: message.id,
+        mediaId: media.id,
+        channelId,
+        creatorId: page.creatorId,
+        position: 0,
+      },
+    });
+    return {
+      messageId: message.id,
+      file: { creatorId: page.creatorId, mediaId: media.id, variant: 'w960' },
+    };
+  }
+
+  it('shows a message’s pictures to whoever reads its channel, never with its name alone', async () => {
+    const page = await channelPage();
+    const locked = await page.channel({ read: 'tiers' }, [page.tiers.atelier]);
+    const { file } = await picture(page, locked);
+    expect((await access.canAccessMedia(user(page.atelierMember), file)).allowed).toBe(true);
+    expect((await access.canAccessMedia(user(page.owner), file)).allowed).toBe(true);
+    expect((await access.canAccessMedia(user(page.passMember), file)).allowed).toBe(false);
+    expect((await access.canAccessMedia(ANONYMOUS, file)).allowed).toBe(false);
+    const open = await page.channel({ read: 'public' });
+    const shown = await picture(page, open);
+    expect((await access.canAccessMedia(ANONYMOUS, shown.file)).allowed).toBe(true);
+  });
+
+  it('shows the pictures of a deleted message to nobody but the team', async () => {
+    const page = await channelPage();
+    const open = await page.channel({ read: 'public' });
+    const { messageId, file } = await picture(page, open);
+    await page.tenant.chatMessage.update({
+      where: { id: messageId },
+      data: { body: null, removedAt: new Date() },
+    });
+    expect((await access.canAccessMedia(ANONYMOUS, file)).allowed).toBe(false);
+    expect((await access.canAccessMedia(user(page.atelierMember), file)).allowed).toBe(false);
+    // In the trash, even the team no longer gets the file.
+    await page.tenant.media.update({
+      where: { id: file.mediaId },
+      data: { deletedAt: new Date() },
+    });
+    expect(await access.canAccessMedia(user(page.owner), file)).toEqual({
+      allowed: false,
+      reason: 'not_found',
+    });
+  });
+});
+
 describe('kept out of the channels with the forum (F-98 point 4)', () => {
   it('lets a muted or blocked fan read on, but no longer write, and never keeps out the team', async () => {
     const page = await channelPage();

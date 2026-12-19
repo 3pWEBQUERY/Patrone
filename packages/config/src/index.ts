@@ -274,6 +274,9 @@ export const apiSchema = platformSchema.extend({
   // page's channels, so that a page is not flooded with changes. A starting
   // value, a setting by decision.
   CHANNEL_REACTIONS_PER_USER_PER_MINUTE: positiveInt.default(60),
+  // F-98: pictures one account may send to a page's chat channels per day,
+  // as in the forum. A starting value, a setting by decision.
+  CHANNEL_PICTURES_PER_USER_PER_DAY: positiveInt.max(1000).default(30),
   // F-75, point 7: where the Studio sends a creator whose payouts are held;
   // without it the Studio gives the reason alone.
   SUPPORT_EMAIL: z.preprocess((value) => (value === '' ? undefined : value), z.email().optional()),
@@ -585,7 +588,11 @@ export interface ApiConfig extends PlatformConfig {
     mentionLookupsPerUserPerHour: number;
   };
   /** Chat channels (F-98): messages and reactions one account may give per minute. */
-  channels: { messagesPerUserPerMinute: number; reactionsPerUserPerMinute: number };
+  channels: {
+    messagesPerUserPerMinute: number;
+    reactionsPerUserPerMinute: number;
+    picturesPerUserPerDay: number;
+  };
   /** The support's address the Studio names (F-75, point 7); null while none is set. */
   supportEmail: string | null;
   stripe: StripeConfig | null;
@@ -1170,6 +1177,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
     channels: {
       messagesPerUserPerMinute: parsed.CHANNEL_MESSAGES_PER_USER_PER_MINUTE,
       reactionsPerUserPerMinute: parsed.CHANNEL_REACTIONS_PER_USER_PER_MINUTE,
+      picturesPerUserPerDay: parsed.CHANNEL_PICTURES_PER_USER_PER_DAY,
     },
     postViews: { perIpPerHour: parsed.POST_VIEWS_PER_IP_PER_HOUR },
     pages: { popularTierDays: parsed.POPULAR_TIER_DAYS },

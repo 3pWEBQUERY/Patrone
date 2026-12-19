@@ -6,7 +6,7 @@ import {
   type ForumAudience,
 } from '@aera/domain';
 import type { TenantDb } from '@aera/db';
-import type { BatchResolvers, ResourceResolvers } from './access-control.js';
+import type { BatchResolvers, MediaHolders, ResourceResolvers } from './access-control.js';
 import { paidTierIdsOf } from './forum.js';
 
 /**
@@ -113,4 +113,17 @@ export const channelResolvers: ResourceResolvers = {
     if (resolve === undefined) return null;
     return (await resolve(tenant, [id], context)).get(id) ?? null;
   },
+};
+
+/**
+ * The pictures of a message are seen with its channel, wholly (F-98: up to
+ * 4 per message). Those of a deleted message are held by nothing: they are
+ * in the trash and gone with its words.
+ */
+export const channelMediaHolders: MediaHolders = async (tenant, mediaId) => {
+  const rows = await tenant.chatMessageMedia.findMany({
+    where: { mediaId, message: { removedAt: null } },
+    select: { channelId: true },
+  });
+  return rows.map((row) => ({ type: 'channel' as const, id: row.channelId }));
 };

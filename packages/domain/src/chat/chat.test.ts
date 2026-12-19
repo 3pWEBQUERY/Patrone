@@ -11,6 +11,8 @@ import {
   isChannelLocked,
   isChannelReaction,
   MESSAGE_MAX_LENGTH,
+  MESSAGE_IMAGES_MAX,
+  messageImagesProblem,
   messageProblem,
   normalizeChannelName,
   normalizeMessage,
@@ -116,6 +118,17 @@ describe('messages (C-2, F-98)', () => {
     expect(messageProblem(' \n ')).toBe('empty');
     expect(messageProblem('x'.repeat(MESSAGE_MAX_LENGTH))).toBeNull();
     expect(messageProblem('x'.repeat(MESSAGE_MAX_LENGTH + 1))).toBe('too_long');
+  });
+
+  it('takes a message of pictures alone, up to four of them (F-98)', () => {
+    expect(messageProblem('', 1)).toBeNull();
+    expect(messageProblem(' \n ', MESSAGE_IMAGES_MAX)).toBeNull();
+    expect(messageProblem('', 0)).toBe('empty');
+    expect(messageProblem('x'.repeat(MESSAGE_MAX_LENGTH + 1), 2)).toBe('too_long');
+    expect(MESSAGE_IMAGES_MAX).toBe(4);
+    expect(messageImagesProblem(0)).toBeNull();
+    expect(messageImagesProblem(MESSAGE_IMAGES_MAX)).toBeNull();
+    expect(messageImagesProblem(MESSAGE_IMAGES_MAX + 1)).toBe('too_many');
   });
 
   it('shows a deleted message only where its thread has answers', () => {

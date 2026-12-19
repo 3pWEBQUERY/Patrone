@@ -20,6 +20,7 @@ import {
   FORUM_MENTIONS_MAX,
   MENTION_QUERY_MAX_LENGTH,
   MENTION_SUGGESTIONS_MAX,
+  MESSAGE_IMAGES_MAX,
   MESSAGE_MAX_LENGTH,
   MESSAGES_PAGE_SIZE,
   THREAD_PAGE_SIZE,
@@ -29,6 +30,7 @@ import {
   hasNews,
   isChannelLocked,
   isChannelReaction,
+  messageImagesProblem,
   messageProblem,
   normalizeChannelDescription,
   normalizeChannelName,
@@ -43,12 +45,15 @@ import {
   type ForumAudience,
   type Viewer,
 } from '@aera/domain';
+import { PICTURE_TYPES, maxBytes } from '@aera/media';
+import { uploadKey, type Storage } from '@aera/storage';
 import { viewerFor, type AccessResult, type ChannelRights } from '@aera/access';
 import { withinLimit, type Limiter } from '../auth/limiter.js';
 import { isPlatformOrigin, sessionStillActive, viewerOf } from '../auth/session.js';
 import { ApiError, TooManyAttemptsError } from '../errors.js';
 import type { ChannelChanged, ChannelEvents } from '../channel-events.js';
 import { followLive } from '../inbox-follow.js';
+import type { MediaJobs } from '../media-jobs.js';
 import {
   createMentionHandles,
   mentionHandles,
@@ -85,6 +90,12 @@ import { requireSwitchOn } from '../switches.js';
  * - The bell (F-98): a mention rings for whom it names, an answer in a
  *   thread for everyone who wrote in it. Opening the channel, or the
  *   thread, makes them read. No e-mails for channels.
+ * - A message shows up to MESSAGE_IMAGES_MAX pictures (part 7b, F-98),
+ *   checked as in the forum: whoever may write in the channel uploads them,
+ *   the worker checks and scales them, and a message takes only ready ones
+ *   its author sent. Its pictures alone may make a message. They are seen
+ *   with the channel, through the one access check, and go to the trash
+ *   with the message.
  * - A socket tells an open page which message changed, as it happens; the
  *   page reads it again through the access check. Only ids go over it.
  */
@@ -94,6 +105,8 @@ export interface ChannelRouteDeps {
   db: Database;
   limiter: Limiter;
   channelEvents: ChannelEvents;
+  storage: Storage;
+  jobs: MediaJobs;
   /** CHANNEL_RECHECK_MS; tests shorten it. */
   recheckMs: number;
   /** CHANNEL_LIFETIME_MS; tests shorten it. */
@@ -111,11 +124,34 @@ export const MAX_CHANNEL_SOCKETS = 10;
 export const CLOSE_TOO_MANY = 4429;
 
 const MINUTE_SECONDS = 60;
+const DAY_SECONDS = 24 * 60 * 60;
 
 const creatorParams = z.object({ creatorId: z.string() });
 const channelParams = creatorParams.extend({ channelId: z.string() });
 const messageParams = channelParams.extend({ messageId: z.string() });
 const reactionParams = messageParams.extend({ reaction: z.string() });
+const mediaParams = channelParams.extend({ mediaId: z.string() });
+
+const uploadRequest = z.object({
+  fileName: z.string().trim().min(1).max(255),
+  contentType: z.string().trim().min(1).max(255),
+  byteSize: z.number().int().positive(),
+});
+
+const uploadView = z.object({
+  id: z.string(),
+  status: z.enum(['awaiting_upload', 'processing', 'ready', 'rejected']),
+});
+
+const uploadResponse = z.object({
+  media: uploadView,
+  upload: z.object({
+    url: z.string(),
+    method: z.literal('PUT'),
+    headers: z.record(z.string(), z.string()),
+    expiresAt: z.date(),
+  }),
+});
 
 const gateView = z.object({
   audience: z.enum(FORUM_AUDIENCES),
@@ -171,7 +207,13 @@ const channelsView = z.object({
     /** A fan names themselves before writing; null without a name. */
     displayName: z.string().nullable(),
   }),
-  limits: z.object({ messageMaxLength: z.number().int() }),
+  limits: z.object({
+    messageMaxLength: z.number().int(),
+    /** Pictures per message (F-98). */
+    imagesMax: z.number().int(),
+    /** The largest picture accepted, in bytes. */
+    pictureMaxBytes: z.number().int(),
+  }),
 });
 
 const messageView = z.object({
@@ -204,6 +246,14 @@ const messageView = z.object({
   canReact: z.boolean(),
   /** The names its words mention with «@»; none once deleted. */
   mentions: z.array(z.string()),
+  /** Its pictures in their order, ready ones only; none once deleted (F-98). */
+  pictures: z.array(
+    z.object({
+      id: z.string(),
+      width: z.number().int().nullable(),
+      height: z.number().int().nullable(),
+    }),
+  ),
 });
 
 const messagesView = z.object({
@@ -220,9 +270,17 @@ const threadView = z.object({
 });
 
 const newMessage = z.object({
-  body: z.string().max(MESSAGE_MAX_LENGTH * 4),
+  body: z
+    .string()
+    .max(MESSAGE_MAX_LENGTH * 4)
+    .default(''),
   parentId: z.string().nullable().default(null),
   mentions: mentionHandles,
+  /** Uploaded pictures, ready, in the order to show them (F-98). */
+  mediaIds: z
+    .array(z.string())
+    .max(MESSAGE_IMAGES_MAX * 2)
+    .default([]),
 });
 
 const mentionsQuery = z.object({
@@ -258,6 +316,12 @@ const MESSAGE_SELECT = {
   removedAt: true,
   createdAt: true,
   author: { select: { displayName: true } },
+  pictures: {
+    orderBy: { position: 'asc' },
+    select: {
+      media: { select: { id: true, width: true, height: true, status: true, deletedAt: true } },
+    },
+  },
 } as const;
 
 interface MessageRow {
@@ -273,6 +337,22 @@ interface MessageRow {
   readonly removedAt: Date | null;
   readonly createdAt: Date;
   readonly author: { readonly displayName: string | null };
+  readonly pictures: readonly {
+    readonly media: {
+      readonly id: string;
+      readonly width: number | null;
+      readonly height: number | null;
+      readonly status: string;
+      readonly deletedAt: Date | null;
+    };
+  }[];
+}
+
+/** The pictures a message shows: ready and not in the trash. */
+function standingPictures(row: MessageRow) {
+  return row.pictures
+    .filter(({ media }) => media.status === 'ready' && media.deletedAt === null)
+    .map(({ media }) => ({ id: media.id, width: media.width, height: media.height }));
 }
 
 const CHANNEL_SELECT = {
@@ -320,7 +400,7 @@ function beyond(cursor: { createdAt: Date; id: string }, direction: 'lt' | 'gt')
 }
 
 export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app, deps) => {
-  const { config, db, limiter, channelEvents, recheckMs, lifetimeMs, now } = deps;
+  const { config, db, limiter, channelEvents, storage, jobs, recheckMs, lifetimeMs, now } = deps;
   const conflict = (code: string, message: string) => new ApiError(409, code, message);
   const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
   const open = new Map<string, number>();
@@ -510,6 +590,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       reactions: removed ? [] : [...reactions],
       canReact: !removed && writes,
       mentions: removed ? [] : [...mentions],
+      pictures: removed ? [] : standingPictures(row),
     };
   }
 
@@ -842,7 +923,11 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
           ];
         }),
         me: { signedIn: reader.userId !== null, team: reader.team, restraint, displayName },
-        limits: { messageMaxLength: MESSAGE_MAX_LENGTH },
+        limits: {
+          messageMaxLength: MESSAGE_MAX_LENGTH,
+          imagesMax: MESSAGE_IMAGES_MAX,
+          pictureMaxBytes: maxBytes('channel_image', config.media),
+        },
       };
     },
   );
@@ -989,9 +1074,29 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       requireWrite(rights);
       await requireSwitchOn(db, 'channels');
       await writerName(reader, userId);
-      const problem = messageProblem(request.body.body);
+      const { parentId, mediaIds } = request.body;
+      const images = messageImagesProblem(mediaIds.length);
+      if (images !== null) throw unprocessable(`message_images_${images}`, 'Check the pictures');
+      const problem = messageProblem(request.body.body, mediaIds.length);
       if (problem !== null) throw unprocessable(`message_${problem}`, 'Check the message');
-      const { parentId } = request.body;
+      // Only ready pictures this person sent for the channels, each once.
+      if (
+        new Set(mediaIds).size !== mediaIds.length ||
+        !mediaIds.every((id) => isUuid(id)) ||
+        (mediaIds.length > 0 &&
+          (await reader.tenant.media.count({
+            where: {
+              id: { in: mediaIds },
+              purpose: 'channel_image',
+              status: 'ready',
+              deletedAt: null,
+              uploadedBy: userId,
+              chatMessages: { none: {} },
+            },
+          })) !== mediaIds.length)
+      ) {
+        throw unprocessable('message_images_unknown', 'Upload the pictures first');
+      }
       if (parentId !== null) {
         const parent = await messageOf(reader, channelId, parentId);
         if (parent.parentId !== null) {
@@ -1023,7 +1128,16 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
             body,
             createdAt: at,
           },
-          select: MESSAGE_SELECT,
+          select: { id: true },
+        });
+        await tx.chatMessageMedia.createMany({
+          data: mediaIds.map((mediaId, position) => ({
+            messageId: message.id,
+            mediaId,
+            channelId,
+            creatorId,
+            position,
+          })),
         });
         await tx.chatMention.createMany({
           data: mentions.map((mention) => ({
@@ -1057,7 +1171,10 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
           create: { creatorId, channelId, userId, readAt: at },
           update: { readAt: at },
         });
-        return message;
+        return tx.chatMessage.findUniqueOrThrow({
+          where: { id: message.id },
+          select: MESSAGE_SELECT,
+        });
       });
       await tell(request, { creatorId, channelId, messageId: created.id, parentId });
       return reply.code(201).send(await oneViewOf(reader, created, rights, creatorId));
@@ -1085,7 +1202,8 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       await requireSwitchOn(db, 'channels');
       const found = await messageOf(reader, channelId, messageId);
       if (found.authorId !== userId || found.removedAt !== null) throw notFound();
-      const problem = messageProblem(request.body.body);
+      // Its pictures stay; beside them the text may go.
+      const problem = messageProblem(request.body.body, found.pictures.length);
       if (problem !== null) throw unprocessable(`message_${problem}`, 'Check the message');
       // Each edit is later than the one before and than the message itself.
       const floor = Math.max(found.createdAt.getTime(), found.editedAt?.getTime() ?? 0) + 1;
@@ -1124,13 +1242,29 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       // One's own message can go also once the channel is no longer open to one.
       const found = await reader.tenant.chatMessage.findFirst({
         where: { id: messageId, channelId, authorId: userId, removedAt: null },
-        select: { id: true, parentId: true },
+        select: { id: true, parentId: true, pictures: { select: { mediaId: true } } },
       });
       if (found === null) throw notFound();
-      await reader.tenant.chatMessage.update({
-        where: { id: found.id },
-        data: { removedAt: now(), body: null },
+      const at = now();
+      const trashed = await reader.tenant.transaction(async (tx) => {
+        await tx.chatMessage.update({
+          where: { id: found.id },
+          data: { removedAt: at, body: null },
+        });
+        // Its pictures go to the trash with it.
+        const gone: string[] = [];
+        for (const { mediaId } of found.pictures) {
+          const moved = await tx.media.updateMany({
+            where: { id: mediaId, deletedAt: null },
+            data: { deletedAt: at },
+          });
+          if (moved.count > 0) gone.push(mediaId);
+        }
+        return gone;
       });
+      for (const mediaId of trashed) {
+        await jobs.enqueue({ kind: 'relocate', creatorId, mediaId });
+      }
       await tell(request, { creatorId, channelId, messageId: found.id, parentId: found.parentId });
       return reply.code(204).send(null);
     },
@@ -1260,6 +1394,138 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
           })),
         ],
       };
+    },
+  );
+
+  // ── Pictures (part 7b, F-98: up to 4 per message) ──────────────────
+
+  app.post(
+    '/v1/creators/:creatorId/channels/:channelId/media',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Starts the upload of a picture for a message: a signed link to the bucket',
+        params: channelParams,
+        body: uploadRequest,
+        response: { 201: uploadResponse },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, channelId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      // Only who may write in the channel uploads its pictures.
+      requireWrite(await rightsOf(reader, creatorId, channelId));
+      await requireSwitchOn(db, 'uploads');
+      await requireSwitchOn(db, 'channels');
+      const { fileName, contentType, byteSize } = request.body;
+      if (!(PICTURE_TYPES as readonly string[]).includes(contentType)) {
+        throw new ApiError(415, 'wrong_type', 'Pictures must be JPEG, PNG or WebP');
+      }
+      if (byteSize > maxBytes('channel_image', config.media)) {
+        throw new ApiError(413, 'too_large', 'The file is larger than allowed');
+      }
+      const limit = await limiter.hit(
+        `channel-picture:${userId}`,
+        config.channels.picturesPerUserPerDay,
+        DAY_SECONDS,
+      );
+      if (!limit.allowed) throw new TooManyAttemptsError(limit.retryAfterSeconds);
+      const at = now();
+      const ttl = config.media.uploadLinkTtlSeconds;
+      const media = await reader.tenant.media.create({
+        data: {
+          creatorId,
+          uploadedBy: userId,
+          purpose: 'channel_image',
+          fileName,
+          declaredType: contentType,
+          byteSize: BigInt(byteSize),
+          createdAt: at,
+          uploadExpiresAt: new Date(at.getTime() + ttl * 1000),
+        },
+        select: { id: true, status: true },
+      });
+      const upload = await storage.signUpload({
+        key: uploadKey(creatorId, media.id),
+        byteSize,
+        contentType,
+        expiresInSeconds: ttl,
+      });
+      return reply.code(201).send({ media, upload });
+    },
+  );
+
+  /** A channel picture this person uploaded to the page; 404 for any other. */
+  async function ownPicture(reader: Reader, userId: string, mediaId: string) {
+    if (!isUuid(mediaId)) throw notFound();
+    const media = await reader.tenant.media.findFirst({
+      where: { id: mediaId, purpose: 'channel_image', uploadedBy: userId },
+      select: { id: true, status: true },
+    });
+    if (media === null) throw notFound();
+    return media;
+  }
+
+  app.post(
+    '/v1/creators/:creatorId/channels/:channelId/media/:mediaId/complete',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Says the picture is in the bucket; the worker checks it',
+        params: mediaParams,
+        response: { 200: uploadView, 202: uploadView },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, channelId, mediaId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      await rightsOf(reader, creatorId, channelId);
+      const media = await ownPicture(reader, userId, mediaId);
+      switch (media.status) {
+        case 'ready':
+          return reply.code(200).send(media);
+        case 'rejected':
+          throw conflict('upload_rejected', 'The file was refused; upload it again');
+        case 'awaiting_upload': {
+          if ((await storage.stat(uploadKey(creatorId, mediaId))) === null) {
+            throw conflict('upload_missing', 'The file has not arrived yet');
+          }
+          await reader.tenant.media.updateMany({
+            where: { id: mediaId, status: 'awaiting_upload' },
+            data: { status: 'processing' },
+          });
+          break;
+        }
+        case 'processing':
+          break;
+      }
+      await jobs.enqueue({ kind: 'process', creatorId, mediaId });
+      return reply.code(202).send(await ownPicture(reader, userId, mediaId));
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/channels/:channelId/media/:mediaId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Whether the worker has checked the picture',
+        params: mediaParams,
+        response: { 200: uploadView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId, channelId, mediaId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      await rightsOf(reader, creatorId, channelId);
+      return ownPicture(reader, userId, mediaId);
     },
   );
 

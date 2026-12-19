@@ -5191,7 +5191,12 @@
       "threadLabel": "Answer in the thread",
       "send": "Send",
       "count": "{length} of {max} characters",
-      "mentionHint": "Type «@» to mention someone."
+      "mentionHint": "Type «@» to mention someone.",
+      "addPicture": "Add picture",
+      "picturesHint": "Up to {max} pictures as JPG, PNG or WebP, each at most {size}.",
+      "removePicture": "Remove {name}",
+      "checking": "Checking {name} …",
+      "waitPictures": "Wait until the pictures are checked."
     },
     "message": {
       "creator": "Creator",
@@ -5214,7 +5219,8 @@
       "deleteText": "The message disappears for everyone. Answers in its thread stay.",
       "deleteConfirm": "Delete message",
       "deleted": "Message deleted.",
-      "arrived": "New message by {name}"
+      "arrived": "New message by {name}",
+      "picture": "Picture {position} of {count}"
     },
     "reactions": {
       "given": "Reactions",
@@ -5274,7 +5280,12 @@
       "switched_off": "Nobody can write in the channels right now. Try again later.",
       "no_access": "You may not write here.",
       "message_deleted": "This message was deleted. You can no longer react to it.",
-      "reaction_unknown": "Choose one of the six reactions."
+      "reaction_unknown": "Choose one of the six reactions.",
+      "message_images_too_many": "Too many pictures. At most {max}.",
+      "message_images_unknown": "A picture is missing or not checked yet. Add it again.",
+      "upload_wrong_type": "Only JPG, PNG or WebP.",
+      "upload_too_large": "The picture is too large. At most {size}.",
+      "upload_rejected": "This picture could not be checked. Try another one."
     },
     "editNote": "You add channels in the studio under “Community”. On the page they are under the tab “Channels”.",
     "editAction": "Open the channels in the studio"

@@ -133,6 +133,8 @@ interface Removed {
    * answers of their threads keep their place (F-98); what they last read goes.
    */
   readonly chatMessages: number;
+  /** Pictures they sent to channels, now in the trash (F-98). */
+  readonly chatPictures: number;
   readonly chatReads: number;
   /** The reactions the person gave; the counts go down by them. */
   readonly chatReactions: number;
@@ -367,6 +369,17 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             where: { authorId: userId, asCreator: false, removedAt: null },
             data: { removedAt: at, body: null },
           });
+          // Their pictures in channels go with their words; what the team
+          // showed under the page's name stays the page's.
+          const chatPictures = await tx.media.updateMany({
+            where: {
+              uploadedBy: userId,
+              purpose: 'channel_image',
+              deletedAt: null,
+              NOT: { chatMessages: { some: { message: { asCreator: true } } } },
+            },
+            data: { deletedAt: at },
+          });
           const chatReads = await tx.chatRead.deleteMany({ where: { userId } });
           const chatReactions = await tx.chatReaction.deleteMany({ where: { userId } });
           const guestOrders = await tx.order.updateMany({
@@ -411,6 +424,7 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             forumMentions: forumMentions.count,
             bellItems: bellItems.count,
             chatMessages: chatMessages.count,
+            chatPictures: chatPictures.count,
             chatReads: chatReads.count,
             chatReactions: chatReactions.count,
             chatMentions: chatMentions.count,

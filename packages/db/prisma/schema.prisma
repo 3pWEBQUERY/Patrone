@@ -341,6 +341,7 @@ model Creator {
   chatReads            ChatRead[]
   chatReactions        ChatReaction[]
   chatMentions         ChatMention[]
+  chatMessageMedia     ChatMessageMedia[]
   notificationPrefs    NotificationPref[]
   memberNotes          MemberNote[]
   reports              Report[]
@@ -627,6 +628,8 @@ enum MediaPurpose {
   product_image
   /// A picture of a forum topic (F-94), sent by a fan or the team.
   forum_image
+  /// A picture of a channel message (F-98), sent by a fan or the team.
+  channel_image
 
   @@map("media_purpose")
 }
@@ -706,6 +709,8 @@ model Media {
   broadcast    Broadcast?
   /// A picture of a forum topic (F-94).
   forumTopics  ForumTopicMedia[]
+  /// A picture of a channel message (F-98); one at most (unique).
+  chatMessages ChatMessageMedia[]
   /// The picture and the sound of a page's stream alerts (section 25).
   alertImageOf StreamAlertSettings[] @relation("StreamAlertImage")
   alertSoundOf StreamAlertSettings[] @relation("StreamAlertSound")
@@ -4733,14 +4738,15 @@ model ChatMessage {
   removedAt   DateTime? @map("removed_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  creator   Creator        @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  channel   ChatChannel    @relation(fields: [channelId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  author    User           @relation("ChatMessageAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  parent    ChatMessage?   @relation("ChatThread", fields: [parentId, channelId, creatorId], references: [id, channelId, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  answers   ChatMessage[]  @relation("ChatThread")
+  creator   Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  channel   ChatChannel        @relation(fields: [channelId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  author    User               @relation("ChatMessageAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  parent    ChatMessage?       @relation("ChatThread", fields: [parentId, channelId, creatorId], references: [id, channelId, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  answers   ChatMessage[]      @relation("ChatThread")
   reactions ChatReaction[]
   mentions  ChatMention[]
   bellItems BellItem[]
+  pictures  ChatMessageMedia[]
 
   @@unique([creatorId, id])
   @@unique([id, channelId, creatorId])
@@ -4801,6 +4807,30 @@ model ChatReaction {
   @@index([userId])
   @@index([creatorId])
   @@map("channel_reactions")
+}
+
+/// A picture of a channel message (F-98: up to 4, checked as in the
+/// forum): a ready channel picture its author sent to the same page, put
+/// there with the message and never changed (trigger). Once the message is
+/// deleted, the picture goes to the trash and the row stays.
+model ChatMessageMedia {
+  messageId String   @map("message_id") @db.Uuid
+  mediaId   String   @map("media_id") @db.Uuid
+  channelId String   @map("channel_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  /// 0 to 3 (check constraint).
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator     @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  message ChatMessage @relation(fields: [messageId, channelId, creatorId], references: [id, channelId, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  media   Media       @relation(fields: [mediaId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([messageId, mediaId])
+  @@unique([messageId, position])
+  @@unique([mediaId])
+  @@index([creatorId])
+  @@map("channel_message_media")
 }
 
 /// A mention with «@» in a channel (F-98, as FO-11 in the forum): whom a

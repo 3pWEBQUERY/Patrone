@@ -116,6 +116,7 @@ const SCOPE_FIELD = {
   ChatRead: 'creatorId',
   ChatReaction: 'creatorId',
   ChatMention: 'creatorId',
+  ChatMessageMedia: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -182,6 +183,7 @@ export const TENANT_DELEGATES = [
   'chatRead',
   'chatReaction',
   'chatMention',
+  'chatMessageMedia',
   'notificationPref',
   'memberNote',
   'playbackPosition',

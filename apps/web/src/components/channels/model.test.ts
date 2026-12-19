@@ -36,6 +36,7 @@ function message(id: string, createdAt: string, extra: Partial<ChatMessageView> 
     reactions: [],
     canReact: true,
     mentions: [],
+    pictures: [],
     ...extra,
   } satisfies ChatMessageView;
 }
@@ -59,6 +60,9 @@ describe('the addresses of the channels', () => {
       '/v1/creators/c1/channels/k1/messages/m1/thread?after=m2',
     );
     expect(channelPaths.read('c1', 'k1')).toBe('/v1/creators/c1/channels/k1/read');
+    expect(channelPaths.media('c1', 'k1')).toBe('/v1/creators/c1/channels/k1/media');
+    expect(channelPaths.mediaOne('c1', 'k1', 'p1')).toBe('/v1/creators/c1/channels/k1/media/p1');
+    expect(channelPaths.picture('c1', 'p1', 'w480')).toBe('/v1/creators/c1/media/p1/files/w480');
     expect(channelPaths.reaction('c1', 'k1', 'm1', 'thumbs_up')).toBe(
       '/v1/creators/c1/channels/k1/messages/m1/reactions/thumbs_up',
     );
@@ -184,6 +188,8 @@ describe('access and errors', () => {
     expect(isChannelError('message_too_long')).toBe(true);
     expect(isChannelError('message_deleted')).toBe(true);
     expect(isChannelError('reaction_unknown')).toBe(true);
+    expect(isChannelError('message_images_too_many')).toBe(true);
+    expect(isChannelError('upload_rejected')).toBe(true);
     expect(isChannelError('forum_name_empty')).toBe(false);
   });
 });

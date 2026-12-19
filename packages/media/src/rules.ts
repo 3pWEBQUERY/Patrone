@@ -17,6 +17,7 @@ export const MEDIA_PURPOSES = [
   'logo',
   'product_image',
   'forum_image',
+  'channel_image',
 ] as const;
 export type MediaPurpose = (typeof MEDIA_PURPOSES)[number];
 
@@ -38,6 +39,7 @@ const PICTURE_PURPOSES: ReadonlySet<MediaPurpose> = new Set([
   'logo',
   'product_image',
   'forum_image',
+  'channel_image',
 ]);
 
 export function isPicturePurpose(purpose: MediaPurpose): boolean {
@@ -166,6 +168,16 @@ export const VARIANTS: Readonly<Record<MediaPurpose, readonly VariantSpec[]>> = 
    * frosted glass.
    */
   forum_image: [
+    { name: 'w480', fit: 'width', size: 480 },
+    { name: 'w960', fit: 'width', size: 960 },
+    { name: 'w1600', fit: 'width', size: 1600 },
+  ],
+  /**
+   * A picture of a channel message (F-98), sent by a fan or the team. Seen
+   * as its channel is; a locked channel shows no messages at all, so it
+   * needs no frosted glass.
+   */
+  channel_image: [
     { name: 'w480', fit: 'width', size: 480 },
     { name: 'w960', fit: 'width', size: 960 },
     { name: 'w1600', fit: 'width', size: 1600 },
