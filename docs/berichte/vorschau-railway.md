@@ -113,3 +113,14 @@ Alexander hat «6c live stellen» beauftragt.
   - Die Glocke `/v1/me/bell` und `/v1/me/notifications` antworten ohne Anmeldung mit 401 statt 404, sind also ausgeliefert.
   - Forum, Glocke und die Karte «Forum» unter «Benachrichtigungen» habe ich nicht angemeldet durchgeklickt. Auf der Vorschau gibt es für diese Sitzung kein Konto; die Abläufe sind in den Browser-Tests der CI geprüft.
 - **Noch nicht auf der Vorschau:** Teil 7a (Kanäle). `/v1/creators/…/channels` antwortet mit 404. Er liegt auf `claude/optimistic-noether-q3it06` und kommt mit dem nächsten Merge.
+
+## Nachtrag 19.12.2026: Kanäle Teil 7a
+
+Alexander hat «Put 7a live» beauftragt.
+- **Merge:** PR #11 (Teil 7a: Kanäle mit Threads, Stufe fürs Lesen und Schreiben, Echtzeit) ist am 19.12.2026 um 16:41 UTC in `claude/busy-bell-d98a0o` gemergt (`b8361cb`). Vorher war die CI zum letzten Stand `c715aaf` in allen 14 Jobs grün.
+- **Was der Merge gebaut hat:** api, web, worker, cron-5min, cron-stuendlich und cron-taeglich, alle mit Status «SUCCESS» (16:42 UTC).
+- **Von aussen geprüft:**
+  - `/health`, `/`, `/entdecken` und `/v1/health` antworten mit 200; `/v1/health` meldet Postgres und Redis «ok».
+  - `/v1/creators/…/channels` antwortet für eine unbekannte Seite mit 200 und einer leeren Liste statt mit 404 «Route not found». Die Route ist also ausgeliefert, und die Tabellen der Migration sind da.
+  - Die Nachrichten eines unbekannten Kanals antworten mit 404 `not_found`, das Studio `/v1/creators/…/studio/channels` ohne Anmeldung mit 401.
+  - Kanäle schreiben, Threads und die Echtzeit habe ich nicht angemeldet durchgeklickt. Auf der Vorschau gibt es für diese Sitzung kein Konto; die Abläufe sind in den Browser-Tests der CI geprüft.
