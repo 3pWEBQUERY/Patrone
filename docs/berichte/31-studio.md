@@ -1645,3 +1645,6 @@ Die Festlegungen von Claude stehen bei F-96:
   - Vor 6c lag nur «Erstellen» davor, und ein 30 px breiter Streifen blieb frei. Mit der Glocke (6c-4a) bleiben 14 px, zu wenig für die Mindestgrösse von 24 px.
 - Es ist kein Fehler im Produkt: An dieser Stelle lässt sich die Schaltfläche ohnehin nicht anklicken. Der Test scrollt vor der Prüfung wieder nach oben, mit Begründung im Code.
 - Danach laufen die Editor-Tests bei 390 und 1440 px grün (6 von 6).
+- Im zweiten Lauf (Commit `e25f05e`) war Chromium in beiden Läufen grün, WebKit in einem. Firefox (zweimal) und WebKit (einmal) brachen bei Test 337 bis 345 von 352 ab, an der Grenze von 45 Minuten je Job. Ein Test schlug dabei nicht fehl.
+- Ursache: Mit dem Forum ist die Testsammlung so gewachsen, dass beide Breiten nacheinander in einem Job für Firefox und WebKit zu lange dauern. Jetzt hat jede Kombination aus Browser und Breite ihren eigenen Job (sechs statt drei), die nebeneinander laufen. Kein Test wurde entfernt oder übersprungen.
+- In Firefox schlugen zwei Tests je einmal fehl und liefen beim zweiten Versuch grün: «fans report to the team …» (`forum.spec.ts`, 1440 px) und die Glocke (`glocke.spec.ts`, 390 px). Die Ursache liess sich nicht lesen, weil die abgebrochenen Jobs keinen Bericht hochgeladen haben. Beide waren in allen anderen Läufen grün. Sie bleiben unter Beobachtung.

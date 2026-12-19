@@ -123,11 +123,12 @@ jobs:
         if: always()
         run: docker compose down --volumes
 
-  # One job per browser engine, side by side: together they took longer
-  # than one job may run. The web, API and worker run from source (see
-  # apps/web/playwright.config.ts), so no build is needed here.
+  # One job per browser engine and width, side by side: together they took
+  # longer than one job may run. On 19.12.2026 Firefox and WebKit ran out of
+  # their 45 minutes with both widths in one job. The web, API and worker run
+  # from source (see apps/web/playwright.config.ts), so no build is needed here.
   e2e:
-    name: End-to-end (${{ matrix.browser }}, 390 and 1440 px)
+    name: End-to-end (${{ matrix.browser }}, ${{ matrix.width }} px)
     needs: checks
     runs-on: ubuntu-latest
     # WebKit took 29 of 30 minutes on 14.12.2026; a slow mirror adds more.
@@ -136,6 +137,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
+        width: [390, 1440]
     steps:
       - uses: actions/checkout@v4
 
@@ -185,14 +187,13 @@ jobs:
         working-directory: apps/web
         run: >-
           pnpm exec playwright test
-          --project=${{ matrix.browser }}-1440
-          --project=${{ matrix.browser }}-390
+          --project=${{ matrix.browser }}-${{ matrix.width }}
 
       - name: Keep the Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-${{ matrix.browser }}
+          name: playwright-report-${{ matrix.browser }}-${{ matrix.width }}
           path: apps/web/playwright-report
           retention-days: 7
 
