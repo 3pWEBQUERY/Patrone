@@ -65,6 +65,12 @@ import { healthRoutes } from './routes/health.js';
 import { bellRoutes } from './routes/bell.js';
 import { inboxRoutes } from './routes/inbox.js';
 import { INBOX_LIFETIME_MS, INBOX_RECHECK_MS, inboxLiveRoutes } from './routes/inbox-live.js';
+import { CHANNEL_LIFETIME_MS, CHANNEL_RECHECK_MS, channelRoutes } from './routes/channels.js';
+import {
+  CHANNEL_EVENTS_CHANNEL,
+  createRedisChannelEvents,
+  type ChannelEvents,
+} from './channel-events.js';
 import { inboxStudioRoutes } from './routes/inbox-studio.js';
 import { libraryRoutes } from './routes/library.js';
 import { mediaRoutes } from './routes/media.js';
@@ -164,6 +170,11 @@ export interface AppDeps {
   /** Heartbeat and lifetime of an inbox socket; tests shorten them. */
   inboxRecheckMs?: number;
   inboxLifetimeMs?: number;
+  /** Word that a message of a channel changed; defaults to Redis on CHANNEL_EVENTS_CHANNEL. */
+  channelEvents?: ChannelEvents;
+  /** Heartbeat and lifetime of a channel socket; tests shorten them. */
+  channelRecheckMs?: number;
+  channelLifetimeMs?: number;
   /** Word about stream alerts; defaults to Redis on STREAM_ALERT_EVENTS_CHANNEL. */
   streamAlertEvents?: StreamAlertEvents;
   /** Heartbeat, lifetime and wait for the hello of a browser source; tests shorten them. */
@@ -210,6 +221,9 @@ export async function buildApp({
   inboxEvents: givenInboxEvents,
   inboxRecheckMs = INBOX_RECHECK_MS,
   inboxLifetimeMs = INBOX_LIFETIME_MS,
+  channelEvents: givenChannelEvents,
+  channelRecheckMs = CHANNEL_RECHECK_MS,
+  channelLifetimeMs = CHANNEL_LIFETIME_MS,
   streamAlertEvents: givenStreamAlertEvents,
   streamRecheckMs = STREAM_RECHECK_MS,
   streamLifetimeMs = STREAM_LIFETIME_MS,
@@ -504,6 +518,24 @@ export async function buildApp({
     inboxEvents,
     recheckMs: inboxRecheckMs,
     lifetimeMs: inboxLifetimeMs,
+    now,
+  });
+  const channelEvents =
+    givenChannelEvents ??
+    createRedisChannelEvents(
+      redis,
+      redis.duplicate({ lazyConnect: true }),
+      CHANNEL_EVENTS_CHANNEL,
+      app.log,
+    );
+  if (givenChannelEvents === undefined) app.addHook('onClose', async () => channelEvents.close());
+  await app.register(channelRoutes, {
+    config,
+    db,
+    limiter,
+    channelEvents,
+    recheckMs: channelRecheckMs,
+    lifetimeMs: channelLifetimeMs,
     now,
   });
   const streamAlertEvents =

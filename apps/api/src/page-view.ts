@@ -316,6 +316,8 @@ const fanSection = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('faq'), entries: z.array(faqEntryView) }),
   /** The forum loads on its own tab (F-94); the page only says it has areas. */
   z.object({ kind: z.literal('forum'), forums: z.number().int() }),
+  /** The chat channels load on their own tab (F-98); the page only says it has some. */
+  z.object({ kind: z.literal('channels'), channels: z.number().int() }),
 ]);
 
 export const publicView = z.object({
@@ -416,45 +418,47 @@ export async function showSection(
 /** Everything the editor and the fan view are made of. */
 export async function loadPage(tenant: TenantDb, currencies: readonly string[]) {
   const { creatorId } = tenant;
-  const [creator, page, theme, offers, tips, order, faq, hiddenRows, forums] = await Promise.all([
-    tenant.creator.findUniqueOrThrow({
-      where: { id: creatorId },
-      select: { slug: true, types: true, areasOn: true, areasOff: true, plan: true },
-    }),
-    tenant.page.findUnique({
-      where: { creatorId },
-      select: {
-        name: true,
-        tagline: true,
-        about: true,
-        publishedAt: true,
-        seoTitle: true,
-        seoDescription: true,
-        discoverable: true,
-        city: true,
-        faqShown: true,
-        madeWith: true,
-        showMemberCount: true,
-        avatar: { select: { id: true, status: true, deletedAt: true } },
-        cover: { select: { id: true, status: true, deletedAt: true } },
-        logo: { select: { id: true, status: true, deletedAt: true } },
-        ...GLASS_SELECT,
-      },
-    }),
-    tenant.theme.findUnique({
-      where: { creatorId },
-      select: { accentColor: true, font: true, mode: true },
-    }),
-    loadOffers(tenant, currencies),
-    tenant.tipSettings.findUnique({
-      where: { creatorId },
-      select: { amounts: true, currency: true },
-    }),
-    readSectionOrder(tenant),
-    readFaq(tenant),
-    readHiddenSections(tenant),
-    tenant.forum.count(),
-  ]);
+  const [creator, page, theme, offers, tips, order, faq, hiddenRows, forums, channels] =
+    await Promise.all([
+      tenant.creator.findUniqueOrThrow({
+        where: { id: creatorId },
+        select: { slug: true, types: true, areasOn: true, areasOff: true, plan: true },
+      }),
+      tenant.page.findUnique({
+        where: { creatorId },
+        select: {
+          name: true,
+          tagline: true,
+          about: true,
+          publishedAt: true,
+          seoTitle: true,
+          seoDescription: true,
+          discoverable: true,
+          city: true,
+          faqShown: true,
+          madeWith: true,
+          showMemberCount: true,
+          avatar: { select: { id: true, status: true, deletedAt: true } },
+          cover: { select: { id: true, status: true, deletedAt: true } },
+          logo: { select: { id: true, status: true, deletedAt: true } },
+          ...GLASS_SELECT,
+        },
+      }),
+      tenant.theme.findUnique({
+        where: { creatorId },
+        select: { accentColor: true, font: true, mode: true },
+      }),
+      loadOffers(tenant, currencies),
+      tenant.tipSettings.findUnique({
+        where: { creatorId },
+        select: { amounts: true, currency: true },
+      }),
+      readSectionOrder(tenant),
+      readFaq(tenant),
+      readHiddenSections(tenant),
+      tenant.forum.count(),
+      tenant.chatChannel.count(),
+    ]);
   if (page === null) throw notFound();
   const choices = areaChoices(creator.areasOn, creator.areasOff);
   const onPage = sectionsOn(order, {
@@ -479,6 +483,8 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
     faq,
     /** The areas of the forum (F-94). */
     forums,
+    /** The chat channels (F-98). */
+    channels,
     offers,
     tips: tipsOf(tips, offers.currency),
   };
@@ -686,6 +692,7 @@ export function fanViewOf(
     products: products.length,
     faq: loaded.faq.length,
     forums: loaded.forums,
+    channels: loaded.channels,
   };
   const sections = loaded.sections
     .filter((section) => isVisibleForFans(section, content))
@@ -731,6 +738,8 @@ export function fanViewOf(
           ];
         case 'forum':
           return [{ kind: 'forum', forums: loaded.forums }];
+        case 'channels':
+          return [{ kind: 'channels', channels: loaded.channels }];
         default:
           return [];
       }

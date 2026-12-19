@@ -39,7 +39,7 @@ import {
   type PageSection,
 } from './page';
 
-const empty = { about: '', tiers: 0, posts: 0, products: 0, faq: 0, forums: 0 };
+const empty = { about: '', tiers: 0, posts: 0, products: 0, faq: 0, forums: 0, channels: 0 };
 
 describe('sections of the page', () => {
   it('knows the sections of the template in their default order', () => {
@@ -51,6 +51,7 @@ describe('sections of the page', () => {
       'tips',
       'courses',
       'forum',
+      'channels',
       'events',
       'faq',
     ]);
@@ -74,6 +75,7 @@ describe('sections of the page', () => {
       'shop',
       'tips',
       'forum',
+      'channels',
       'faq',
     ]);
   });
@@ -88,6 +90,7 @@ describe('sections of the page', () => {
       'shop',
       'courses',
       'forum',
+      'channels',
       'events',
       'faq',
     ]);
@@ -99,6 +102,7 @@ describe('sections of the page', () => {
       'tips',
       'courses',
       'forum',
+      'channels',
       'events',
       'faq',
     ]);
@@ -264,6 +268,8 @@ describe('what fans see', () => {
     expect(isVisibleForFans('courses', { ...empty, tiers: 3 })).toBe(false);
     expect(isVisibleForFans('forum', empty)).toBe(false);
     expect(isVisibleForFans('forum', { ...empty, forums: 1 })).toBe(true);
+    expect(isVisibleForFans('channels', empty)).toBe(false);
+    expect(isVisibleForFans('channels', { ...empty, channels: 1 })).toBe(true);
   });
 
   it('shows the FAQ once it has a question, and «Termine» never (F-05)', () => {

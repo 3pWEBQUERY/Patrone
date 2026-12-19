@@ -13,6 +13,7 @@ import type { OAuthClients } from '../src/auth/oauth.js';
 import type { DataExportJobs } from '../src/data-export-jobs.js';
 import type { EmailOutbox } from '../src/email-outbox.js';
 import type { InboxEvents } from '../src/inbox-events.js';
+import type { ChannelEvents } from '../src/channel-events.js';
 import type { ForumMailJobs } from '../src/forum-mail-jobs.js';
 import type { InboxJobs } from '../src/inbox-jobs.js';
 import type { MediaJobs } from '../src/media-jobs.js';
@@ -244,6 +245,9 @@ export async function createTestApp(
     inboxEvents?: InboxEvents;
     inboxRecheckMs?: number;
     inboxLifetimeMs?: number;
+    channelEvents?: ChannelEvents;
+    channelRecheckMs?: number;
+    channelLifetimeMs?: number;
     /** The payment provider; without one the app has none, whatever the .env says. */
     provider?: PaymentProvider | null;
     now?: () => Date;
@@ -302,6 +306,9 @@ export async function createTestApp(
     ...(options.inboxEvents ? { inboxEvents: options.inboxEvents } : {}),
     ...(options.inboxRecheckMs ? { inboxRecheckMs: options.inboxRecheckMs } : {}),
     ...(options.inboxLifetimeMs ? { inboxLifetimeMs: options.inboxLifetimeMs } : {}),
+    ...(options.channelEvents ? { channelEvents: options.channelEvents } : {}),
+    ...(options.channelRecheckMs ? { channelRecheckMs: options.channelRecheckMs } : {}),
+    ...(options.channelLifetimeMs ? { channelLifetimeMs: options.channelLifetimeMs } : {}),
     ...(options.streamAlertEvents ? { streamAlertEvents: options.streamAlertEvents } : {}),
     ...(options.streamRecheckMs ? { streamRecheckMs: options.streamRecheckMs } : {}),
     ...(options.streamLifetimeMs ? { streamLifetimeMs: options.streamLifetimeMs } : {}),

@@ -7,6 +7,7 @@ export {
   type AccessResult,
   type BatchResolver,
   type BatchResolvers,
+  type ChannelRights,
   type ConversationSide,
   type ForumRights,
   type MediaFileRef,
@@ -38,6 +39,12 @@ export {
   paidTierIdsOf,
   type ForumGates,
 } from './forum.js';
+export {
+  channelBatchResolvers,
+  channelGatesOf,
+  channelResolvers,
+  type ChannelGates,
+} from './channels.js';
 export { createPlatformAccess, type PlatformAccessDeps } from './platform.js';
 export {
   offerResolvers,

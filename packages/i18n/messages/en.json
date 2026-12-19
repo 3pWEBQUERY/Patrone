@@ -109,6 +109,8 @@
       "inboxText": "Fans write to you directly, also for a fee.",
       "forumName": "Forum",
       "forumText": "A forum of your own for your community.",
+      "channelsName": "Channels",
+      "channelsText": "Chat channels with threads for your community.",
       "laterText": "{text} We will switch it on as soon as it is available.",
       "later": "Coming later",
       "adultOnly": "From 18",
@@ -537,6 +539,7 @@
       "tips": "Tips",
       "courses": "Courses",
       "forum": "Forum",
+      "channels": "Channels",
       "events": "Events",
       "faq": "FAQ"
     },
@@ -3802,14 +3805,16 @@
         "uploads": "Uploads",
         "post_mailings": "Send post emails",
         "broadcasts": "Send broadcasts",
-        "forum": "Write in the forum"
+        "forum": "Write in the forum",
+        "channels": "Write in channels"
       },
       "description": {
         "creator_signup": "Switched off, nobody can open a new page. Existing pages keep running.",
         "uploads": "Switched off, Aera takes no new files.",
         "post_mailings": "Switched off, new post emails wait and go out once the switch is on again.",
         "broadcasts": "Switched off, new broadcasts wait and go out once the switch is on again.",
-        "forum": "Switched off, nobody can start a topic, answer or vote. What is in the forum stays readable."
+        "forum": "Switched off, nobody can start a topic, answer or vote. What is in the forum stays readable.",
+        "channels": "Switched off, nobody can write in channels. What is in the channels stays readable."
       },
       "changedAt": "Changed on {date}",
       "turnOff": "Switch “{name}” off",
@@ -4026,7 +4031,8 @@
         "origins": "While you consent to the measurement: the channel through which you came to a page before a purchase or a membership.",
         "exports": "Your earlier exports.",
         "comments": "Your comments with their post and page, deleted ones without their text, and the posts you gave a heart.",
-        "forum": "Your topics and answers in forums with their area and page, deleted ones without their text, your votes and your votes in forum polls."
+        "forum": "Your topics and answers in forums with their area and page, deleted ones without their text, your votes and your votes in forum polls.",
+        "channels": "Your messages in channels with their channel and page, deleted ones without their text, and how far you read each channel."
       },
       "times": "Times are in UTC (ISO 8601). Post titles and product names appear only where you may still see them.",
       "notIncluded": "Not included: notes a page’s team keeps about you, whether it blocked you in the inbox, who in the team wrote a message, and who in the moderation decided."
@@ -4791,7 +4797,8 @@
     "tabs": {
       "label": "Community",
       "forum": "Forum",
-      "inbox": "Inbox"
+      "inbox": "Inbox",
+      "channels": "Channels"
     },
     "errors": {
       "forum_name_empty": "Give the area a name.",
@@ -5144,5 +5151,111 @@
     "newPost": "New post: “{title}”",
     "broadcast": "{page} sent you a message",
     "inboxAnswer": "{page} answered you in the inbox"
+  },
+  "channels": {
+    "list": "Channels",
+    "locked": "Members only",
+    "news": "New messages",
+    "addChannel": "Add channel",
+    "editChannel": "Edit {name}",
+    "moveUp": "Move {name} up",
+    "moveDown": "Move {name} down",
+    "moved": "{name} is now channel {position} of {count}.",
+    "none": "There are no channels here yet.",
+    "noneStudio": "No channels yet. Add the first one, for example “General”.",
+    "loading": "Loading the channels …",
+    "loadingMessages": "Loading the messages …",
+    "empty": "No messages yet. Write the first one.",
+    "emptyRead": "No messages yet.",
+    "older": "Load older messages",
+    "previewNote": "The preview does not show the channels. On your page you see them as your team sees them; you manage channels in the studio under “Community”.",
+    "signInAction": "Sign in",
+    "joinAction": "Become a member",
+    "refusal": {
+      "sign_in_required": "Sign in to read this channel.",
+      "no_entitlement": "Only members read this channel."
+    },
+    "writeRefusal": {
+      "sign_in_required": "Sign in to join the conversation.",
+      "no_entitlement": "Only some members write in this channel."
+    },
+    "restraint": {
+      "blocked": "The page has blocked you. You can still read the channels but no longer write.",
+      "muted": "You are muted until {date}. You can still read."
+    },
+    "composer": {
+      "label": "Message to {name}",
+      "threadLabel": "Answer in the thread",
+      "send": "Send",
+      "count": "{length} of {max} characters"
+    },
+    "message": {
+      "creator": "Creator",
+      "gone": "Deleted account",
+      "edited": "edited",
+      "removed": "This message was deleted.",
+      "reply": "Answer",
+      "replyLabel": "Answer the message by {name} in its thread",
+      "replies": "{count, plural, one {# answer} other {# answers}}",
+      "edit": "Edit",
+      "editLabel": "Edit your message",
+      "editField": "Edit message",
+      "save": "Save",
+      "saved": "Message saved.",
+      "delete": "Delete",
+      "deleteLabel": "Delete your message",
+      "deleteTitle": "Delete this message?",
+      "deleteText": "The message disappears for everyone. Answers in its thread stay.",
+      "deleteConfirm": "Delete message",
+      "deleted": "Message deleted.",
+      "arrived": "New message by {name}"
+    },
+    "thread": {
+      "title": "Thread",
+      "close": "Close thread",
+      "more": "Load more answers",
+      "empty": "No answers yet.",
+      "gone": "This thread no longer exists."
+    },
+    "dialog": {
+      "newTitle": "Add channel",
+      "editTitle": "Edit channel",
+      "name": "Name",
+      "description": "Description (optional)",
+      "read": "Who may read?",
+      "write": "Who may write?",
+      "create": "Add channel",
+      "save": "Save",
+      "created": "Channel added.",
+      "saved": "Channel saved.",
+      "delete": "Delete channel",
+      "deleteTitle": "Delete this channel?",
+      "deleteText": "The channel disappears. Only a channel without messages can be deleted.",
+      "deleteConfirm": "Delete channel",
+      "deleted": "Channel deleted."
+    },
+    "errors": {
+      "channel_name_empty": "Give the channel a name.",
+      "channel_name_too_long": "The name is too long. At most {max} characters.",
+      "channel_description_too_long": "The description is too long. At most {max} characters.",
+      "channel_tiers_missing": "Choose at least one tier.",
+      "channel_tier_unknown": "This tier no longer exists. Choose another one.",
+      "channel_tiers_unexpected": "You choose tiers only for “Some tiers”.",
+      "channel_wider_than_read": "Only people who may read may write.",
+      "channel_no_paid_tier": "Add a paid tier first.",
+      "channels_full": "No more channels. At most {max}.",
+      "channel_not_empty": "The channel has messages. Only an empty channel can be deleted.",
+      "channel_order_invalid": "The channels have changed meanwhile. Reload the page.",
+      "channel_blocked": "The page has blocked you. You can still read but no longer write.",
+      "channel_muted": "You are muted. You can still read.",
+      "message_empty": "Write something first.",
+      "message_too_long": "The message is too long. At most {max} characters.",
+      "message_parent_answer": "An answer in a thread cannot be answered further.",
+      "message_parent_deleted": "This message was deleted. Its thread takes no more answers.",
+      "switched_off": "Nobody can write in the channels right now. Try again later.",
+      "no_access": "You may not write here."
+    },
+    "editNote": "You add channels in the studio under “Community”. On the page they are under the tab “Channels”.",
+    "editAction": "Open the channels in the studio"
   }
 }

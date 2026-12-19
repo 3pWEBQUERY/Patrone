@@ -8,6 +8,7 @@ import {
   addressProblem,
   areaChoices,
   AREAS,
+  ONBOARDING_AREAS,
   areasOn,
   canOpenStep,
   checkTierPrice,
@@ -203,9 +204,10 @@ const typesBody = z.object({
   continue: continueFlag,
 });
 
+// Step 3 shows the areas of the template only (ONBOARDING_AREAS).
 const areasBody = z.object({
-  on: z.array(z.enum(AREAS)).max(AREAS.length),
-  off: z.array(z.enum(AREAS)).max(AREAS.length),
+  on: z.array(z.enum(ONBOARDING_AREAS)).max(ONBOARDING_AREAS.length),
+  off: z.array(z.enum(ONBOARDING_AREAS)).max(ONBOARDING_AREAS.length),
   continue: continueFlag,
 });
 

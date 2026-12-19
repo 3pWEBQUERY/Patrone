@@ -1,0 +1,1035 @@
+import { z } from 'zod';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import type { FastifyRequest } from 'fastify';
+import type { WebSocket } from '@fastify/websocket';
+import type { ApiConfig } from '@aera/config';
+import { isUuid, type Database, type TenantDb } from '@aera/db';
+import {
+  CHANNEL_DESCRIPTION_MAX_LENGTH,
+  CHANNEL_NAME_MAX_LENGTH,
+  CHANNELS_MAX,
+  FORUM_AUDIENCES,
+  MESSAGE_MAX_LENGTH,
+  MESSAGES_PAGE_SIZE,
+  THREAD_PAGE_SIZE,
+  channelAccessProblem,
+  channelDescriptionProblem,
+  channelNameProblem,
+  hasNews,
+  isChannelLocked,
+  messageProblem,
+  normalizeChannelDescription,
+  normalizeChannelName,
+  normalizeMessage,
+  showsDeleted,
+  type ChannelAccess,
+  type ForumAudience,
+  type Viewer,
+} from '@aera/domain';
+import { viewerFor, type AccessResult, type ChannelRights } from '@aera/access';
+import type { Limiter } from '../auth/limiter.js';
+import { isPlatformOrigin, sessionStillActive, viewerOf } from '../auth/session.js';
+import { ApiError, TooManyAttemptsError } from '../errors.js';
+import type { ChannelChanged, ChannelEvents } from '../channel-events.js';
+import { followLive } from '../inbox-follow.js';
+import { notFound } from '../page-view.js';
+import { requireSwitchOn } from '../switches.js';
+
+/**
+ * Chat channels (BAUPLAN §31 part 7a, F-98, C-1 to C-3).
+ *
+ * - The team keeps a page's channels in the studio: their name, a line of
+ *   description and who may read and write, as the areas of the forum. A
+ *   channel goes only while nobody wrote in it.
+ * - Fans read the channels the one access check opens to them; a locked
+ *   channel shows its name with a lock and no message (F-98 point 2).
+ *   Messages come newest last, a page of MESSAGES_PAGE_SIZE at a time; each
+ *   may start a thread of answers, one level deep.
+ * - Whoever may write sends a message or answers in a thread, edits their
+ *   own («bearbeitet») and deletes it. A deleted message stays as a line
+ *   where its thread has answers, and goes otherwise. The page's block and
+ *   a mute in its forum hold here too (F-98 point 4).
+ * - What a signed-in person read is kept per channel; a channel with news
+ *   since shows a dot.
+ * - A socket tells an open page which message changed, as it happens; the
+ *   page reads it again through the access check. Only ids go over it.
+ */
+
+export interface ChannelRouteDeps {
+  config: ApiConfig;
+  db: Database;
+  limiter: Limiter;
+  channelEvents: ChannelEvents;
+  /** CHANNEL_RECHECK_MS; tests shorten it. */
+  recheckMs: number;
+  /** CHANNEL_LIFETIME_MS; tests shorten it. */
+  lifetimeMs: number;
+  now: () => Date;
+}
+
+/** Between two pings and two looks at the session; the heartbeat. */
+export const CHANNEL_RECHECK_MS = 30_000;
+/** A socket stands this long; the page then opens a new one. */
+export const CHANNEL_LIFETIME_MS = 30 * 60_000;
+/** Tabs of one person, or one address signed out, on one page at a time. */
+export const MAX_CHANNEL_SOCKETS = 10;
+/** Too many tabs listen. */
+export const CLOSE_TOO_MANY = 4429;
+
+const MINUTE_SECONDS = 60;
+
+const creatorParams = z.object({ creatorId: z.string() });
+const channelParams = creatorParams.extend({ channelId: z.string() });
+const messageParams = channelParams.extend({ messageId: z.string() });
+
+const gateView = z.object({
+  audience: z.enum(FORUM_AUDIENCES),
+  /** The paid tiers of the audience «tiers»; empty otherwise. */
+  tierIds: z.array(z.string()),
+});
+
+const accessView = z.object({ read: gateView, write: gateView });
+
+const studioChannelView = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  access: accessView,
+  /** Not everyone may read it: shown with a lock. */
+  locked: z.boolean(),
+  /** Messages and answers written in it, deleted ones too: while any, it stays. */
+  messages: z.number().int(),
+});
+
+const channelBody = z.object({
+  name: z.string().max(CHANNEL_NAME_MAX_LENGTH * 4),
+  description: z.string().max(CHANNEL_DESCRIPTION_MAX_LENGTH * 4),
+  access: accessView,
+});
+
+/** Why a viewer may not do something; null where they may. */
+const refusal = z.enum(['sign_in_required', 'no_entitlement']).nullable();
+
+const fanChannelView = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  locked: z.boolean(),
+  read: refusal,
+  write: refusal,
+  /** Something new since the person last read it; false signed out or locked. */
+  news: z.boolean(),
+});
+
+const restraintView = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('blocked') }),
+  z.object({ kind: z.literal('muted'), until: z.date() }),
+]);
+
+const channelsView = z.object({
+  channels: z.array(fanChannelView),
+  me: z.object({
+    signedIn: z.boolean(),
+    team: z.boolean(),
+    /** What keeps this person from writing (F-98 point 4); null for the free. */
+    restraint: restraintView.nullable(),
+    /** A fan names themselves before writing; null without a name. */
+    displayName: z.string().nullable(),
+  }),
+  limits: z.object({ messageMaxLength: z.number().int() }),
+});
+
+const messageView = z.object({
+  id: z.string(),
+  channelId: z.string(),
+  /** The message whose thread it answers; null in the channel. */
+  parentId: z.string().nullable(),
+  author: z.object({
+    /** The page's name for the team; null once deleted. */
+    name: z.string().nullable(),
+    creator: z.boolean(),
+  }),
+  /** Null once deleted. */
+  body: z.string().nullable(),
+  createdAt: z.date(),
+  editedAt: z.date().nullable(),
+  removed: z.boolean(),
+  replyCount: z.number().int(),
+  lastReplyAt: z.date().nullable(),
+  mine: z.boolean(),
+  canEdit: z.boolean(),
+  canDelete: z.boolean(),
+  /** Whoever may write in the channel answers a message that is not deleted. */
+  canReply: z.boolean(),
+});
+
+const messagesView = z.object({
+  /** Oldest first; the page before them with `before` set to the first one's id. */
+  messages: z.array(messageView),
+  more: z.boolean(),
+});
+
+const threadView = z.object({
+  head: messageView,
+  /** Oldest first; the next ones with `after` set to the last one's id. */
+  replies: z.array(messageView),
+  more: z.boolean(),
+});
+
+const newMessage = z.object({
+  body: z.string().max(MESSAGE_MAX_LENGTH * 4),
+  parentId: z.string().nullable().default(null),
+});
+
+const editedMessage = z.object({ body: z.string().max(MESSAGE_MAX_LENGTH * 4) });
+
+const MESSAGE_SELECT = {
+  id: true,
+  channelId: true,
+  parentId: true,
+  authorId: true,
+  asCreator: true,
+  body: true,
+  replyCount: true,
+  lastReplyAt: true,
+  editedAt: true,
+  removedAt: true,
+  createdAt: true,
+  author: { select: { displayName: true } },
+} as const;
+
+interface MessageRow {
+  readonly id: string;
+  readonly channelId: string;
+  readonly parentId: string | null;
+  readonly authorId: string;
+  readonly asCreator: boolean;
+  readonly body: string | null;
+  readonly replyCount: number;
+  readonly lastReplyAt: Date | null;
+  readonly editedAt: Date | null;
+  readonly removedAt: Date | null;
+  readonly createdAt: Date;
+  readonly author: { readonly displayName: string | null };
+}
+
+const CHANNEL_SELECT = {
+  id: true,
+  name: true,
+  description: true,
+  readAudience: true,
+  readTierIds: true,
+  writeAudience: true,
+  writeTierIds: true,
+  lastMessageAt: true,
+} as const;
+
+interface ChannelRow {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly readAudience: ForumAudience;
+  readonly readTierIds: string[];
+  readonly writeAudience: ForumAudience;
+  readonly writeTierIds: string[];
+  readonly lastMessageAt: Date | null;
+}
+
+function accessOf(row: ChannelRow): z.infer<typeof accessView> & ChannelAccess {
+  return {
+    read: { audience: row.readAudience, tierIds: row.readTierIds },
+    write: { audience: row.writeAudience, tierIds: row.writeTierIds },
+  };
+}
+
+function refusalOf(result: AccessResult): 'sign_in_required' | 'no_entitlement' | null {
+  if (result.allowed) return null;
+  return result.reason === 'sign_in_required' ? 'sign_in_required' : 'no_entitlement';
+}
+
+/** The messages after (or before) one, by time and then id. */
+function beyond(cursor: { createdAt: Date; id: string }, direction: 'lt' | 'gt') {
+  return {
+    OR: [
+      { createdAt: { [direction]: cursor.createdAt } },
+      { createdAt: cursor.createdAt, id: { [direction]: cursor.id } },
+    ],
+  };
+}
+
+export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app, deps) => {
+  const { config, db, limiter, channelEvents, recheckMs, lifetimeMs, now } = deps;
+  const conflict = (code: string, message: string) => new ApiError(409, code, message);
+  const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
+  const open = new Map<string, number>();
+
+  /** The creator's data, for its team only; anyone else finds nothing. */
+  async function teamOf(request: FastifyRequest, creatorId: string): Promise<TenantDb> {
+    if (!isUuid(creatorId)) throw notFound();
+    const role = await app.access.actsFor(viewerFor(viewerOf(request)), creatorId);
+    if (role === null) throw notFound();
+    return db.forCreator(creatorId);
+  }
+
+  /** Who reads: signed in or not, and whether on the page's team. */
+  async function readerOf(request: FastifyRequest, creatorId: string) {
+    if (!isUuid(creatorId)) throw notFound();
+    const viewer = viewerFor(request.viewer);
+    const userId = viewer.kind === 'user' ? viewer.userId : null;
+    const team = userId !== null && (await app.access.actsFor(viewer, creatorId)) !== null;
+    return { viewer, userId, team, tenant: db.forCreator(creatorId) };
+  }
+
+  type Reader = Awaited<ReturnType<typeof readerOf>>;
+
+  function signedIn(reader: Reader): string {
+    if (reader.userId === null) throw new ApiError(401, 'unauthenticated', 'Sign in first');
+    return reader.userId;
+  }
+
+  /** The rights of this reader in each of these channels; channels not there are left out. */
+  async function rightsIn(
+    reader: Reader,
+    creatorId: string,
+    channelIds: readonly string[],
+  ): Promise<Map<string, ChannelRights>> {
+    const answers = await app.access.channelRights(reader.viewer, creatorId, channelIds);
+    return new Map(
+      [...answers].filter(
+        ([, rights]) => rights.read.allowed || rights.read.reason !== 'not_found',
+      ),
+    );
+  }
+
+  /** The rights in one channel; 404 where it is not there for this reader. */
+  async function rightsOf(reader: Reader, creatorId: string, channelId: string) {
+    if (!isUuid(channelId)) throw notFound();
+    const rights = (await rightsIn(reader, creatorId, [channelId])).get(channelId);
+    if (rights === undefined) throw notFound();
+    return rights;
+  }
+
+  /** Refuses what the access check refused, as the client should tell it. */
+  function require(result: AccessResult): void {
+    if (result.allowed) return;
+    if (result.reason === 'sign_in_required') {
+      throw new ApiError(401, 'unauthenticated', 'Sign in first');
+    }
+    if (result.reason === 'no_entitlement') {
+      throw new ApiError(403, 'no_access', 'No access to this channel');
+    }
+    throw notFound();
+  }
+
+  /** Who may write here: neither kept out (F-98 point 4) nor refused by the channel's rules. */
+  function requireWrite(rights: ChannelRights): void {
+    const { restraint } = rights;
+    if (restraint?.kind === 'blocked') {
+      throw new ApiError(403, 'channel_blocked', 'The page has blocked you from writing');
+    }
+    if (restraint?.kind === 'muted') {
+      throw new ApiError(403, 'channel_muted', 'You are muted on this page for now');
+    }
+    require(rights.write);
+  }
+
+  /** A fan is named before writing; the team writes under the page's name. */
+  async function writerName(reader: Reader, userId: string): Promise<void> {
+    if (reader.team) return;
+    if ((await db.accounts.displayNameOf(userId)) === null) {
+      throw conflict('display_name_missing', 'Choose a display name first');
+    }
+  }
+
+  async function pageName(tenant: TenantDb, creatorId: string): Promise<string | null> {
+    const page = await tenant.page.findUnique({ where: { creatorId }, select: { name: true } });
+    return page?.name ?? null;
+  }
+
+  function viewOf(
+    reader: Reader,
+    row: MessageRow,
+    rights: ChannelRights,
+    page: string | null,
+  ): z.infer<typeof messageView> {
+    const removed = row.removedAt !== null;
+    const mine = reader.userId !== null && row.authorId === reader.userId;
+    const writes = rights.write.allowed;
+    return {
+      id: row.id,
+      channelId: row.channelId,
+      parentId: row.parentId,
+      author: {
+        name: removed ? null : row.asCreator ? page : row.author.displayName,
+        creator: row.asCreator,
+      },
+      body: removed ? null : row.body,
+      createdAt: row.createdAt,
+      editedAt: removed ? null : row.editedAt,
+      removed,
+      replyCount: row.replyCount,
+      lastReplyAt: row.lastReplyAt,
+      mine,
+      canEdit: mine && !removed && writes,
+      canDelete: mine && !removed,
+      canReply: row.parentId === null && !removed && writes,
+    };
+  }
+
+  /** A message of this channel the reader may read; 404 for any other. */
+  async function messageOf(reader: Reader, channelId: string, messageId: string) {
+    if (!isUuid(messageId)) throw notFound();
+    const row = await reader.tenant.chatMessage.findFirst({
+      where: { id: messageId, channelId },
+      select: MESSAGE_SELECT,
+    });
+    if (row === null) throw notFound();
+    return row;
+  }
+
+  /** Tells every open page; a lost word only costs the page a refresh. */
+  async function tell(request: FastifyRequest, event: ChannelChanged): Promise<void> {
+    try {
+      await channelEvents.say(event);
+    } catch (error) {
+      request.log.warn({ err: error, messageId: event.messageId }, 'channel event not sent');
+    }
+  }
+
+  /** Marks the channel read by this person up to `at`; never back. */
+  async function markRead(
+    tenant: TenantDb,
+    creatorId: string,
+    channelId: string,
+    userId: string,
+    at: Date,
+  ): Promise<void> {
+    await tenant.chatRead.upsert({
+      where: { channelId_userId: { channelId, userId } },
+      create: { creatorId, channelId, userId, readAt: at },
+      update: { readAt: at },
+    });
+  }
+
+  // ── The studio: channels ───────────────────────────────────────────
+
+  async function studioChannels(tenant: TenantDb) {
+    const rows = await tenant.chatChannel.findMany({
+      orderBy: [{ position: 'asc' }, { id: 'asc' }],
+      select: { ...CHANNEL_SELECT, _count: { select: { messages: true } } },
+    });
+    return rows.map((row) => studioView(row, row._count.messages));
+  }
+
+  function studioView(row: ChannelRow, messages: number): z.infer<typeof studioChannelView> {
+    const access = accessOf(row);
+    return {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      access,
+      locked: isChannelLocked(access),
+      messages,
+    };
+  }
+
+  /** Checks a channel as sent; the tiers a channel already names may stay in the trash. */
+  async function checkedChannel(
+    tenant: TenantDb,
+    body: z.infer<typeof channelBody>,
+    kept: string[],
+  ) {
+    const name = channelNameProblem(body.name);
+    if (name !== null) throw unprocessable(`channel_name_${name}`, 'Check the name');
+    const description = channelDescriptionProblem(body.description);
+    if (description !== null) {
+      throw unprocessable(`channel_description_${description}`, 'Check the description');
+    }
+    const live = await tenant.tier.findMany({ where: { kind: 'paid' }, select: { id: true } });
+    const paid = [...new Set([...live.map((tier) => tier.id), ...kept])];
+    const problem = channelAccessProblem(body.access, paid);
+    if (problem !== null) {
+      throw unprocessable(`channel_${problem}`, 'Check who may read and write');
+    }
+    return {
+      name: normalizeChannelName(body.name),
+      description: normalizeChannelDescription(body.description),
+      readAudience: body.access.read.audience,
+      readTierIds: body.access.read.tierIds,
+      writeAudience: body.access.write.audience,
+      writeTierIds: body.access.write.tierIds,
+    };
+  }
+
+  app.get(
+    '/v1/creators/:creatorId/studio/channels',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'The chat channels with who may read and write (C-1, F-98)',
+        params: creatorParams,
+        response: { 200: z.object({ channels: z.array(studioChannelView) }) },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const tenant = await teamOf(request, request.params.creatorId);
+      return { channels: await studioChannels(tenant) };
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/studio/channels',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Adds a channel at the end of the list (C-1)',
+        params: creatorParams,
+        body: channelBody,
+        response: { 201: studioChannelView },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const data = await checkedChannel(tenant, request.body, []);
+      const created = await tenant.transaction(async (tx) => {
+        const rows = await tx.chatChannel.findMany({
+          orderBy: { position: 'desc' },
+          select: { position: true },
+        });
+        if (rows.length >= CHANNELS_MAX) {
+          throw conflict('channels_full', 'The page has as many channels as it may');
+        }
+        return tx.chatChannel.create({
+          data: { creatorId, position: (rows[0]?.position ?? -1) + 1, ...data },
+          select: CHANNEL_SELECT,
+        });
+      });
+      return reply.code(201).send(studioView(created, 0));
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/studio/channels/order',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Puts the channels in this order; every channel once',
+        params: creatorParams,
+        body: z.object({ channelIds: z.array(z.string()).max(CHANNELS_MAX * 2) }),
+        response: { 200: z.object({ channels: z.array(studioChannelView) }) },
+      },
+    },
+    async (request) => {
+      const { creatorId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const { channelIds } = request.body;
+      await tenant.transaction(async (tx) => {
+        const rows = await tx.chatChannel.findMany({ select: { id: true } });
+        const have = new Set(rows.map((row) => row.id));
+        if (
+          channelIds.length !== have.size ||
+          new Set(channelIds).size !== channelIds.length ||
+          !channelIds.every((id) => have.has(id))
+        ) {
+          throw unprocessable('channel_order_invalid', 'Name every channel once');
+        }
+        for (const [position, id] of channelIds.entries()) {
+          await tx.chatChannel.update({ where: { id }, data: { position } });
+        }
+      });
+      return { channels: await studioChannels(tenant) };
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/studio/channels/:channelId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Changes a channel: its name, description and who may read and write',
+        params: channelParams,
+        body: channelBody,
+        response: { 200: studioChannelView },
+      },
+    },
+    async (request) => {
+      const { creatorId, channelId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      if (!isUuid(channelId)) throw notFound();
+      const found = await tenant.chatChannel.findUnique({
+        where: { id: channelId },
+        select: CHANNEL_SELECT,
+      });
+      if (found === null) throw notFound();
+      const data = await checkedChannel(tenant, request.body, [
+        ...found.readTierIds,
+        ...found.writeTierIds,
+      ]);
+      const saved = await tenant.chatChannel.update({
+        where: { id: channelId },
+        data,
+        select: { ...CHANNEL_SELECT, _count: { select: { messages: true } } },
+      });
+      return studioView(saved, saved._count.messages);
+    },
+  );
+
+  app.delete(
+    '/v1/creators/:creatorId/studio/channels/:channelId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Deletes a channel nobody wrote in',
+        params: channelParams,
+        response: { 204: z.null().describe('No content') },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, channelId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      if (!isUuid(channelId)) throw notFound();
+      await tenant.transaction(async (tx) => {
+        const found = await tx.chatChannel.findUnique({
+          where: { id: channelId },
+          select: { id: true, _count: { select: { messages: true } } },
+        });
+        if (found === null) throw notFound();
+        // Messages, deleted ones too, stay with their channel.
+        if (found._count.messages > 0) {
+          throw conflict('channel_not_empty', 'Only a channel without messages can be deleted');
+        }
+        await tx.chatChannel.delete({ where: { id: channelId } });
+      });
+      return reply.code(204).send(null);
+    },
+  );
+
+  // ── Fans: channels and messages ────────────────────────────────────
+
+  app.get(
+    '/v1/creators/:creatorId/channels',
+    {
+      config: { auth: 'public', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'The channels this viewer sees, what they may do in each, and news (C-1)',
+        params: creatorParams,
+        response: { 200: channelsView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const rows = await reader.tenant.chatChannel.findMany({
+        orderBy: [{ position: 'asc' }, { id: 'asc' }],
+        select: CHANNEL_SELECT,
+      });
+      const [rights, reads, displayName] = await Promise.all([
+        rightsIn(
+          reader,
+          creatorId,
+          rows.map((row) => row.id),
+        ),
+        reader.userId === null
+          ? Promise.resolve([])
+          : reader.tenant.chatRead.findMany({
+              where: { userId: reader.userId },
+              select: { channelId: true, readAt: true },
+            }),
+        reader.userId === null ? Promise.resolve(null) : db.accounts.displayNameOf(reader.userId),
+      ]);
+      const readAt = new Map(reads.map((row) => [row.channelId, row.readAt]));
+      const restraint =
+        [...rights.values()].find((found) => found.restraint !== null)?.restraint ?? null;
+      return {
+        channels: rows.flatMap((row) => {
+          const found = rights.get(row.id);
+          if (found === undefined) return [];
+          return [
+            {
+              id: row.id,
+              name: row.name,
+              description: row.description,
+              locked: isChannelLocked(accessOf(row)),
+              read: refusalOf(found.read),
+              write: refusalOf(found.write),
+              news:
+                reader.userId !== null &&
+                found.read.allowed &&
+                hasNews(row.lastMessageAt, readAt.get(row.id) ?? null),
+            },
+          ];
+        }),
+        me: { signedIn: reader.userId !== null, team: reader.team, restraint, displayName },
+        limits: { messageMaxLength: MESSAGE_MAX_LENGTH },
+      };
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/channels/:channelId/messages',
+    {
+      config: { auth: 'public', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'The newest messages of a channel, or those before one (C-2)',
+        params: channelParams,
+        querystring: z.object({ before: z.string().optional() }),
+        response: { 200: messagesView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId, channelId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const rights = await rightsOf(reader, creatorId, channelId);
+      require(rights.read);
+      const { before } = request.query;
+      const cursor = before === undefined ? null : await messageOf(reader, channelId, before);
+      const rows = await reader.tenant.chatMessage.findMany({
+        where: {
+          channelId,
+          parentId: null,
+          // A deleted message stays as a line only where its thread has answers.
+          OR: [{ removedAt: null }, { replyCount: { gt: 0 } }],
+          ...(cursor === null ? {} : { AND: [beyond(cursor, 'lt')] }),
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: MESSAGES_PAGE_SIZE + 1,
+        select: MESSAGE_SELECT,
+      });
+      const page = await pageName(reader.tenant, creatorId);
+      const shown = rows.slice(0, MESSAGES_PAGE_SIZE).reverse();
+      return {
+        messages: shown.map((row) => viewOf(reader, row, rights, page)),
+        more: rows.length > MESSAGES_PAGE_SIZE,
+      };
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/channels/:channelId/messages/:messageId',
+    {
+      config: { auth: 'public', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'One message, as an open page reads it again when told it changed',
+        params: messageParams,
+        response: { 200: messageView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId, channelId, messageId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const rights = await rightsOf(reader, creatorId, channelId);
+      require(rights.read);
+      const row = await messageOf(reader, channelId, messageId);
+      return viewOf(reader, row, rights, await pageName(reader.tenant, creatorId));
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/channels/:channelId/messages/:messageId/thread',
+    {
+      config: { auth: 'public', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'A message with the answers of its thread, oldest first (C-2, F-98 point 1)',
+        params: messageParams,
+        querystring: z.object({ after: z.string().optional() }),
+        response: { 200: threadView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId, channelId, messageId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const rights = await rightsOf(reader, creatorId, channelId);
+      require(rights.read);
+      const head = await messageOf(reader, channelId, messageId);
+      if (head.parentId !== null) throw notFound();
+      if (head.removedAt !== null && !showsDeleted(head)) throw notFound();
+      const { after } = request.query;
+      let cursor: { createdAt: Date; id: string } | null = null;
+      if (after !== undefined) {
+        const found = await messageOf(reader, channelId, after);
+        if (found.parentId !== head.id) throw notFound();
+        cursor = found;
+      }
+      const rows = await reader.tenant.chatMessage.findMany({
+        where: {
+          parentId: head.id,
+          removedAt: null,
+          ...(cursor === null ? {} : { AND: [beyond(cursor, 'gt')] }),
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: THREAD_PAGE_SIZE + 1,
+        select: MESSAGE_SELECT,
+      });
+      const page = await pageName(reader.tenant, creatorId);
+      return {
+        head: viewOf(reader, head, rights, page),
+        replies: rows.slice(0, THREAD_PAGE_SIZE).map((row) => viewOf(reader, row, rights, page)),
+        more: rows.length > THREAD_PAGE_SIZE,
+      };
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/channels/:channelId/messages',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Writes a message in the channel, or an answer in a thread (C-2)',
+        params: channelParams,
+        body: newMessage,
+        response: { 201: messageView },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, channelId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const rights = await rightsOf(reader, creatorId, channelId);
+      requireWrite(rights);
+      await requireSwitchOn(db, 'channels');
+      await writerName(reader, userId);
+      const problem = messageProblem(request.body.body);
+      if (problem !== null) throw unprocessable(`message_${problem}`, 'Check the message');
+      const { parentId } = request.body;
+      if (parentId !== null) {
+        const parent = await messageOf(reader, channelId, parentId);
+        if (parent.parentId !== null) {
+          throw unprocessable('message_parent_answer', 'Answer the message the thread starts with');
+        }
+        if (parent.removedAt !== null) {
+          throw conflict('message_parent_deleted', 'The message was deleted');
+        }
+      }
+      // Against floods: so many messages per minute, across the page's channels.
+      const counted = await limiter.hit(
+        `channel-message:${creatorId}:${userId}`,
+        config.channels.messagesPerUserPerMinute,
+        MINUTE_SECONDS,
+      );
+      if (!counted.allowed) throw new TooManyAttemptsError(counted.retryAfterSeconds);
+      const at = now();
+      const created = await reader.tenant.transaction(async (tx) => {
+        const message = await tx.chatMessage.create({
+          data: {
+            creatorId,
+            channelId,
+            parentId,
+            authorId: userId,
+            asCreator: reader.team,
+            body: normalizeMessage(request.body.body),
+            createdAt: at,
+          },
+          select: MESSAGE_SELECT,
+        });
+        // Whoever writes has read the channel up to their own message.
+        await tx.chatRead.upsert({
+          where: { channelId_userId: { channelId, userId } },
+          create: { creatorId, channelId, userId, readAt: at },
+          update: { readAt: at },
+        });
+        return message;
+      });
+      await tell(request, { creatorId, channelId, messageId: created.id, parentId });
+      const page = await pageName(reader.tenant, creatorId);
+      return reply.code(201).send(viewOf(reader, created, rights, page));
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/channels/:channelId/messages/:messageId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Edits one’s own message; it shows «bearbeitet»',
+        params: messageParams,
+        body: editedMessage,
+        response: { 200: messageView },
+      },
+    },
+    async (request) => {
+      const { creatorId, channelId, messageId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const rights = await rightsOf(reader, creatorId, channelId);
+      requireWrite(rights);
+      await requireSwitchOn(db, 'channels');
+      const found = await messageOf(reader, channelId, messageId);
+      if (found.authorId !== userId || found.removedAt !== null) throw notFound();
+      const problem = messageProblem(request.body.body);
+      if (problem !== null) throw unprocessable(`message_${problem}`, 'Check the message');
+      // Each edit is later than the one before and than the message itself.
+      const floor = Math.max(found.createdAt.getTime(), found.editedAt?.getTime() ?? 0) + 1;
+      const at = new Date(Math.max(now().getTime(), floor));
+      const saved = await reader.tenant.chatMessage.update({
+        where: { id: found.id },
+        data: { body: normalizeMessage(request.body.body), editedAt: at },
+        select: MESSAGE_SELECT,
+      });
+      await tell(request, {
+        creatorId,
+        channelId,
+        messageId: saved.id,
+        parentId: saved.parentId,
+      });
+      return viewOf(reader, saved, rights, await pageName(reader.tenant, creatorId));
+    },
+  );
+
+  app.delete(
+    '/v1/creators/:creatorId/channels/:channelId/messages/:messageId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Deletes one’s own message; with answers it stays as a line',
+        params: messageParams,
+        response: { 204: z.null().describe('No content') },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, channelId, messageId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      if (!isUuid(channelId) || !isUuid(messageId)) throw notFound();
+      // One's own message can go also once the channel is no longer open to one.
+      const found = await reader.tenant.chatMessage.findFirst({
+        where: { id: messageId, channelId, authorId: userId, removedAt: null },
+        select: { id: true, parentId: true },
+      });
+      if (found === null) throw notFound();
+      await reader.tenant.chatMessage.update({
+        where: { id: found.id },
+        data: { removedAt: now(), body: null },
+      });
+      await tell(request, { creatorId, channelId, messageId: found.id, parentId: found.parentId });
+      return reply.code(204).send(null);
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/channels/:channelId/read',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Marks the channel read up to now; the dot of news goes',
+        params: channelParams,
+        response: { 204: z.null().describe('No content') },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, channelId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const rights = await rightsOf(reader, creatorId, channelId);
+      require(rights.read);
+      await markRead(reader.tenant, creatorId, channelId, userId, now());
+      return reply.code(204).send(null);
+    },
+  );
+
+  // ── At once: the socket ────────────────────────────────────────────
+
+  app.route({
+    method: 'GET',
+    url: '/v1/creators/:creatorId/channels/live',
+    config: { auth: 'public', tenancy: { kind: 'creator' } },
+    schema: {
+      tags: ['Kanäle'],
+      summary: 'WebSocket: which message of the page’s channels changed, as it happens',
+      params: creatorParams,
+    },
+    async preHandler(request) {
+      if (!request.ws) return;
+      const origin = request.headers.origin;
+      if (origin === undefined || !isPlatformOrigin(origin, config)) {
+        throw new ApiError(403, 'origin_not_allowed', 'Request from another site');
+      }
+      if (!isUuid(request.params.creatorId)) throw notFound();
+    },
+    handler(_request, reply) {
+      reply.header('upgrade', 'websocket').header('cache-control', 'no-store');
+      throw new ApiError(426, 'upgrade_required', 'Open this as a WebSocket');
+    },
+    wsHandler(socket, request) {
+      const { creatorId } = request.params;
+      const viewer: Viewer = viewerFor(request.viewer);
+      const key =
+        viewer.kind === 'user'
+          ? `${creatorId}:user:${viewer.userId}`
+          : `${creatorId}:ip:${request.ip}`;
+      if (!admit(socket, key)) return;
+      const followed = followLive<ChannelChanged, LiveMessage>({
+        listen: (onChange) => channelEvents.listen(creatorId, onChange),
+        messageOf: async (event) => {
+          const rights = await app.access.channelRights(viewer, creatorId, [event.channelId]);
+          if (rights.get(event.channelId)?.read.allowed !== true) return null;
+          return {
+            type: 'message',
+            channelId: event.channelId,
+            messageId: event.messageId,
+            parentId: event.parentId,
+          };
+        },
+        ready: { type: 'ready' },
+        // Signed out, the rights of each message are looked at anew; signed
+        // in, the session must hold too.
+        stillOpen: async () =>
+          viewer.kind !== 'user' || (await sessionStillActive(db, config, request, now())),
+        send: (message) => socket.send(JSON.stringify(message)),
+        ping: () => socket.ping(),
+        close: (code) => socket.close(code),
+        recheckMs,
+        lifetimeMs,
+        onFailed: (error) =>
+          request.log.warn({ err: error }, 'channel socket closed; the page reads afresh'),
+      });
+      socket.on('close', () => followed.release());
+    },
+  });
+
+  /** Counts the socket against its person or address; false when there are too many. */
+  function admit(socket: WebSocket, key: string): boolean {
+    const tabs = (open.get(key) ?? 0) + 1;
+    open.set(key, tabs);
+    socket.on('close', () => {
+      const left = (open.get(key) ?? 1) - 1;
+      if (left === 0) open.delete(key);
+      else open.set(key, left);
+    });
+    // The page says nothing; whatever it sends is let go.
+    socket.on('message', () => undefined);
+    if (tabs > MAX_CHANNEL_SOCKETS) {
+      socket.close(CLOSE_TOO_MANY);
+      return false;
+    }
+    return true;
+  }
+};
+
+/** What an open page hears: ready, then which message changed. */
+export type LiveMessage =
+  | { readonly type: 'ready' }
+  | {
+      readonly type: 'message';
+      readonly channelId: string;
+      readonly messageId: string;
+      readonly parentId: string | null;
+    };

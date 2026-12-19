@@ -32,7 +32,7 @@ export type StudioArea = (typeof STUDIO_AREAS)[number];
 const SHOWN_WITH: Partial<Record<StudioArea, readonly Area[]>> = {
   content: ['posts', 'courses'],
   offers: ['membership', 'shop', 'tips'],
-  community: ['membership', 'inbox', 'forum'],
+  community: ['membership', 'inbox', 'forum', 'channels'],
   live: ['stream'],
   members: ['membership'],
 };
@@ -45,6 +45,7 @@ export const STUDIO_FEATURES: readonly Area[] = [
   'tips',
   'courses',
   'forum',
+  'channels',
   'inbox',
   'stream',
 ];

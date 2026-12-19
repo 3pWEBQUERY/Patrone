@@ -253,6 +253,7 @@ function Editor({
   const [studioArea, setStudioArea] = useState<StudioArea>(initialArea);
   // «Forenthema» in «Erstellen» asks the studio's forum for «Thema erstellen» (F-94).
   const [topicWanted, setTopicWanted] = useState(false);
+  const [channelsWanted, setChannelsWanted] = useState(false);
   const [studioPost, setStudioPost] = useState<EditedPost | null>(initialPost);
   // «Beitrag bearbeiten» holds changes not saved yet: leaving asks first (F-87).
   const editorDirty = useRef(false);
@@ -1765,6 +1766,8 @@ function Editor({
             payoutsSynced={payoutsSynced}
             startTopic={topicWanted}
             onTopicStarted={() => setTopicWanted(false)}
+            openChannels={channelsWanted}
+            onChannelsOpened={() => setChannelsWanted(false)}
           />
         ) : (
           <div
@@ -1930,6 +1933,15 @@ function Editor({
                           flushText();
                           setMode('studio');
                           goPlace('community', null, false);
+                          toast.announce(t('modeStudioAnnounce'));
+                        })
+                      }
+                      onChannels={() =>
+                        guarded(() => {
+                          flushText();
+                          setMode('studio');
+                          goPlace('community', null, false);
+                          setChannelsWanted(true);
                           toast.announce(t('modeStudioAnnounce'));
                         })
                       }
@@ -2131,6 +2143,7 @@ function SectionBody({
   onFaq,
   onFaqMove,
   onForum,
+  onChannels,
   posts,
 }: {
   section: PageSection;
@@ -2148,12 +2161,15 @@ function SectionBody({
   onFaqMove: (id: string, delta: -1 | 1) => void;
   /** Opens «Community» in the studio, where the forum is kept (F-94). */
   onForum: () => void;
+  /** Opens the tab «Kanäle» in the studio, where the channels are kept (F-98). */
+  onChannels: () => void;
   /** The section «Beiträge» with its cards. */
   posts: ReactNode;
 }) {
   const t = useTranslations('page');
   const offers = useTranslations('offers');
   const forumT = useTranslations('forum');
+  const channelsT = useTranslations('channels');
   const locale = useLocale();
   switch (section) {
     case 'about':
@@ -2310,6 +2326,16 @@ function SectionBody({
           <p>{forumT('editNote')}</p>
           <Button variant="line" size="small" onClick={onForum}>
             {forumT('editAction')}
+          </Button>
+        </div>
+      );
+    case 'channels':
+      // Channels are kept in the studio (F-98).
+      return (
+        <div className={styles.forumNote}>
+          <p>{channelsT('editNote')}</p>
+          <Button variant="line" size="small" onClick={onChannels} data-channels-open="">
+            {channelsT('editAction')}
           </Button>
         </div>
       );

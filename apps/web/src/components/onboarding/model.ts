@@ -1,5 +1,5 @@
 import {
-  AREAS,
+  ONBOARDING_AREAS,
   canOpenStep,
   DEFAULT_PAGE_COLOR,
   isAreaOn,
@@ -357,7 +357,7 @@ export function areaOn(area: Area, drafts: Drafts, minor: boolean): boolean {
 }
 
 export function areasOnOf(drafts: Drafts, minor: boolean): Area[] {
-  return AREAS.filter((area) => areaOn(area, drafts, minor));
+  return ONBOARDING_AREAS.filter((area) => areaOn(area, drafts, minor));
 }
 
 /** The choices as the API takes them; a closed area is never sent as on. */
@@ -365,8 +365,10 @@ export function areaChoicesOf(
   choices: Readonly<Partial<Record<Area, boolean>>>,
   minor: boolean,
 ): { on: Area[]; off: Area[] } {
-  const on = AREAS.filter((area) => choices[area] === true && isAreaOpen(area, { minor }));
-  const off = AREAS.filter((area) => choices[area] === false);
+  const on = ONBOARDING_AREAS.filter(
+    (area) => choices[area] === true && isAreaOpen(area, { minor }),
+  );
+  const off = ONBOARDING_AREAS.filter((area) => choices[area] === false);
   return { on, off };
 }
 

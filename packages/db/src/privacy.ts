@@ -168,6 +168,28 @@ export interface PersonalData {
       readonly updatedAt: Date;
     }[];
   };
+  /**
+   * What the person wrote in chat channels (F-98), a deleted message without
+   * its words, and how far they read each channel.
+   */
+  readonly channels: {
+    readonly messages: readonly {
+      readonly id: string;
+      readonly creatorId: string;
+      readonly channelId: string;
+      readonly parentId: string | null;
+      readonly asCreator: boolean;
+      readonly body: string | null;
+      readonly createdAt: Date;
+      readonly editedAt: Date | null;
+      readonly removedAt: Date | null;
+    }[];
+    readonly reads: readonly {
+      readonly creatorId: string;
+      readonly channelId: string;
+      readonly readAt: Date;
+    }[];
+  };
   /** Posts the person gave a heart (F-46). */
   readonly hearts: readonly {
     readonly creatorId: string;
@@ -758,6 +780,29 @@ export function createPrivacy(
           }),
         ],
       );
+      // What they wrote in chat channels and how far they read (F-98).
+      const [chatMessages, chatReads] = await Promise.all([
+        client.chatMessage.findMany({
+          where: { authorId: userId },
+          select: {
+            id: true,
+            creatorId: true,
+            channelId: true,
+            parentId: true,
+            asCreator: true,
+            body: true,
+            createdAt: true,
+            editedAt: true,
+            removedAt: true,
+          },
+          orderBy: [oldestFirst, { id: 'asc' }],
+        }),
+        client.chatRead.findMany({
+          where: { userId },
+          select: { creatorId: true, channelId: true, readAt: true },
+          orderBy: [{ readAt: 'asc' }, { channelId: 'asc' }],
+        }),
+      ]);
       const forumVotes = [
         ...topicVotes.map((row) => ({ ...row, replyId: null })),
         ...replyVotes.map((row) => ({ ...row, topicId: null })),
@@ -775,6 +820,8 @@ export function createPrivacy(
         ...forumReplies.map((row) => row.creatorId),
         ...forumVotes.map((row) => row.creatorId),
         ...forumPollVotes.map((row) => row.creatorId),
+        ...chatMessages.map((row) => row.creatorId),
+        ...chatReads.map((row) => row.creatorId),
         ...emails.map((row) => row.creatorId),
         ...broadcasts.map((row) => row.creatorId),
         ...notifications.map((row) => row.creatorId),
@@ -816,6 +863,7 @@ export function createPrivacy(
           votes: forumVotes,
           pollVotes: forumPollVotes,
         },
+        channels: { messages: chatMessages, reads: chatReads },
         emails: emails.map(({ mailing, ...row }) => ({ ...row, postId: mailing.postId })),
         broadcasts: broadcasts.map(({ broadcast, ...row }) => ({ ...row, body: broadcast.body })),
         notifications,

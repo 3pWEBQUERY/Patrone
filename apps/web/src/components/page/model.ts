@@ -605,7 +605,9 @@ export type FanSection =
     }
   | { readonly kind: 'faq'; readonly entries: readonly FaqEntry[] }
   /** The forum (F-94): its topics load in the browser, as the viewer may read them. */
-  | { readonly kind: 'forum'; readonly forums: number };
+  | { readonly kind: 'forum'; readonly forums: number }
+  /** The channels (F-98): their messages load in the browser, as the viewer may read them. */
+  | { readonly kind: 'channels'; readonly channels: number };
 
 export interface PublicPageView {
   readonly creatorId: string;

@@ -98,14 +98,18 @@ export type ForumAccessProblem =
 const RANK: Record<ForumAudience, number> = { public: 0, followers: 1, members: 2, tiers: 3 };
 
 /** Whether everyone `inner` lets in is also let in by `outer`. */
-function within(inner: ForumGate, outer: ForumGate): boolean {
+export function gateWithin(inner: ForumGate, outer: ForumGate): boolean {
   if (RANK[inner.audience] < RANK[outer.audience]) return false;
   if (outer.audience !== 'tiers') return true;
   const allowed = new Set(outer.tierIds);
   return inner.tierIds.every((id) => allowed.has(id));
 }
 
-function gateProblem(gate: ForumGate, paidTierIds: ReadonlySet<string>): ForumAccessProblem | null {
+/** What is wrong with one gate, for the page's paid tiers; also asked by the chat channels. */
+export function gateProblem(
+  gate: ForumGate,
+  paidTierIds: ReadonlySet<string>,
+): ForumAccessProblem | null {
   if (gate.audience !== 'tiers') {
     if (gate.tierIds.length > 0) return 'tiers_unexpected';
     if (gate.audience === 'members' && paidTierIds.size === 0) return 'no_paid_tier';
@@ -127,7 +131,7 @@ export function forumAccessProblem(
     const problem = gateProblem(access[action], paid);
     if (problem !== null) return problem;
   }
-  if (!within(access.start, access.read) || !within(access.reply, access.read)) {
+  if (!gateWithin(access.start, access.read) || !gateWithin(access.reply, access.read)) {
     return 'wider_than_read';
   }
   return null;

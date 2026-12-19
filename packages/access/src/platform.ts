@@ -10,6 +10,7 @@ import {
   broadcastMediaHolders,
   broadcastResolvers,
 } from './broadcasts.js';
+import { channelBatchResolvers, channelResolvers } from './channels.js';
 import { forumBatchResolvers, forumMediaHolders, forumResolvers } from './forum.js';
 import { attachmentMediaHolders, inboxBatchResolvers, inboxResolvers } from './inbox.js';
 import {
@@ -53,6 +54,7 @@ export function createPlatformAccess({
       ...inboxResolvers,
       ...broadcastResolvers,
       ...forumResolvers,
+      ...channelResolvers,
       ...resolvers,
     },
     batchResolvers: Object.fromEntries(
@@ -61,6 +63,7 @@ export function createPlatformAccess({
         ...inboxBatchResolvers,
         ...broadcastBatchResolvers,
         ...forumBatchResolvers,
+        ...channelBatchResolvers,
       }).filter(([type]) => !(type in resolvers)),
     ),
     mediaHolders: [

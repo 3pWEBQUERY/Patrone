@@ -161,6 +161,7 @@ export function linkEntries(
       case 'about':
       case 'faq':
       case 'forum':
+      case 'channels':
         return [];
     }
   });

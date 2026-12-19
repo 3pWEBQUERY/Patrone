@@ -105,6 +105,7 @@ describe('order of the sections', () => {
       'shop',
       'courses',
       'forum',
+      'channels',
       'events',
       'faq',
     ]);
@@ -149,6 +150,7 @@ describe('order of the sections', () => {
       'shop',
       'courses',
       'forum',
+      'channels',
       'events',
       'faq',
     ]);

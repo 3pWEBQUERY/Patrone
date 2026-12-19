@@ -209,6 +209,13 @@ export function archiveParts(
         address: address(row.creatorId),
       })),
     },
+    channels: {
+      messages: data.channels.messages.map((row) => ({
+        ...row,
+        address: address(row.creatorId),
+      })),
+      reads: data.channels.reads.map((row) => ({ ...row, address: address(row.creatorId) })),
+    },
     emails: data.emails.map((row) => ({
       ...row,
       address: address(row.creatorId),

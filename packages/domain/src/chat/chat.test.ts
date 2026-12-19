@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CHANNEL_DESCRIPTION_MAX_LENGTH,
+  CHANNEL_NAME_MAX_LENGTH,
+  channelAccessProblem,
+  channelDescriptionProblem,
+  channelGateRules,
+  channelNameProblem,
+  hasNews,
+  isChannelLocked,
+  MESSAGE_MAX_LENGTH,
+  messageProblem,
+  normalizeChannelName,
+  normalizeMessage,
+  OPEN_CHANNEL,
+  showsDeleted,
+  type ChannelAccess,
+} from './chat';
+
+const TIER_A = '0192c8a0-0000-7000-8000-00000000000a';
+const TIER_B = '0192c8a0-0000-7000-8000-00000000000b';
+
+describe('channels (C-1, F-98)', () => {
+  it('takes a name on one line, up to its length', () => {
+    expect(normalizeChannelName('  Hinter \n den   Kulissen ')).toBe('Hinter den Kulissen');
+    expect(channelNameProblem('   ')).toBe('empty');
+    expect(channelNameProblem('x'.repeat(CHANNEL_NAME_MAX_LENGTH))).toBeNull();
+    expect(channelNameProblem('x'.repeat(CHANNEL_NAME_MAX_LENGTH + 1))).toBe('too_long');
+    // Counted in characters, not code units.
+    expect(channelNameProblem('🎬'.repeat(CHANNEL_NAME_MAX_LENGTH))).toBeNull();
+  });
+
+  it('takes a description up to its length', () => {
+    expect(channelDescriptionProblem('')).toBeNull();
+    expect(channelDescriptionProblem('x'.repeat(CHANNEL_DESCRIPTION_MAX_LENGTH))).toBeNull();
+    expect(channelDescriptionProblem('x'.repeat(CHANNEL_DESCRIPTION_MAX_LENGTH + 1))).toBe(
+      'too_long',
+    );
+  });
+
+  it('opens writing to no more people than reading', () => {
+    const paid = [TIER_A, TIER_B];
+    expect(channelAccessProblem(OPEN_CHANNEL, paid)).toBeNull();
+    const membersOnly: ChannelAccess = {
+      read: { audience: 'members', tierIds: [] },
+      write: { audience: 'tiers', tierIds: [TIER_A] },
+    };
+    expect(channelAccessProblem(membersOnly, paid)).toBeNull();
+    expect(
+      channelAccessProblem(
+        { read: { audience: 'tiers', tierIds: [TIER_A] }, write: OPEN_CHANNEL.write },
+        paid,
+      ),
+    ).toBe('wider_than_read');
+    expect(
+      channelAccessProblem(
+        {
+          read: { audience: 'tiers', tierIds: [TIER_A] },
+          write: { audience: 'tiers', tierIds: [TIER_B] },
+        },
+        paid,
+      ),
+    ).toBe('wider_than_read');
+  });
+
+  it('knows the problems of a gate as the forum does', () => {
+    const tiers = (tierIds: string[]): ChannelAccess => ({
+      read: { audience: 'tiers', tierIds },
+      write: { audience: 'tiers', tierIds },
+    });
+    expect(channelAccessProblem(tiers([]), [TIER_A])).toBe('tiers_missing');
+    expect(channelAccessProblem(tiers([TIER_A, TIER_A]), [TIER_A])).toBe('tiers_missing');
+    expect(channelAccessProblem(tiers([TIER_B]), [TIER_A])).toBe('tier_unknown');
+    expect(channelAccessProblem(tiers([TIER_A]), [])).toBe('no_paid_tier');
+    expect(
+      channelAccessProblem(
+        { read: { audience: 'public', tierIds: [TIER_A] }, write: OPEN_CHANNEL.write },
+        [TIER_A],
+      ),
+    ).toBe('tiers_unexpected');
+    expect(
+      channelAccessProblem(
+        { read: { audience: 'members', tierIds: [] }, write: { audience: 'members', tierIds: [] } },
+        [],
+      ),
+    ).toBe('no_paid_tier');
+  });
+
+  it('turns a gate into the rules of the one access check', () => {
+    expect(channelGateRules({ audience: 'public', tierIds: [] }, [TIER_A])).toEqual([
+      { kind: 'public' },
+    ]);
+    expect(channelGateRules({ audience: 'members', tierIds: [] }, [TIER_A, TIER_B])).toEqual([
+      { kind: 'tiers', tierIds: [TIER_A, TIER_B] },
+    ]);
+  });
+
+  it('shows a lock where not everyone may read', () => {
+    expect(isChannelLocked(OPEN_CHANNEL)).toBe(false);
+    expect(
+      isChannelLocked({
+        read: { audience: 'followers', tierIds: [] },
+        write: { audience: 'followers', tierIds: [] },
+      }),
+    ).toBe(true);
+  });
+});
+
+describe('messages (C-2, F-98)', () => {
+  it('keeps line breaks, trims and counts characters', () => {
+    expect(normalizeMessage('  Hallo\r\n\r\n\r\nzusammen  ')).toBe('Hallo\n\nzusammen');
+    expect(messageProblem(' \n ')).toBe('empty');
+    expect(messageProblem('x'.repeat(MESSAGE_MAX_LENGTH))).toBeNull();
+    expect(messageProblem('x'.repeat(MESSAGE_MAX_LENGTH + 1))).toBe('too_long');
+  });
+
+  it('shows a deleted message only where its thread has answers', () => {
+    expect(showsDeleted({ replyCount: 0 })).toBe(false);
+    expect(showsDeleted({ replyCount: 2 })).toBe(true);
+  });
+
+  it('marks a channel with news after the last reading', () => {
+    const at = new Date('2026-12-19T10:00:00Z');
+    const later = new Date('2026-12-19T10:00:01Z');
+    expect(hasNews(null, null)).toBe(false);
+    expect(hasNews(at, null)).toBe(true);
+    expect(hasNews(at, at)).toBe(false);
+    expect(hasNews(later, at)).toBe(true);
+    expect(hasNews(at, later)).toBe(false);
+  });
+});

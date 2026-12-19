@@ -588,6 +588,40 @@ export interface InboxFollowDeps {
  * wait), the page reads again on its own.
  */
 export function followInbox(deps: InboxFollowDeps): () => void {
+  return followLive<Extract<InboxSocketMessage, { type: 'conversation' }>>({
+    ...deps,
+    parse: inboxSocketMessage,
+    onFrame: (frame) =>
+      deps.onChange(
+        frame === null
+          ? null
+          : { creatorId: frame.creatorId, conversationId: frame.conversationId },
+      ),
+  });
+}
+
+/** What `followLive` needs: `InboxFollowDeps` for any socket that says `ready` first. */
+export interface LiveFollowDeps<Frame> {
+  readonly open: (events: SocketEvents) => OrderSocket;
+  /** A frame of the socket; `ready` once it hears, null for anything else. */
+  readonly parse: (data: unknown) => Frame | { readonly type: 'ready' } | null;
+  /** A frame, or `null` when everything may be stale. */
+  readonly onFrame: (frame: Frame | null) => void;
+  readonly onGone: () => void;
+  readonly retryMs: readonly number[];
+  readonly pollMs: number;
+  readonly setTimer: (run: () => void, ms: number) => unknown;
+  readonly clearTimer: (timer: unknown) => void;
+}
+
+/**
+ * Hears a socket of the API that says `ready` once it hears and then what
+ * changed (the inbox, F-73 point 10, and the channels, F-98), as
+ * `followInbox` describes.
+ */
+export function followLive<Frame extends { readonly type: string }>(
+  deps: LiveFollowDeps<Frame>,
+): () => void {
   let stopped = false;
   let socket: OrderSocket | null = null;
   let timer: unknown = null;
@@ -613,7 +647,7 @@ export function followInbox(deps: InboxFollowDeps): () => void {
   function poll() {
     later(() => {
       if (stopped) return;
-      deps.onChange(null);
+      deps.onFrame(null);
       poll();
     }, deps.pollMs);
   }
@@ -624,15 +658,15 @@ export function followInbox(deps: InboxFollowDeps): () => void {
     try {
       socket = deps.open({
         message: (data) => {
-          const frame = inboxSocketMessage(data);
+          const frame = deps.parse(data);
           if (frame === null || stopped) return;
           if (frame.type === 'ready') {
             ready = true;
             failures = 0;
-            deps.onChange(null);
+            deps.onFrame(null);
             return;
           }
-          deps.onChange({ creatorId: frame.creatorId, conversationId: frame.conversationId });
+          deps.onFrame(frame as Frame);
         },
         closed: (code) => {
           socket = null;
@@ -654,7 +688,7 @@ export function followInbox(deps: InboxFollowDeps): () => void {
           failures += 1;
           later(() => {
             // Failing at the longest wait: read meanwhile, as without a socket.
-            if (failures >= deps.retryMs.length) deps.onChange(null);
+            if (failures >= deps.retryMs.length) deps.onFrame(null);
             connect();
           }, wait);
         },

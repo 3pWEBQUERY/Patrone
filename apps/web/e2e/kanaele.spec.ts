@@ -1,0 +1,261 @@
+import { expect, test, type Page } from '@playwright/test';
+import { expectNoBlockingFindings } from './support/axe';
+import { pageOrigin, type Creator } from './support/creator';
+import { makeFan } from './support/fans';
+import { personOn } from './support/inbox';
+import { membershipScene } from './support/memberships';
+import { newPerson } from './support/staff';
+
+// The channels (F-98), part 7a: channels with who may read and write, set
+// up in the studio under «Community › Kanäle», the tab «Kanäle» on the
+// page, messages that arrive at once, threads in a column beside the
+// channel, editing and deleting one's own messages, and the dot of news.
+
+const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
+const headersOf = (creator: Creator) => ({ 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN });
+
+function channel(page: Page, name: string) {
+  return page.locator(`[data-channel="${name}"]`);
+}
+
+function message(page: Page, text: string) {
+  return page.locator('[data-channel-log] li', { hasText: text });
+}
+
+function composer(page: Page, label: string) {
+  return page.getByRole('textbox', { name: label, exact: true });
+}
+
+test.describe('Kanäle (F-98)', () => {
+  test('the team sets up channels, fans chat in them and answer in threads', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const viewport = page.viewportSize();
+    const phone = (viewport?.width ?? 1440) < 900;
+    const scene = await membershipScene(page, 'kanaele');
+    const { creator } = scene;
+    const on = await page.request.put(`/v1/creators/${creator.creatorId}/areas/channels`, {
+      headers: headersOf(creator),
+      data: { on: true },
+    });
+    expect(on.status(), 'channels on').toBe(200);
+
+    // ── The studio: «Community» with «Kanäle» and «Postfach» ─────────────
+    await page.goto('/studio/community');
+    await expect(page.getByRole('heading', { level: 1, name: 'Community' })).toBeVisible();
+    const tabs = page.getByRole('tablist', { name: 'Community' });
+    await expect(tabs.getByRole('tab', { name: 'Kanäle' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(
+      page.getByText('Noch keine Kanäle. Leg den ersten an, zum Beispiel «Allgemein».'),
+    ).toBeVisible();
+
+    // An open channel: everyone reads, followers and members write.
+    await page.locator('[data-channel-add]').click();
+    let dialog = page.getByRole('dialog', { name: 'Kanal anlegen' });
+    await expect(dialog.getByLabel('Name')).toBeFocused();
+    await dialog.getByRole('button', { name: 'Kanal anlegen' }).click();
+    await expect(dialog.getByText('Gib dem Kanal einen Namen.')).toBeVisible();
+    await dialog.getByLabel('Name').fill('Allgemein');
+    await dialog.getByLabel('Beschreibung (freiwillig)').fill('Hier reden alle mit.');
+    await expect(dialog.getByLabel('Wer darf lesen?')).toHaveValue('public');
+    await expect(dialog.getByLabel('Wer darf schreiben?')).toHaveValue('followers');
+    await expectNoBlockingFindings(page);
+    await dialog.getByRole('button', { name: 'Kanal anlegen' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(channel(page, 'Allgemein')).toBeVisible();
+    await expect(page.getByText('Noch keine Nachrichten. Schreib die erste.')).toBeVisible();
+
+    // A channel for one tier only; writing is never wider than reading.
+    await page.locator('[data-channel-add]').click();
+    dialog = page.getByRole('dialog', { name: 'Kanal anlegen' });
+    await dialog.getByLabel('Name').fill('Backstage-Chat');
+    await dialog.getByLabel('Wer darf lesen?').selectOption('tiers');
+    await dialog.getByRole('checkbox', { name: 'Backstage' }).check();
+    await dialog.getByRole('button', { name: 'Kanal anlegen' }).click();
+    await expect(
+      dialog.getByText('Schreiben dürfen nur Personen, die auch lesen dürfen.'),
+    ).toBeVisible();
+    await dialog.getByLabel('Wer darf schreiben?').selectOption('tiers');
+    for (const box of await dialog.getByRole('checkbox', { name: 'Backstage' }).all()) {
+      await box.check();
+    }
+    await dialog.getByRole('button', { name: 'Kanal anlegen' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(channel(page, 'Backstage-Chat')).toBeVisible();
+
+    // The second channel moves to the top.
+    await page.getByRole('button', { name: 'Backstage-Chat nach oben schieben' }).click();
+    await expect(page.locator('[data-channel]').first()).toHaveAttribute(
+      'data-channel',
+      'Backstage-Chat',
+    );
+
+    // The team writes the first message in «Allgemein»; Enter sends it.
+    await channel(page, 'Allgemein').click();
+    await expect(channel(page, 'Allgemein')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('Hier reden alle mit.')).toBeVisible();
+    await composer(page, 'Nachricht an Allgemein').fill('Willkommen im Kanal!');
+    await composer(page, 'Nachricht an Allgemein').press('Enter');
+    const welcome = message(page, 'Willkommen im Kanal!');
+    await expect(welcome.getByText(creator.name, { exact: true })).toBeVisible();
+    await expect(welcome.getByText('Creator', { exact: true })).toBeVisible();
+    await expect(composer(page, 'Nachricht an Allgemein')).toHaveValue('');
+    await expectNoBlockingFindings(page);
+
+    // A channel with messages stays; an empty one can go.
+    await page.getByRole('button', { name: 'Allgemein bearbeiten' }).click();
+    dialog = page.getByRole('dialog', { name: 'Kanal bearbeiten' });
+    await dialog.getByRole('button', { name: 'Kanal löschen' }).click();
+    await page
+      .getByRole('dialog', { name: 'Kanal löschen?' })
+      .getByRole('button', { name: 'Kanal löschen' })
+      .click();
+    dialog = page.getByRole('dialog', { name: 'Kanal bearbeiten' });
+    await expect(
+      dialog.getByText('Der Kanal hat Nachrichten. Löschen lässt sich nur ein leerer Kanal.'),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(channel(page, 'Allgemein')).toBeVisible();
+
+    // ── A visitor without an account: the open channel, a lock on the other ──
+    const visitor = await (
+      await browser.newContext({ locale: 'de-CH', ...(viewport === null ? {} : { viewport }) })
+    ).newPage();
+    await visitor.goto(`${pageOrigin(creator.address)}/kanaele`);
+    await expect(visitor.getByRole('link', { name: 'Kanäle', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(channel(visitor, 'Backstage-Chat')).toContainText('Nur für Mitglieder');
+    await expect(channel(visitor, 'Backstage-Chat')).toHaveAttribute('aria-pressed', 'true');
+    await expect(visitor.getByText('Melde dich an, um diesen Kanal zu lesen.')).toBeVisible();
+    await expect(visitor.locator('[data-channel-log]')).toHaveCount(0);
+    await channel(visitor, 'Allgemein').click();
+    await expect(message(visitor, 'Willkommen im Kanal!')).toBeVisible();
+    await expect(visitor.getByText('Melde dich an, um mitzuschreiben.')).toBeVisible();
+    await expect(visitor.locator('[data-channel-composer]')).toHaveCount(0);
+    await expectNoBlockingFindings(visitor);
+    await visitor.context().close();
+
+    // ── A member of «Fan» writes; the team sees it at once ───────────────
+    const person = await newPerson(browser, 'kanal-fan', viewport);
+    const fan = await personOn(person.page);
+    await makeFan(fan.userId, creator.creatorId, scene.fan.id);
+    await fan.page.goto(`${pageOrigin(creator.address)}/kanaele`);
+    // «Fan» is not «Backstage»: the closed channel stays closed, with the way in.
+    await expect(fan.page.getByText('Diesen Kanal lesen nur Mitglieder.')).toBeVisible();
+    await expect(
+      fan.page.locator('[data-channel-refusal]').getByRole('link', { name: 'Mitglied werden' }),
+    ).toBeVisible();
+    await channel(fan.page, 'Allgemein').click();
+    await expect(message(fan.page, 'Willkommen im Kanal!')).toBeVisible();
+    await composer(fan.page, 'Nachricht an Allgemein').fill('Hallo zusammen');
+    await fan.page.getByRole('button', { name: 'Senden' }).click();
+    const naming = fan.page.getByRole('dialog', { name: 'Wähl deinen Anzeigenamen' });
+    await naming.getByLabel('Anzeigename').fill('Ruth');
+    await naming.getByRole('button', { name: 'Namen speichern und senden' }).click();
+    const hello = message(fan.page, 'Hallo zusammen');
+    await expect(hello.getByText('Ruth', { exact: true })).toBeVisible();
+    await expectNoBlockingFindings(fan.page);
+    // The studio did not read again: the message came over the socket.
+    await expect(message(page, 'Hallo zusammen').getByText('Ruth', { exact: true })).toBeVisible();
+
+    // The dot of news: the team looks at the other channel meanwhile.
+    await channel(page, 'Backstage-Chat').click();
+    await composer(fan.page, 'Nachricht an Allgemein').fill('Noch eine Frage zur Tour.');
+    await composer(fan.page, 'Nachricht an Allgemein').press('Enter');
+    await expect(message(fan.page, 'Noch eine Frage zur Tour.')).toBeVisible();
+    await expect(channel(page, 'Allgemein').locator('[data-channel-news]')).toBeVisible();
+    await expect(channel(page, 'Allgemein')).toContainText('Neue Nachrichten');
+    await channel(page, 'Allgemein').click();
+    await expect(message(page, 'Noch eine Frage zur Tour.')).toBeVisible();
+    await expect(channel(page, 'Allgemein').locator('[data-channel-news]')).toHaveCount(0);
+
+    // ── A thread beside the channel ──────────────────────────────────────
+    await message(page, 'Hallo zusammen')
+      .getByRole('button', { name: 'Im Thread der Nachricht von Ruth antworten' })
+      .click();
+    const thread = page.getByRole('region', { name: 'Thread' });
+    await expect(thread.getByText('Hallo zusammen')).toBeVisible();
+    await expect(thread.getByText('Noch keine Antworten.')).toBeVisible();
+    await composer(page, 'Antwort im Thread').fill('Schön, dass du da bist.');
+    await composer(page, 'Antwort im Thread').press('Enter');
+    await expect(thread.getByText('Schön, dass du da bist.')).toBeVisible();
+    await expectNoBlockingFindings(page);
+    await thread.getByRole('button', { name: 'Thread schliessen' }).click();
+    await expect(thread).toBeHidden();
+    await expect(
+      message(page, 'Hallo zusammen').getByRole('button', { name: '1 Antwort' }),
+    ).toBeVisible();
+
+    // The fan sees the answer counted at once and opens the thread.
+    const answers = message(fan.page, 'Hallo zusammen').getByRole('button', { name: '1 Antwort' });
+    await expect(answers).toBeVisible();
+    await answers.click();
+    const fanThread = fan.page.getByRole('region', { name: 'Thread' });
+    await expect(fanThread.getByText('Schön, dass du da bist.')).toBeVisible();
+    if (phone) {
+      // On a phone the thread takes the channel's place.
+      await expect(fan.page.locator('[data-channel-log]')).toBeHidden();
+    }
+    await expectNoBlockingFindings(fan.page);
+    await fanThread.getByRole('button', { name: 'Thread schliessen' }).click();
+
+    // ── Editing and deleting one's own message ───────────────────────────
+    const own = message(fan.page, 'Hallo zusammen');
+    await own.getByRole('button', { name: 'Deine Nachricht bearbeiten' }).click();
+    const field = own.getByRole('textbox', { name: 'Nachricht bearbeiten' });
+    await expect(field).toBeFocused();
+    await field.fill('Hallo zusammen, ich bin Ruth!');
+    await own.getByRole('button', { name: 'Speichern' }).click();
+    const edited = message(fan.page, 'Hallo zusammen, ich bin Ruth!');
+    await expect(edited.getByText('bearbeitet')).toBeVisible();
+    await expect(
+      message(page, 'Hallo zusammen, ich bin Ruth!').getByText('bearbeitet'),
+    ).toBeVisible();
+    // The team's message is not the fan's to change.
+    await expect(
+      message(fan.page, 'Willkommen im Kanal!').getByRole('button', {
+        name: 'Deine Nachricht bearbeiten',
+      }),
+    ).toHaveCount(0);
+
+    // Deleted with an answer in its thread, the message stays as a line.
+    await edited.getByRole('button', { name: 'Deine Nachricht löschen' }).click();
+    await fan.page
+      .getByRole('dialog', { name: 'Nachricht löschen?' })
+      .getByRole('button', { name: 'Nachricht löschen' })
+      .click();
+    await expect(fan.page.getByText('Diese Nachricht wurde gelöscht.')).toBeVisible();
+    await expect(fan.page.getByText('Hallo zusammen, ich bin Ruth!')).toHaveCount(0);
+    await expect(page.getByText('Diese Nachricht wurde gelöscht.')).toBeVisible();
+    // Without answers, it goes.
+    const question = message(fan.page, 'Noch eine Frage zur Tour.');
+    await question.getByRole('button', { name: 'Deine Nachricht löschen' }).click();
+    await fan.page
+      .getByRole('dialog', { name: 'Nachricht löschen?' })
+      .getByRole('button', { name: 'Nachricht löschen' })
+      .click();
+    await expect(message(fan.page, 'Noch eine Frage zur Tour.')).toHaveCount(0);
+    await expect(message(page, 'Noch eine Frage zur Tour.')).toHaveCount(0);
+    await expectNoBlockingFindings(fan.page);
+
+    // ── «Kanäle» on the page in edit mode leads to the studio's tab ──────
+    await page.goto('/mein-bereich');
+    const note = page.getByText(
+      'Kanäle legst du im Studio unter «Community» an. Auf der Seite stehen sie unter dem Reiter «Kanäle».',
+    );
+    await note.scrollIntoViewIfNeeded();
+    await page.locator('[data-channels-open]').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Community' })).toBeVisible();
+    await expect(
+      page.getByRole('tablist', { name: 'Community' }).getByRole('tab', { name: 'Kanäle' }),
+    ).toHaveAttribute('aria-selected', 'true');
+    await fan.page.context().close();
+  });
+});

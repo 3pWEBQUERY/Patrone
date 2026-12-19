@@ -1,6 +1,6 @@
 'use client';
 
-import { ADULT_AREAS, AREAS, LATER_AREAS, presetSources, type Area } from '@aera/domain';
+import { ADULT_AREAS, LATER_AREAS, ONBOARDING_AREAS, presetSources, type Area } from '@aera/domain';
 import { Button, SwitchList, SwitchRow } from '@aera/ui';
 import { useTranslations } from 'next-intl';
 import { useRef, useState, type FormEvent } from 'react';
@@ -67,7 +67,7 @@ export function AreasStep({
       <p className={styles.lede}>{t('areas.lede')}</p>
       <div className={styles.rows}>
         <SwitchList>
-          {AREAS.map((area) => {
+          {ONBOARDING_AREAS.map((area) => {
             const blocked = minor && ADULT_AREAS.has(area);
             const later = LATER_AREAS.has(area);
             const text = t(`areas.${area}Text`);

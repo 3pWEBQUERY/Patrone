@@ -111,6 +111,9 @@ const SCOPE_FIELD = {
   PostNotice: 'creatorId',
   ForumLabel: 'creatorId',
   ForumReport: 'creatorId',
+  ChatChannel: 'creatorId',
+  ChatMessage: 'creatorId',
+  ChatRead: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -172,6 +175,9 @@ export const TENANT_DELEGATES = [
   'postNotice',
   'forumLabel',
   'forumReport',
+  'chatChannel',
+  'chatMessage',
+  'chatRead',
   'notificationPref',
   'memberNote',
   'playbackPosition',

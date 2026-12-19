@@ -39,6 +39,7 @@ import {
   type TenantDb,
 } from '@aera/db';
 import { isPublicVariant } from '@aera/media';
+import { channelGatesOf } from './channels.js';
 import { forumGatesOf, paidTierIdsOf } from './forum.js';
 import { creatorIsMinor } from './inbox.js';
 
@@ -377,6 +378,19 @@ export interface AccessControl {
     forumIds: readonly string[],
   ): Promise<ReadonlyMap<string, ForumRights>>;
   /**
+   * What the viewer may do in these chat channels of the creator (F-98
+   * point 1, C-1): read them and write there, each by the channel's own
+   * rules. Writing needs signing in, never a guest's purchase key, and
+   * reading. The team may do both. The page's block and a mute in its forum
+   * hold in its channels too (F-98 point 4). A channel the creator does not
+   * have is not found.
+   */
+  channelRights(
+    viewer: Viewer,
+    creatorId: string,
+    channelIds: readonly string[],
+  ): Promise<ReadonlyMap<string, ChannelRights>>;
+  /**
    * Whom the viewer may mention with «@» in the creator's forum (FO-11,
    * F-96 point 4): members and followers of the page, holding one of its
    * tiers now, and whoever wrote in its forum as a fan; by the start of a
@@ -424,6 +438,18 @@ export interface ForumRights {
    * page's block or a mute in the forum. Reading stays open; starting a
    * topic and answering, and with them rating and voting, are refused.
    * Null for the free and for the team, which is never kept out.
+   */
+  readonly restraint: ForumRestraint | null;
+}
+
+/** What a viewer may do in a chat channel (F-98). */
+export interface ChannelRights {
+  readonly read: AccessResult;
+  readonly write: AccessResult;
+  /**
+   * What keeps the viewer from writing in the page's channels: its block or
+   * a mute, shared with the forum (F-98 point 4). Reading stays open. Null
+   * for the free and for the team, which is never kept out.
    */
   readonly restraint: ForumRestraint | null;
 }
@@ -1281,6 +1307,56 @@ export function createAccessControl({
           reply: write(rules.reply),
           restraint: read.allowed ? restraint : null,
         });
+      }
+      return answers;
+    },
+
+    async channelRights(viewer, creatorId, channelIds) {
+      const none: ChannelRights = { read: NOT_FOUND, write: NOT_FOUND, restraint: null };
+      const answers = new Map<string, ChannelRights>(channelIds.map((id) => [id, none]));
+      if (!isUuid(creatorId) || !wellFormed(viewer)) return answers;
+      const ids = [...new Set(channelIds.filter(isUuid))];
+      if (ids.length === 0) return answers;
+      const tenant = db.forCreator(creatorId);
+      const at = now();
+      const [gates, gate] = await Promise.all([
+        channelGatesOf(tenant, ids, false),
+        pageGate(tenant),
+      ]);
+      if (gates.size === 0) return answers;
+      const facts = await factsOf(tenant, viewer, 'channel', [...gates.keys()], at, guestDays);
+      // The page's block and a mute in its forum hold here too (F-98
+      // point 4); the team is never kept out of its own channels.
+      const restraint =
+        viewer.kind === 'user' && facts.creatorRole === null
+          ? await restraintOf(tenant, viewer.userId, at)
+          : null;
+      const kept: AccessResult = { allowed: false, reason: 'no_entitlement' };
+      const decide = (id: string, rules: readonly AccessRule[]) =>
+        decideAccess({
+          viewer,
+          resource: {
+            type: 'channel',
+            id,
+            creatorId,
+            ...onPage({ rules }, 'channel', gate, 'whole'),
+          },
+          ...facts,
+          now: at,
+        });
+      for (const [id, rules] of gates) {
+        const decided = decide(id, rules.read);
+        // A channel without a rule (a draft page, the area «Kanäle» off) is
+        // for the team only; to anyone else it is not there, not even its name.
+        const read = !decided.allowed && rules.read.length === 0 ? NOT_FOUND : decided;
+        let write: AccessResult;
+        if (viewer.kind !== 'user') write = { allowed: false, reason: 'sign_in_required' };
+        else if (!read.allowed) write = read;
+        else {
+          const answer = decide(id, rules.write);
+          write = answer.allowed && restraint !== null ? kept : answer;
+        }
+        answers.set(id, { read, write, restraint: read.allowed ? restraint : null });
       }
       return answers;
     },

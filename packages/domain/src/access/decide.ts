@@ -17,6 +17,7 @@ export const RESOURCE_TYPES = [
   'broadcast',
   'forum',
   'forum_topic',
+  'channel',
 ] as const;
 export type ResourceType = (typeof RESOURCE_TYPES)[number];
 

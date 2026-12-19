@@ -51,6 +51,7 @@ import {
 } from './Views';
 import { PostTeasers, ProductTeasers } from './StartCards';
 import { useWritingPlace } from './Comments';
+import { ChannelBoard } from '../channels/Channels';
 import { ForumBoard, ForumTeaser } from '../forum/Forum';
 import forumStyles from '../forum/Forum.module.css';
 import styles from './Page.module.css';
@@ -154,6 +155,8 @@ export function FanPage({
         );
     } else if (section.kind === 'forum') {
       body = <FanForum creatorId={page.creatorId} place={place} addressed={addressed} />;
+    } else if (section.kind === 'channels') {
+      body = <FanChannels creatorId={page.creatorId} />;
     } else if (section.kind === 'shop' && place !== 'full') {
       body = (
         <ProductTeasers
@@ -332,6 +335,37 @@ function FanForum({
 }
 
 /**
+ * The tab «Kanäle» (F-98 point 2): the page's channels as the visitor may
+ * read them, with «Anmelden» or «Mitglied werden» beside a lock. The
+ * preview shows a note only: the page's team reads every channel.
+ */
+function FanChannels({ creatorId }: { creatorId: string }) {
+  const t = useTranslations('channels');
+  const writing = useWritingPlace();
+  const navigation = usePageNavigation();
+  if (writing === null) return <p className={styles.note}>{t('previewNote')}</p>;
+  const membership = navigation?.views.includes('membership') ?? false;
+  return (
+    <ChannelBoard
+      place={{
+        creatorId,
+        csrfToken: writing.csrfToken,
+        signInUrl: writing.signInUrl,
+        ...(membership
+          ? {
+              join: (
+                <SectionLink section="membership" className={forumStyles.joinLink}>
+                  {t('joinAction')}
+                </SectionLink>
+              ),
+            }
+          : {}),
+      }}
+    />
+  );
+}
+
+/**
  * «Start» (images 2 and 3 of 17.12.2026): the offers and the newest posts,
  * and «Über mich» and tips on the right; where the page is narrow, they
  * follow below. A section with nothing to show in short is left out.
@@ -347,7 +381,9 @@ function StartColumns({
     (section) =>
       (section.kind !== 'posts' || section.posts.length > 0) &&
       (section.kind !== 'shop' || section.products.length > 0) &&
-      (section.kind !== 'forum' || section.forums > 0),
+      (section.kind !== 'forum' || section.forums > 0) &&
+      // The channels have their tab only (F-98 point 2).
+      section.kind !== 'channels',
   );
   const { main, aside } = startColumns(filled);
   return (
@@ -577,6 +613,9 @@ function FanSectionBody({
       return <FaqList entries={section.entries} />;
     case 'forum':
       // Its own board, set in place by the sheet (`FanForum`).
+      return null;
+    case 'channels':
+      // Its own board, set in place by the sheet (`FanChannels`).
       return null;
   }
 }
