@@ -1635,3 +1635,13 @@ Die Festlegungen von Claude stehen bei F-96:
   | web | 574 |
 
   `pnpm format:check` ist sauber.
+
+### Nachtrag: CI von PR #10
+
+- In der CI schlug `e2e/beitrag-editor.spec.ts` bei 1440 px in Chromium und Firefox fehl, mit dem axe-Befund `target-size` für «Veröffentlichen». Ich hatte vor dem PR nur die Forum-Tests im Browser laufen lassen, nicht alle.
+- Ursache:
+  - Der Klick auf «Handy» scrollt den Kopf des Editors unter die klebende Leiste. Dort verdeckt die Leiste «Veröffentlichen» ganz.
+  - axe zählt als Verdeckung aber nur andere Schaltflächen, nicht die Leiste.
+  - Vor 6c lag nur «Erstellen» davor, und ein 30 px breiter Streifen blieb frei. Mit der Glocke (6c-4a) bleiben 14 px, zu wenig für die Mindestgrösse von 24 px.
+- Es ist kein Fehler im Produkt: An dieser Stelle lässt sich die Schaltfläche ohnehin nicht anklicken. Der Test scrollt vor der Prüfung wieder nach oben, mit Begründung im Code.
+- Danach laufen die Editor-Tests bei 390 und 1440 px grün (6 von 6).

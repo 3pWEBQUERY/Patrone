@@ -93,6 +93,11 @@ test.describe('Beitrag bearbeiten', () => {
     await phone.click();
     await expect(phone).toHaveAttribute('aria-pressed', 'true');
     await expect(preview(page).locator('[data-device="phone"]')).toBeVisible();
+    // The click scrolled the editor's head under the sticky bar, where the
+    // bar hides «Veröffentlichen». axe counts only the bell and «Erstellen»
+    // in front of it, not the bar, and finds a target too small; the check
+    // looks at the editor as it stands at the top.
+    await page.evaluate(() => window.scrollTo(0, 0));
     await expectNoBlockingFindings(page);
 
     // A draft stays in the editor, at the post's own address.
