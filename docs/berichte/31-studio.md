@@ -1499,7 +1499,7 @@ Gebaut nach F-96 Punkt 2 («Alles schon jetzt») und F-97 («Jeder neue Beitrag�
 
 ### Was noch fehlt (ausdrücklich, nicht still)
 
-- **Teil 6c-4b:** die E-Mails fürs Forum. Antworten kommen gebündelt, höchstens eine E-Mail je Thema, bis die Person es wieder öffnet; Erwähnungen kommen einzeln. Beides ist je Seite abbestellbar unter Konto › Benachrichtigungen.
+- **Teil 6c-4b:** die E-Mails fürs Forum. Antworten kommen gebündelt, höchstens eine E-Mail je Thema, bis die Person es wieder öffnet; Erwähnungen kommen einzeln. Beides ist je Seite abbestellbar unter Konto › Benachrichtigungen. (Gebaut in Teil 6c-4b.)
 - Ein Link «Alle Mitteilungen» zu einer eigenen Seite fehlt; die Liste zeigt die letzten 20. Weder PRD noch Vorlage sehen eine solche Seite vor.
 
 ### Fehler beim Bauen gefunden
@@ -1553,6 +1553,84 @@ Gebaut nach F-96 Punkt 2 («Alles schon jetzt») und F-97 («Jeder neue Beitrag�
   | db | 734 |
   | api | 1301 |
   | worker | 332 |
+  | access | 121 |
+  | web | 574 |
+
+  `pnpm format:check` ist sauber.
+
+## Teil 6c-4b: E-Mails fürs Forum (19.12.2026)
+
+Gebaut nach F-96 Punkt 2 («Glocke + E-Mail»). Damit ist Teil 6c fertig und mit ihm Teil 6 (Forum).
+
+### Gebaut
+
+- **Datenbank:**
+  - Migration `20261219180000_forum_mails`: zwei neue Arten in `notification_kind` (`forum_reply`, `forum_mention`).
+  - `forum_topic_follows.mailed_at`: wann die letzte E-Mail über neue Antworten ging. Eine neue geht erst, wenn die Person das Thema danach geöffnet hat (`seen_at` nicht vor `mailed_at`). Schreiben im Thema zählt als Öffnen.
+  - `bell_items.mailed_at`: die E-Mail einer Erwähnung, nur bei dieser Art (CHECK `bell_items_mailed_valid`).
+  - `packages/db/src/forum-mail.ts`: `claimRepliesMail` und `claimMentionMail` beanspruchen eine E-Mail, bevor sie in die Warteschlange kommt. Zwei Läufe zugleich ergeben eine E-Mail. Ein wiederholter Versuch desselben Auftrags erkennt seinen eigenen Anspruch (gleicher Zeitpunkt) und reiht die E-Mail unter derselben ID erneut ein; die E-Mail-Warteschlange hält die ID einen Tag und legt sie nicht doppelt an.
+  - Eine Erwähnungs-E-Mail gibt es nur, wenn die Glocke für diese Person geklingelt hat.
+- **Worker** (`apps/worker/src/forum-mail.ts`, Warteschlange `forum-mail`):
+  - Ein Auftrag je Thema oder Antwort, sobald es für die anderen sichtbar ist: beim Schreiben ohne Zurückhalten oder bei der Freigabe durch das Team.
+  - **Erwähnung:** eine E-Mail je Erwähnung an die genannte Person, nicht an das Team als Ganzes und nicht an die schreibende Person.
+  - **Antwort:** alle, die dem Thema folgen, ausser der schreibenden Person und denen, die für diese Antwort schon die Erwähnungs-E-Mail bekommen. Seitenweise gelesen.
+  - Vorher prüft der Worker: Lesen erlaubt (die eine Zugriffsprüfung, `readersOf` für `forum_topic`), nicht abbestellt (F-6), Konto nicht gelöscht (F-15).
+  - Gelöschte, gesperrte oder noch zurückgehaltene Themen und Antworten ergeben keine E-Mail.
+  - Die E-Mail enthält den Namen der Seite, den Titel des Themas, bei Erwähnungen den Namen der schreibenden Person (oder der Seite, wenn das Team schreibt), den Link zum Thema (`/forum#thema-…`) und den Abmeldelink. Was geschrieben wurde, steht nie darin.
+- **E-Mails** (`packages/email`): «Neue Antworten in «{Titel}»» mit «Bis du das Thema wieder öffnest, bekommst du dazu keine weitere E-Mail.» und «{Name} hat dich in «{Titel}» erwähnt», Deutsch und Englisch, mit `List-Unsubscribe`.
+- **Domain:** `topicPath(id)` bildet die Adresse eines Themas; Web und Worker nutzen dieselbe Funktion.
+- **API:**
+  - `apps/api/src/forum-mail-jobs.ts` reiht den Auftrag ein, nachdem die Glocke geklingelt hat: beim neuen Thema, bei der neuen Antwort und bei der Freigabe.
+  - Ist die Warteschlange nicht erreichbar, bleibt das Geschriebene gespeichert; nur die E-Mails gehen verloren (Log `forum e-mails not queued`).
+  - `GET /v1/me/notifications` liefert je Seite `forumReply` und `forumMention`, wo die Person einem Thema folgt oder erwähnt wurde, auch ohne Mitglied oder Follower zu sein. `PUT` nimmt beide Arten nur für solche Seiten an, sonst 404.
+  - Der Abmeldelink der E-Mail beendet die jeweilige Art für diese eine Seite.
+- **Web:**
+  - Konto › Benachrichtigungen: neue Karte «Forum» mit zwei Schaltern je Seite, «Antworten im Forum von {Seite}» und «Erwähnungen im Forum von {Seite}». Jede Änderung wird sofort gespeichert und lässt sich rückgängig machen.
+  - Die Abmeldeseite hat Texte für beide Arten.
+
+### Entscheide in diesem Teil
+
+Die Festlegungen von Claude stehen bei F-96:
+- Das Team als Ganzes bekommt bei Erwähnungen nur die Glocke, keine E-Mail.
+- Wer in einer Antwort erwähnt wird, bekommt dafür die Erwähnungs-E-Mail statt der über neue Antworten. Wer die Erwähnungs-E-Mails abbestellt hat, bekommt die über neue Antworten.
+- In die E-Mail kommt nur der Titel, nie der Text.
+- Zurückgehaltenes löst die E-Mails erst bei der Freigabe aus.
+- Geht ein Auftrag verloren (Redis nicht erreichbar), gehen diese E-Mails verloren; die Glocke hat die Mitteilung trotzdem. Einen Nachlauf wie beim Postfach gibt es nicht.
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- Kein Nachlauf für verlorene Aufträge (siehe oben). Ein Nachlauf bräuchte eine Tabelle offener Aufträge; die Glocke deckt den Verlust ab.
+- Keine Fotos: Weder PRD noch Vorlage zeigen «Benachrichtigungen»; die neue Karte folgt den bestehenden Karten dort und ist im e2e-Test bei 390 und 1440 px mit axe geprüft.
+
+### Tests
+
+- `db`: `test/forum-mail.test.ts`, 5 von 5: Bündelung bis zum Öffnen, Schreiben zählt als Öffnen, Wettlauf und wiederholter Versuch, kein Folgen und ungültige IDs, eine E-Mail je Erwähnung nur nach der Glocke, CHECK `bell_items_mailed_valid`, `creatorsOf` über zwei Seiten.
+- `email`: Block «forum e-mails», 4 Tests (Wortlaut de und en, HTML-Escaping, Schema, Job-IDs, abbestellbare Arten); Paket 136 von 136.
+- `domain`: `topicPath` in `page.test.ts`.
+- `worker`: `test/forum-mail.test.ts`, 7 von 7:
+  - Antwort mit Erwähnung von Person, Team und einer Person ohne Lesezugriff: eine Erwähnungs-E-Mail (Englisch), eine Antwort-E-Mail; nicht an Abbestellte, gelöschte Konten, Personen ohne Lesezugriff, die schreibende Person und das Team; kein Text in der E-Mail; Abmeldelinks geprüft.
+  - Wiederholter Auftrag ergibt dieselben IDs; zweite Antwort ohne Öffnen keine zweite E-Mail; nach dem Öffnen wieder eine.
+  - Seitenweises Lesen der Folgenden.
+  - Zurückgehalten, gelöscht, gesperrt (über die Moderation), Thema in Prüfung, Thema gesperrt.
+  - Thema des Teams unter dem Namen der Seite; abbestellte Erwähnungen; Erwähnung ohne Glocke.
+  - Ungültiger Auftrag endgültig abgelehnt; Lauf über BullMQ mit den E-Mails unter ihren IDs.
+- `api`:
+  - `forum.test.ts`, Block «the forum e-mails», 2 Tests: Auftrag bei Thema, Antwort und Freigabe (mit dem Zeitpunkt der Freigabe), keiner für Zurückgehaltenes; Warteschlange nicht erreichbar: Geschriebenes bleibt.
+  - `notifications.test.ts`: Schalter je Seite für Folgen und Erwähnung, Ändern, Abmeldelink, 404 für fremde Seiten; Datei 20 von 20.
+- Browser `e2e/forum-mail.spec.ts` bei 390 und 1440 px mit axe, 2 von 2 (über Mailpit):
+  - Erwähnung per E-Mail, ohne den Text; danach eine einzige E-Mail über neue Antworten trotz zwei weiterer Antworten.
+  - Abmeldelink aus der E-Mail, «E-Mails abbestellen», «Alle E-Mails verwalten»; Karte «Forum» mit beiden Schaltern; Erwähnungen ausschalten.
+- `e2e/abnahme/seiten.ts`: zwei neue geprüfte Zustände (Abmeldeseite, Benachrichtigungen).
+
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün. Darunter:
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 739 |
+  | api | 1304 |
+  | worker | 339 |
+  | email | 136 |
+  | domain | 714 |
   | access | 121 |
   | web | 574 |
 

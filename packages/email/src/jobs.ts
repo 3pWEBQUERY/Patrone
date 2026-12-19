@@ -538,6 +538,35 @@ export const inboxAnswerMail = z.object({
 });
 
 /**
+ * New answers in a topic the person follows (F-96 point 2): at most one
+ * e-mail per topic until they open it again. Only the title goes by
+ * e-mail, never what was written.
+ */
+export const forumRepliesMail = z.object({
+  kind: z.literal('forum_replies'),
+  to: address,
+  locale: z.enum(locales),
+  pageName: z.string().min(1).max(60),
+  topicTitle: z.string().min(1).max(200),
+  /** The topic on the page (`/forum#thema-…`). */
+  url: link,
+  unsubscribeUrl: link,
+});
+
+/** Someone named the person with «@» in a forum (F-96 point 2): one e-mail per mention. */
+export const forumMentionMail = z.object({
+  kind: z.literal('forum_mention'),
+  to: address,
+  locale: z.enum(locales),
+  pageName: z.string().min(1).max(60),
+  /** Who wrote: their name, or the page's where the team wrote. */
+  author: z.string().min(1).max(60),
+  topicTitle: z.string().min(1).max(200),
+  url: link,
+  unsubscribeUrl: link,
+});
+
+/**
  * An alarm of the platform opened or closed (section 28; PRD section 12;
  * F-21), to one address of ALERT_EMAILS. The cron job `alerts` renders and
  * sends it itself, not through this queue: an alarm about a stuck worker
@@ -611,6 +640,8 @@ export const emailJob = z.discriminatedUnion('kind', [
   inboxPaidMail,
   inboxFreeMail,
   inboxAnswerMail,
+  forumRepliesMail,
+  forumMentionMail,
   platformAlertMail,
 ]);
 
@@ -638,6 +669,8 @@ export type StatementReadyMail = z.infer<typeof statementReadyMail>;
 export type InboxPaidMail = z.infer<typeof inboxPaidMail>;
 export type InboxFreeMail = z.infer<typeof inboxFreeMail>;
 export type InboxAnswerMail = z.infer<typeof inboxAnswerMail>;
+export type ForumRepliesMail = z.infer<typeof forumRepliesMail>;
+export type ForumMentionMail = z.infer<typeof forumMentionMail>;
 export type PlatformAlertMail = z.infer<typeof platformAlertMail>;
 export type PlatformAlertReading = z.infer<typeof platformAlertReading>;
 
@@ -955,4 +988,53 @@ export function inboxNoticeMailJobId(
   claimedAt: Date,
 ): string {
   return `inbox_${to}_${conversationId}_${claimedAt.getTime()}`;
+}
+
+/**
+ * The e-mails of the forum (F-96 point 2, Teil 6c-4b). The API queues one
+ * `written` job once a topic or an answer is out for the others to see:
+ * written without a hold, or released by the team. The worker mails the
+ * people it mentions, and for an answer the topic's followers, each only
+ * where they may read the topic and did not end these e-mails. A job that
+ * is lost (Redis down) loses these e-mails; the bell still has them.
+ */
+export const FORUM_MAIL_QUEUE = 'forum-mail';
+
+export const forumMailJob = z.object({
+  kind: z.literal('written'),
+  creatorId: uuid,
+  topicId: uuid,
+  /** The answer; null for the topic itself. */
+  replyId: uuid.nullable(),
+  /**
+   * When it came out for the others (written or released): the moment of
+   * every claim the job makes, the same on each of its tries.
+   */
+  at: z.iso.datetime(),
+});
+
+export type ForumMailJob = z.infer<typeof forumMailJob>;
+
+/** Retries with backoff; every e-mail is claimed before it is queued. */
+export const FORUM_MAIL_JOB_OPTIONS = {
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 10_000 },
+  removeOnComplete: true,
+  // Jobs carry ids only.
+  removeOnFail: { age: 7 * 24 * 60 * 60 },
+} as const;
+
+/** One job per topic or answer: releasing it twice queues it once. */
+export function forumWrittenJobId(job: Pick<ForumMailJob, 'topicId' | 'replyId'>): string {
+  return `written_${job.replyId ?? job.topicId}`;
+}
+
+/** The e-mail about new answers a follower's claim allowed at this moment. */
+export function forumRepliesMailJobId(topicId: string, userId: string, claimedAt: Date): string {
+  return `forum_replies_${topicId}_${userId}_${claimedAt.getTime()}`;
+}
+
+/** The e-mail of one mention to the person it names. */
+export function forumMentionMailJobId(mentionId: string, userId: string): string {
+  return `forum_mention_${mentionId}_${userId}`;
 }

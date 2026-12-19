@@ -9,6 +9,7 @@ import { createStripeProvider, type PaymentProvider } from '@aera/payments';
 import { createStorage } from '@aera/storage';
 import { startDataExportWorker } from './data-export.js';
 import { startEmailWorker } from './email-worker.js';
+import { FORUM_MAIL_CONCURRENCY, startForumMailWorker } from './forum-mail.js';
 import { INBOX_CONCURRENCY, startInboxWorker } from './inbox.js';
 import { INCOME_CONCURRENCY, startIncomeWorker } from './income.js';
 import { startMediaWorker } from './media-worker.js';
@@ -83,6 +84,16 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     concurrency: POST_MAIL_CONCURRENCY,
     prefix,
   });
+  const forumMail = startForumMailWorker({
+    connection,
+    db,
+    access: createPlatformAccess({ db }),
+    linkKey: config.emailLinkKey,
+    platform: { domain: config.domain, webOrigin: config.webOrigin },
+    logger,
+    batchSize: POST_MAIL_BATCH,
+    prefix,
+  });
   const dataExport = await startDataExportWorker({
     connection,
     db,
@@ -155,6 +166,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     email.waitUntilReady(),
     media.waitUntilReady(),
     postMail.worker.waitUntilReady(),
+    forumMail.worker.waitUntilReady(),
     dataExport.worker.waitUntilReady(),
     income.worker.waitUntilReady(),
     inbox.worker.waitUntilReady(),
@@ -166,6 +178,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
         email.name,
         media.name,
         postMail.worker.name,
+        forumMail.worker.name,
         dataExport.worker.name,
         income.worker.name,
         inbox.worker.name,
@@ -175,6 +188,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
         [email.name]: config.concurrency,
         [media.name]: config.mediaConcurrency,
         [postMail.worker.name]: POST_MAIL_CONCURRENCY,
+        [forumMail.worker.name]: FORUM_MAIL_CONCURRENCY,
         [dataExport.worker.name]: 1,
         [income.worker.name]: INCOME_CONCURRENCY,
         [inbox.worker.name]: INBOX_CONCURRENCY,
@@ -195,6 +209,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
         email.close(),
         media.close(),
         postMail.close(),
+        forumMail.close(),
         dataExport.close(),
         income.close(),
         inbox.close(),

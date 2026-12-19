@@ -461,6 +461,8 @@ export {
   isTabSection,
   tabOfPath,
   postPath,
+  topicPath,
+  TOPIC_ANCHOR_PREFIX,
   type TabSection,
   taglineTooLong,
   cityTooLong,

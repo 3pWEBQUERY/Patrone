@@ -10,6 +10,10 @@ import {
   emailJob,
   encodeInboxChanged,
   FAN_NOTIFICATION_KINDS,
+  forumMailJob,
+  forumMentionMailJobId,
+  forumRepliesMailJobId,
+  forumWrittenJobId,
   INBOX_EVENTS_CHANNEL,
   inboxExpireJobId,
   inboxJob,
@@ -1373,6 +1377,112 @@ describe('inbox e-mails (section 24, F-73 point 9)', () => {
     );
     expect(emailJob.safeParse({ ...answer(), unsubscribeUrl: undefined }).success).toBe(false);
     expect(emailJob.safeParse(answer({ pageName: '' })).success).toBe(false);
+  });
+});
+
+describe('forum e-mails (F-96 point 2, Teil 6c-4b)', () => {
+  type Replies = Extract<EmailJob, { kind: 'forum_replies' }>;
+  type Mention = Extract<EmailJob, { kind: 'forum_mention' }>;
+  const unsubscribeUrl = 'https://aera.test/v1/notifications/unsubscribe?t=abc';
+  const url = 'https://mara.aera.test/forum#thema-01';
+  const replies = (overrides: Partial<Replies> = {}): Replies => ({
+    kind: 'forum_replies',
+    to: 'lea@example.test',
+    locale: 'de-CH',
+    pageName: 'Mara Lindqvist',
+    topicTitle: 'Welches Licht?',
+    url,
+    unsubscribeUrl,
+    ...overrides,
+  });
+  const mention = (overrides: Partial<Mention> = {}): Mention => ({
+    kind: 'forum_mention',
+    to: 'lea@example.test',
+    locale: 'de-CH',
+    pageName: 'Mara Lindqvist',
+    author: 'Ben Keller',
+    topicTitle: 'Welches Licht?',
+    url,
+    unsubscribeUrl,
+    ...overrides,
+  });
+
+  it('tells a follower of new answers once, until they open the topic', () => {
+    const email = renderEmail(replies());
+    expect(email.subject).toBe('Neue Antworten in «Welches Licht?»');
+    expect(email.text).toContain(
+      'Im Forum von Mara Lindqvist gibt es neue Antworten im Thema «Welches Licht?», dem du folgst.',
+    );
+    expect(email.text).toContain(
+      'Bis du das Thema wieder öffnest, bekommst du dazu keine weitere E-Mail.',
+    );
+    expect(email.text).toContain(`Thema öffnen: ${url}`);
+    expect(email.text).toContain(
+      `Keine E-Mails mehr zu Antworten im Forum von Mara Lindqvist: ${unsubscribeUrl}`,
+    );
+    expect(email.html).toContain(`href="${url}"`);
+    expect(email.html).toContain(`href="${unsubscribeUrl}"`);
+    expect(email.headers).toEqual({
+      'List-Unsubscribe': `<${unsubscribeUrl}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    });
+    const english = renderEmail(replies({ locale: 'en' }));
+    expect(english.subject).toBe('New replies in “Welches Licht?”');
+    expect(english.text).toContain('No more emails about replies in the forum of Mara Lindqvist');
+  });
+
+  it('tells a person who named them, and where', () => {
+    const email = renderEmail(mention());
+    expect(email.subject).toBe('Ben Keller hat dich in «Welches Licht?» erwähnt');
+    expect(email.text).toContain(
+      'Ben Keller hat dich im Forum von Mara Lindqvist im Thema «Welches Licht?» erwähnt.',
+    );
+    expect(email.text).toContain(`Erwähnung ansehen: ${url}`);
+    expect(email.text).toContain(
+      `Keine E-Mails mehr zu Erwähnungen im Forum von Mara Lindqvist: ${unsubscribeUrl}`,
+    );
+    // Names and titles are text, never markup.
+    const marked = renderEmail(mention({ author: '<b>Ben</b>', topicTitle: 'A & B' }));
+    expect(marked.html).toContain('&lt;b&gt;Ben&lt;/b&gt;');
+    expect(marked.html).not.toContain('<b>Ben</b>');
+    expect(renderEmail(mention({ locale: 'en' })).subject).toBe(
+      'Ben Keller mentioned you in “Welches Licht?”',
+    );
+  });
+
+  it('are jobs only with web links, a title and a way out', () => {
+    expect(emailJob.safeParse(replies()).success).toBe(true);
+    expect(emailJob.safeParse(mention()).success).toBe(true);
+    expect(emailJob.safeParse(replies({ topicTitle: '' })).success).toBe(false);
+    expect(emailJob.safeParse(mention({ author: '' })).success).toBe(false);
+    expect(emailJob.safeParse(replies({ url: 'javascript:alert(1)' })).success).toBe(false);
+    expect(emailJob.safeParse({ ...mention(), unsubscribeUrl: undefined }).success).toBe(false);
+  });
+
+  it('can be ended per page, and run as one job per topic or answer', () => {
+    expect(FAN_NOTIFICATION_KINDS).toEqual(
+      expect.arrayContaining(['forum_reply', 'forum_mention']),
+    );
+    const topicId = randomUUID();
+    const replyId = randomUUID();
+    expect(forumWrittenJobId({ topicId, replyId: null })).toBe(`written_${topicId}`);
+    expect(forumWrittenJobId({ topicId, replyId })).toBe(`written_${replyId}`);
+    const creatorId = randomUUID();
+    const at = new Date(5).toISOString();
+    expect(
+      forumMailJob.safeParse({ kind: 'written', creatorId, topicId, replyId, at }).success,
+    ).toBe(true);
+    expect(
+      forumMailJob.safeParse({ kind: 'written', creatorId, topicId: 'x', replyId: null, at })
+        .success,
+    ).toBe(false);
+    expect(
+      forumMailJob.safeParse({ kind: 'written', creatorId, topicId, replyId, at: 'now' }).success,
+    ).toBe(false);
+    expect(forumRepliesMailJobId(topicId, creatorId, new Date(5))).toBe(
+      `forum_replies_${topicId}_${creatorId}_5`,
+    );
+    expect(forumMentionMailJobId(replyId, creatorId)).toBe(`forum_mention_${replyId}_${creatorId}`);
   });
 });
 

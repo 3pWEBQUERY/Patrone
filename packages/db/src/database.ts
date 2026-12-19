@@ -10,6 +10,7 @@ import { createPostSearch, type PostSearchIndex } from './search.js';
 import { createForumSearch, type ForumSearchIndex } from './forum-search.js';
 import { createMentionables, type Mentionables } from './forum-mentions.js';
 import { createBell, type Bell } from './bell.js';
+import { createForumMailPages, type ForumMailPages } from './forum-mail.js';
 import { createFans, type Fans } from './fans.js';
 import {
   createBroadcastAudiences,
@@ -98,6 +99,8 @@ export interface Database {
   readonly mentionables: Mentionables;
   /** The bell of one person, across all pages (F-96 point 2). */
   readonly bell: Bell;
+  /** Where a person takes part in a forum, for the choice of its e-mails (F-96). */
+  readonly forumMailPages: ForumMailPages;
   /** Broadcasts of the pages and «Von {Seite}» in the fans' inboxes (F-93). */
   readonly broadcasts: Broadcasts;
   /** Where to write to fans about a post (I-8); for the worker. */
@@ -185,6 +188,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     broadcastAudience: createBroadcastAudiences(client),
     mentionables: createMentionables(client),
     bell: createBell(client),
+    forumMailPages: createForumMailPages(client),
     broadcasts: createBroadcasts(client),
     mail: createMailDirectory(client),
     moderation: createModeration(client),

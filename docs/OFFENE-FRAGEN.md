@@ -129,7 +129,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-93~~ | ~~Rundnachricht: Weg, Empfänger, Schalter im Editor~~ | – | – | beantwortet |
 | ~~F-94~~ | ~~Forum: Umfang, Sortierung, Kennzeichen, Moderatoren~~ | – | – | beantwortet |
 | ~~F-95~~ | ~~Forum-Moderation: Meldungen, automatischer Filter, Prüfung neuer Mitglieder, Sperren~~ | – | – | beantwortet |
-| F-96 | Forum: Folgen, Speichern, Mitteilungen, Suche, Erwähnungen | – | – | beantwortet, wird gebaut |
+| F-96 | Forum: Folgen, Speichern, Mitteilungen, Suche, Erwähnungen | – | – | beantwortet, gebaut (Teil 6c) |
 | F-97 | Glocke: welche neuen Beiträge erscheinen | – | – | beantwortet, gebaut (Teil 6c-4a) |
 
 ---
@@ -1822,6 +1822,13 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Vorgeschlagen wird auch, wer im Forum der Seite schon geschrieben hat, ohne Mitglied oder Follower zu sein (öffentliche Bereiche). Gesperrte Personen und gelöschte Konten werden nicht vorgeschlagen.
   - Eine erwähnte Person bekommt eine Mitteilung nur, wenn sie das Thema lesen darf (eine Zugriffsprüfung). Die Glocke prüft das beim Anzeigen erneut: Wer den Zugriff verloren hat, sieht die Mitteilung nicht mehr.
   - Das Team erscheint als ein Eintrag unter dem Namen der Seite, nicht mit den einzelnen Personen im Team. Im Forum schreibt das Team ebenfalls unter dem Namen der Seite (Teil 6c-3, 19.12.2026).
+  - Für die E-Mails (Teil 6c-4b, 19.12.2026):
+    - Wird das Team als Ganzes erwähnt, bekommt es nur die Glocke, keine E-Mail. E-Mails gehen nur an einzeln erwähnte Personen.
+    - Wer in einer Antwort erwähnt wird und die E-Mail dazu bekommt, bekommt für diese Antwort nicht auch die E-Mail über neue Antworten. Hat die Person die E-Mails zu Erwähnungen abbestellt, kommt die über neue Antworten.
+    - In die E-Mail kommen nur der Name der Seite, der Titel des Themas und bei Erwähnungen der Name der schreibenden Person (oder der Seite, wenn das Team schreibt). Was geschrieben wurde, kommt nie in die E-Mail.
+    - Was auf die Freigabe des Teams wartet, löst die E-Mails erst bei der Freigabe aus.
+    - Geht ein Auftrag verloren (Redis nicht erreichbar), gehen diese E-Mails verloren. Die Glocke hat die Mitteilung trotzdem. Einen Nachlauf wie beim Postfach gibt es nicht.
+    - Unter «Benachrichtigungen» erscheinen die beiden Schalter für jede Seite, in deren Forum die Person einem Thema folgt oder erwähnt wurde, auch ohne Mitglied oder Follower zu sein.
 - **Umsetzung:** BAUPLAN Abschnitt 31, Teil 6c.
 
 ### F-97 Glocke: welche neuen Beiträge erscheinen

@@ -581,6 +581,7 @@ export {
   type BellRow,
   type RungMention,
 } from './bell.js';
+export { claimMentionMail, claimRepliesMail, type ForumMailPages } from './forum-mail.js';
 export {
   answerConversation,
   blockFan,

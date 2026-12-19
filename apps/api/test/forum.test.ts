@@ -3168,3 +3168,65 @@ describe('the bell (F-96 point 2)', () => {
     expect(anonymous.statusCode).toBe(401);
   });
 });
+
+describe('the forum e-mails (F-96 point 2, Teil 6c-4b)', () => {
+  const jobsOf = (topicId: string) =>
+    test.forumMails.jobs
+      .filter((job) => job.topicId === topicId)
+      .map((job) => ({ replyId: job.replyId, at: job.at.toISOString() }));
+
+  it('hands what is out for the others to the worker, after the bell rang', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const ben = await follower(page, 'Ben Keller');
+    const createdAt = async (kind: 'topic' | 'reply', id: string) =>
+      (kind === 'topic'
+        ? await client.forumTopic.findFirstOrThrow({ where: { id }, select: { createdAt: true } })
+        : await client.forumReply.findFirstOrThrow({ where: { id }, select: { createdAt: true } })
+      ).createdAt.toISOString();
+    const topic = await startTopic(ben.who, page, forumId, { title: 'Welches Licht?' });
+    const startedAt = await createdAt('topic', topic.id);
+    expect(jobsOf(topic.id)).toEqual([{ replyId: null, at: startedAt }]);
+    expect(test.forumMails.jobs.at(-1)?.creatorId).toBe(page.creatorId);
+
+    const first = await answer(page.who, page, topic.id, 'Ein Fenster reicht.');
+    expect(jobsOf(topic.id)).toEqual([
+      { replyId: null, at: startedAt },
+      { replyId: first.id, at: await createdAt('reply', first.id) },
+    ]);
+
+    // What waits for the team goes once it is released, at that moment.
+    await ok(page.who, 'PUT', moderationUrl(page), { firstPostReview: true });
+    const newcomer = await follower(page, 'Cleo R.');
+    const waiting = await answer(newcomer.who, page, topic.id, 'Hallo zusammen!');
+    expect(waiting.held).toBe(true);
+    expect(jobsOf(topic.id)).toHaveLength(2);
+    tick();
+    const releasedAt = clock.toISOString();
+    await ok(page.who, 'POST', heldAction(page, 'reply', waiting.id, 'release'));
+    expect(jobsOf(topic.id).at(-1)).toEqual({ replyId: waiting.id, at: releasedAt });
+    expect(releasedAt > (await createdAt('reply', waiting.id))).toBe(true);
+
+    const other = await follower(page, 'Dora Blau');
+    const held = await startTopic(other.who, page, forumId, { title: 'Erster Beitrag' });
+    expect(jobsOf(held.id)).toEqual([]);
+    tick();
+    await ok(page.who, 'POST', heldAction(page, 'topic', held.id, 'release'));
+    expect(jobsOf(held.id)).toEqual([{ replyId: null, at: clock.toISOString() }]);
+  });
+
+  it('keeps the writing when the queue is down', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const ben = await follower(page, 'Ben Keller');
+    test.forumMails.failing = true;
+    try {
+      const topic = await startTopic(ben.who, page, forumId, { title: 'Ohne Post' });
+      const written = await answer(page.who, page, topic.id, 'Trotzdem da.');
+      expect(written.held).toBe(false);
+      expect(jobsOf(topic.id)).toEqual([]);
+    } finally {
+      test.forumMails.failing = false;
+    }
+  });
+});

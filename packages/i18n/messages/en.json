@@ -2484,6 +2484,25 @@
       "footer": "You get this email because you wrote to {page} on Aera.",
       "unsubscribe": "No more emails about answers from {page}"
     },
+    "forumReplies": {
+      "subject": "New replies in “{title}”",
+      "preview": "There is news in the forum of {page}, in a topic you follow.",
+      "greeting": "Hello",
+      "body": "There are new replies in the forum of {page}, in the topic “{title}” you follow.",
+      "once": "Until you open the topic again, you won’t get another email about it.",
+      "button": "Open topic",
+      "footer": "You get this email because you follow the topic “{title}” in the forum of {page} on Aera.",
+      "unsubscribe": "No more emails about replies in the forum of {page}"
+    },
+    "forumMention": {
+      "subject": "{author} mentioned you in “{title}”",
+      "preview": "Someone mentioned you in the forum of {page}.",
+      "greeting": "Hello",
+      "body": "{author} mentioned you in the forum of {page}, in the topic “{title}”.",
+      "button": "View mention",
+      "footer": "You get this email because someone mentioned you in the forum of {page} on Aera.",
+      "unsubscribe": "No more emails about mentions in the forum of {page}"
+    },
     "platformAlert": {
       "subject": {
         "opened": {
@@ -2809,18 +2828,30 @@
       "on": "You get an email when {pageName} answers.",
       "off": "No more emails about answers from {pageName}."
     },
+    "forum": {
+      "title": "Forum",
+      "sub": "For pages in whose forum you follow a topic or were mentioned. You still see everything under “Notifications”.",
+      "replyLabel": "Replies in the forum of {pageName}",
+      "reply": "An email when topics you follow on {pageHost} get new replies. Until you open the topic, no further one comes about it.",
+      "mentionLabel": "Mentions in the forum of {pageName}",
+      "mention": "An email when someone mentions you with @ on {pageHost}",
+      "replyOn": "You get emails about replies in the forum of {pageName} again.",
+      "replyOff": "No more emails about replies in the forum of {pageName}.",
+      "mentionOn": "You get emails about mentions in the forum of {pageName} again.",
+      "mentionOff": "No more emails about mentions in the forum of {pageName}."
+    },
     "unsubscribe": {
       "pageTitle": "Unsubscribe from emails",
       "titleOn": "No more emails",
       "titleOff": "No emails",
       "secondOn": "from {pageName}?",
       "secondOff": "from {pageName}.",
-      "ledeOn": "{kind, select, inbox_answer {You get an email when {pageName} ({pageHost}) answers you in the inbox. If you unsubscribe, nothing else changes: you still see the answers in your inbox.} inbox_paid {You get an email about every new paid message to {pageName} ({pageHost}) and a reminder before its deadline ends. If you unsubscribe, nothing else changes: you still see the messages and their deadlines in the studio.} inbox_free {You get an email about new free messages to {pageName} ({pageHost}). If you unsubscribe, nothing else changes: you still see the messages in the studio.} broadcast {You get broadcasts from {pageName} ({pageHost}) by email. If you unsubscribe, nothing else changes: you still see the broadcasts in your inbox.} other {You get new posts from {pageName} ({pageHost}) by email. If you unsubscribe, nothing else changes: you still see the posts on the page.}}",
-      "ledeOff": "{kind, select, inbox_answer {You get no emails about answers from {pageName} ({pageHost}). You still see the answers in your inbox.} inbox_paid {You get no emails about paid messages to {pageName} ({pageHost}). You still see the messages and their deadlines in the studio.} inbox_free {You get no emails about free messages to {pageName} ({pageHost}). You still see the messages in the studio.} broadcast {You get no broadcasts from {pageName} ({pageHost}) by email. You still see them in your inbox.} other {You get no emails about new posts from {pageName} ({pageHost}). You still see the posts on the page.}}",
+      "ledeOn": "{kind, select, inbox_answer {You get an email when {pageName} ({pageHost}) answers you in the inbox. If you unsubscribe, nothing else changes: you still see the answers in your inbox.} inbox_paid {You get an email about every new paid message to {pageName} ({pageHost}) and a reminder before its deadline ends. If you unsubscribe, nothing else changes: you still see the messages and their deadlines in the studio.} inbox_free {You get an email about new free messages to {pageName} ({pageHost}). If you unsubscribe, nothing else changes: you still see the messages in the studio.} broadcast {You get broadcasts from {pageName} ({pageHost}) by email. If you unsubscribe, nothing else changes: you still see the broadcasts in your inbox.} forum_reply {You get an email when topics you follow in the forum of {pageName} ({pageHost}) get new replies. If you unsubscribe, nothing else changes: you still see the replies under “Notifications”.} forum_mention {You get an email when someone mentions you in the forum of {pageName} ({pageHost}). If you unsubscribe, nothing else changes: you still see the mentions under “Notifications”.} other {You get new posts from {pageName} ({pageHost}) by email. If you unsubscribe, nothing else changes: you still see the posts on the page.}}",
+      "ledeOff": "{kind, select, inbox_answer {You get no emails about answers from {pageName} ({pageHost}). You still see the answers in your inbox.} inbox_paid {You get no emails about paid messages to {pageName} ({pageHost}). You still see the messages and their deadlines in the studio.} inbox_free {You get no emails about free messages to {pageName} ({pageHost}). You still see the messages in the studio.} broadcast {You get no broadcasts from {pageName} ({pageHost}) by email. You still see them in your inbox.} forum_reply {You get no emails about replies in the forum of {pageName} ({pageHost}). You still see them under “Notifications”.} forum_mention {You get no emails about mentions in the forum of {pageName} ({pageHost}). You still see them under “Notifications”.} other {You get no emails about new posts from {pageName} ({pageHost}). You still see the posts on the page.}}",
       "stop": "Unsubscribe from emails",
       "start": "Get emails again",
-      "done": "{kind, select, inbox_answer {Unsubscribed from emails about answers from {pageName}.} inbox_paid {Unsubscribed from emails about paid messages to {pageName}.} inbox_free {Unsubscribed from emails about free messages to {pageName}.} broadcast {Unsubscribed from broadcasts of {pageName} by email.} other {Unsubscribed from {pageName}.}}",
-      "resubscribed": "{kind, select, inbox_answer {You get an email again when {pageName} answers.} inbox_paid {You get emails about paid messages to {pageName} again.} inbox_free {You get emails about free messages to {pageName} again.} broadcast {You get broadcasts from {pageName} by email again.} other {You get emails from {pageName} again.}}",
+      "done": "{kind, select, inbox_answer {Unsubscribed from emails about answers from {pageName}.} inbox_paid {Unsubscribed from emails about paid messages to {pageName}.} inbox_free {Unsubscribed from emails about free messages to {pageName}.} broadcast {Unsubscribed from broadcasts of {pageName} by email.} forum_reply {Unsubscribed from emails about replies in the forum of {pageName}.} forum_mention {Unsubscribed from emails about mentions in the forum of {pageName}.} other {Unsubscribed from {pageName}.}}",
+      "resubscribed": "{kind, select, inbox_answer {You get an email again when {pageName} answers.} inbox_paid {You get emails about paid messages to {pageName} again.} inbox_free {You get emails about free messages to {pageName} again.} broadcast {You get broadcasts from {pageName} by email again.} forum_reply {You get emails about replies in the forum of {pageName} again.} forum_mention {You get emails about mentions in the forum of {pageName} again.} other {You get emails from {pageName} again.}}",
       "manageAll": "Manage all emails",
       "manageStudio": "Manage emails in the studio",
       "manage": "Open notifications",

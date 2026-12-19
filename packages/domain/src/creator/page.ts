@@ -59,6 +59,14 @@ export function postPath(postId: string): string {
   return `/${TAB_PATHS.posts}#beitrag-${postId}`;
 }
 
+/** The anchor that opens a topic in «Forum»: #thema-<id>. */
+export const TOPIC_ANCHOR_PREFIX = 'thema-';
+
+/** The address of a forum topic on its page: in «Forum», opened at the topic. */
+export function topicPath(topicId: string): string {
+  return `/${TAB_PATHS.forum}#${TOPIC_ANCHOR_PREFIX}${topicId}`;
+}
+
 /**
  * Sections that are on the page by the page's own switch, not by an area
  * (F-05): the FAQ.

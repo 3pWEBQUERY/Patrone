@@ -16,7 +16,7 @@ import type {
   TopicKind,
   TopicOrder,
 } from '@aera/domain';
-import { mentionsName } from '@aera/domain';
+import { mentionsName, TOPIC_ANCHOR_PREFIX } from '@aera/domain';
 
 // ── What the API hands out ─────────────────────────────────────────────
 
@@ -450,9 +450,7 @@ export const forumPaths = {
     `/v1/creators/${creatorId}/media/${mediaId}/files/${variant}`,
 };
 
-/** The anchor that opens a topic on the page: /forum#thema-<id>. */
-export const TOPIC_ANCHOR_PREFIX = 'thema-';
-
+/** The anchor that opens a topic on the page: /forum#thema-<id> (topicPath). */
 export function topicAnchor(topicId: string): string {
   return `${TOPIC_ANCHOR_PREFIX}${topicId}`;
 }

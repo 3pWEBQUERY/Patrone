@@ -110,6 +110,7 @@ import { viewerOf } from '../auth/session.js';
 import { ApiError, TooManyAttemptsError } from '../errors.js';
 import type { EmailOutbox } from '../email-outbox.js';
 import type { InboxEvents } from '../inbox-events.js';
+import type { ForumMailJobs } from '../forum-mail-jobs.js';
 import type { InboxJobs } from '../inbox-jobs.js';
 import { announce } from './inbox.js';
 import type { MediaJobs } from '../media-jobs.js';
@@ -186,6 +187,7 @@ export interface ForumRouteDeps {
   emails: EmailOutbox;
   inboxJobs: InboxJobs;
   inboxEvents: InboxEvents;
+  forumMails: ForumMailJobs;
   now: () => Date;
 }
 
@@ -900,8 +902,27 @@ function replyOrderBy(order: ReplyOrder) {
 const REPLIES_PER_LEVEL = 200;
 
 export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, deps) => {
-  const { config, db, limiter, storage, jobs, emails, now } = deps;
+  const { config, db, limiter, storage, jobs, emails, forumMails, now } = deps;
   const conflict = (code: string, message: string) => new ApiError(409, code, message);
+
+  /**
+   * Hands a topic or an answer that is out for the others to the worker,
+   * for the e-mails of its mentions and followers (F-96 point 2). The bell
+   * rang already; should the queue be down, only the e-mails are lost.
+   */
+  async function mailWriting(
+    request: FastifyRequest,
+    input: Parameters<ForumMailJobs['written']>[0],
+  ): Promise<void> {
+    try {
+      await forumMails.written(input);
+    } catch (error) {
+      request.log.warn(
+        { err: error, topicId: input.topicId, replyId: input.replyId },
+        'forum e-mails not queued',
+      );
+    }
+  }
   /** Seals the people suggested for «@», each page with its own handles (F-96 point 4). */
   const mentionBox = createSecretBox(config.auth.encryptionKey, 'forum-mention');
   const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
@@ -2381,6 +2402,9 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         }
         return topic;
       });
+      if (hold === null) {
+        await mailWriting(request, { creatorId, topicId: created.id, replyId: null, at });
+      }
       const topic = await reader.tenant.forumTopic.findUniqueOrThrow({
         where: { id: created.id },
         select: TOPIC_SELECT,
@@ -2854,6 +2878,9 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         }
         return created;
       });
+      if (hold === null) {
+        await mailWriting(request, { creatorId, topicId, replyId: row.id, at });
+      }
       const [name, badges] = await Promise.all([
         pageName(tenant, creatorId),
         badgesOf(tenant, creatorId, [row]),
@@ -3552,10 +3579,10 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const { creatorId, kind, id } = request.params;
       const tenant = await teamOf(request, creatorId);
       const team = await app.access.teamOf(creatorId);
-      await tenant.transaction(async (tx) => {
+      const at = now();
+      const released = await tenant.transaction(async (tx) => {
         const held = await heldOf(tx, kind, id);
         const data = { heldAt: null, heldReason: null };
-        const at = now();
         if (held.kind === 'topic') {
           await tx.forumTopic.update({ where: { id: held.id }, data });
           await ringForWriting(tx, {
@@ -3566,6 +3593,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
             team,
             at,
           });
+          return { topicId: held.id, replyId: null };
         } else {
           const answer = await tx.forumReply.update({
             where: { id: held.id },
@@ -3580,8 +3608,10 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
             team,
             at,
           });
+          return { topicId: answer.topicId, replyId: held.id };
         }
       });
+      await mailWriting(request, { creatorId, ...released, at });
       return reply.code(204).send(null);
     },
   );

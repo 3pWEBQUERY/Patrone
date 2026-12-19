@@ -2484,6 +2484,25 @@
       "footer": "Du bekommst diese E-Mail, weil du {page} auf Aera geschrieben hast.",
       "unsubscribe": "Keine E-Mails mehr zu Antworten von {page}"
     },
+    "forumReplies": {
+      "subject": "Neue Antworten in «{title}»",
+      "preview": "Im Forum von {page} gibt es Neues in einem Thema, dem du folgst.",
+      "greeting": "Hallo",
+      "body": "Im Forum von {page} gibt es neue Antworten im Thema «{title}», dem du folgst.",
+      "once": "Bis du das Thema wieder öffnest, bekommst du dazu keine weitere E-Mail.",
+      "button": "Thema öffnen",
+      "footer": "Du bekommst diese E-Mail, weil du im Forum von {page} auf Aera dem Thema «{title}» folgst.",
+      "unsubscribe": "Keine E-Mails mehr zu Antworten im Forum von {page}"
+    },
+    "forumMention": {
+      "subject": "{author} hat dich in «{title}» erwähnt",
+      "preview": "Im Forum von {page} hat dich jemand erwähnt.",
+      "greeting": "Hallo",
+      "body": "{author} hat dich im Forum von {page} im Thema «{title}» erwähnt.",
+      "button": "Erwähnung ansehen",
+      "footer": "Du bekommst diese E-Mail, weil dich jemand im Forum von {page} auf Aera erwähnt hat.",
+      "unsubscribe": "Keine E-Mails mehr zu Erwähnungen im Forum von {page}"
+    },
     "platformAlert": {
       "subject": {
         "opened": {
@@ -2809,18 +2828,30 @@
       "on": "Du bekommst eine E-Mail, wenn {pageName} antwortet.",
       "off": "Keine E-Mails mehr zu Antworten von {pageName}."
     },
+    "forum": {
+      "title": "Forum",
+      "sub": "Für Seiten, in deren Forum du einem Thema folgst oder erwähnt wurdest. Unter «Mitteilungen» siehst du alles weiterhin.",
+      "replyLabel": "Antworten im Forum von {pageName}",
+      "reply": "Eine E-Mail, wenn es auf {pageHost} in Themen, denen du folgst, neue Antworten gibt. Bis du das Thema öffnest, kommt dazu keine weitere.",
+      "mentionLabel": "Erwähnungen im Forum von {pageName}",
+      "mention": "Eine E-Mail, wenn dich jemand auf {pageHost} mit @ erwähnt",
+      "replyOn": "Du bekommst wieder E-Mails zu Antworten im Forum von {pageName}.",
+      "replyOff": "Keine E-Mails mehr zu Antworten im Forum von {pageName}.",
+      "mentionOn": "Du bekommst wieder E-Mails zu Erwähnungen im Forum von {pageName}.",
+      "mentionOff": "Keine E-Mails mehr zu Erwähnungen im Forum von {pageName}."
+    },
     "unsubscribe": {
       "pageTitle": "E-Mails abbestellen",
       "titleOn": "Keine E-Mails mehr",
       "titleOff": "Keine E-Mails",
       "secondOn": "von {pageName}?",
       "secondOff": "von {pageName}.",
-      "ledeOn": "{kind, select, inbox_answer {Du bekommst eine E-Mail, wenn {pageName} ({pageHost}) dir im Postfach antwortet. Bestellst du sie ab, ändert sich sonst nichts: Die Antworten siehst du weiterhin in deinem Postfach.} inbox_paid {Du bekommst eine E-Mail zu jeder neuen bezahlten Nachricht an {pageName} ({pageHost}) und eine Erinnerung vor Ablauf der Frist. Bestellst du sie ab, ändert sich sonst nichts: Die Nachrichten und ihre Fristen siehst du weiterhin im Studio.} inbox_free {Du bekommst eine E-Mail zu neuen kostenlosen Nachrichten an {pageName} ({pageHost}). Bestellst du sie ab, ändert sich sonst nichts: Die Nachrichten siehst du weiterhin im Studio.} broadcast {Du bekommst Rundnachrichten von {pageName} ({pageHost}) per E-Mail. Bestellst du sie ab, ändert sich sonst nichts: Die Rundnachrichten siehst du weiterhin in deinem Postfach.} other {Du bekommst neue Beiträge von {pageName} ({pageHost}) per E-Mail. Bestellst du sie ab, ändert sich sonst nichts: Die Beiträge siehst du weiterhin auf der Seite.}}",
-      "ledeOff": "{kind, select, inbox_answer {Du bekommst keine E-Mails zu Antworten von {pageName} ({pageHost}). Die Antworten siehst du weiterhin in deinem Postfach.} inbox_paid {Du bekommst keine E-Mails zu bezahlten Nachrichten an {pageName} ({pageHost}). Die Nachrichten und ihre Fristen siehst du weiterhin im Studio.} inbox_free {Du bekommst keine E-Mails zu kostenlosen Nachrichten an {pageName} ({pageHost}). Die Nachrichten siehst du weiterhin im Studio.} broadcast {Du bekommst keine Rundnachrichten von {pageName} ({pageHost}) per E-Mail. Du siehst sie weiterhin in deinem Postfach.} other {Du bekommst keine E-Mails zu neuen Beiträgen von {pageName} ({pageHost}). Die Beiträge siehst du weiterhin auf der Seite.}}",
+      "ledeOn": "{kind, select, inbox_answer {Du bekommst eine E-Mail, wenn {pageName} ({pageHost}) dir im Postfach antwortet. Bestellst du sie ab, ändert sich sonst nichts: Die Antworten siehst du weiterhin in deinem Postfach.} inbox_paid {Du bekommst eine E-Mail zu jeder neuen bezahlten Nachricht an {pageName} ({pageHost}) und eine Erinnerung vor Ablauf der Frist. Bestellst du sie ab, ändert sich sonst nichts: Die Nachrichten und ihre Fristen siehst du weiterhin im Studio.} inbox_free {Du bekommst eine E-Mail zu neuen kostenlosen Nachrichten an {pageName} ({pageHost}). Bestellst du sie ab, ändert sich sonst nichts: Die Nachrichten siehst du weiterhin im Studio.} broadcast {Du bekommst Rundnachrichten von {pageName} ({pageHost}) per E-Mail. Bestellst du sie ab, ändert sich sonst nichts: Die Rundnachrichten siehst du weiterhin in deinem Postfach.} forum_reply {Du bekommst eine E-Mail, wenn es im Forum von {pageName} ({pageHost}) in Themen, denen du folgst, neue Antworten gibt. Bestellst du sie ab, ändert sich sonst nichts: Unter «Mitteilungen» siehst du die Antworten weiterhin.} forum_mention {Du bekommst eine E-Mail, wenn dich jemand im Forum von {pageName} ({pageHost}) erwähnt. Bestellst du sie ab, ändert sich sonst nichts: Unter «Mitteilungen» siehst du die Erwähnungen weiterhin.} other {Du bekommst neue Beiträge von {pageName} ({pageHost}) per E-Mail. Bestellst du sie ab, ändert sich sonst nichts: Die Beiträge siehst du weiterhin auf der Seite.}}",
+      "ledeOff": "{kind, select, inbox_answer {Du bekommst keine E-Mails zu Antworten von {pageName} ({pageHost}). Die Antworten siehst du weiterhin in deinem Postfach.} inbox_paid {Du bekommst keine E-Mails zu bezahlten Nachrichten an {pageName} ({pageHost}). Die Nachrichten und ihre Fristen siehst du weiterhin im Studio.} inbox_free {Du bekommst keine E-Mails zu kostenlosen Nachrichten an {pageName} ({pageHost}). Die Nachrichten siehst du weiterhin im Studio.} broadcast {Du bekommst keine Rundnachrichten von {pageName} ({pageHost}) per E-Mail. Du siehst sie weiterhin in deinem Postfach.} forum_reply {Du bekommst keine E-Mails zu Antworten im Forum von {pageName} ({pageHost}). Unter «Mitteilungen» siehst du sie weiterhin.} forum_mention {Du bekommst keine E-Mails zu Erwähnungen im Forum von {pageName} ({pageHost}). Unter «Mitteilungen» siehst du sie weiterhin.} other {Du bekommst keine E-Mails zu neuen Beiträgen von {pageName} ({pageHost}). Die Beiträge siehst du weiterhin auf der Seite.}}",
       "stop": "E-Mails abbestellen",
       "start": "E-Mails wieder bekommen",
-      "done": "{kind, select, inbox_answer {E-Mails zu Antworten von {pageName} abbestellt.} inbox_paid {E-Mails zu bezahlten Nachrichten an {pageName} abbestellt.} inbox_free {E-Mails zu kostenlosen Nachrichten an {pageName} abbestellt.} broadcast {Rundnachrichten von {pageName} per E-Mail abbestellt.} other {E-Mails von {pageName} abbestellt.}}",
-      "resubscribed": "{kind, select, inbox_answer {Du bekommst wieder eine E-Mail, wenn {pageName} antwortet.} inbox_paid {Du bekommst wieder E-Mails zu bezahlten Nachrichten an {pageName}.} inbox_free {Du bekommst wieder E-Mails zu kostenlosen Nachrichten an {pageName}.} broadcast {Du bekommst wieder Rundnachrichten von {pageName} per E-Mail.} other {Du bekommst wieder E-Mails von {pageName}.}}",
+      "done": "{kind, select, inbox_answer {E-Mails zu Antworten von {pageName} abbestellt.} inbox_paid {E-Mails zu bezahlten Nachrichten an {pageName} abbestellt.} inbox_free {E-Mails zu kostenlosen Nachrichten an {pageName} abbestellt.} broadcast {Rundnachrichten von {pageName} per E-Mail abbestellt.} forum_reply {E-Mails zu Antworten im Forum von {pageName} abbestellt.} forum_mention {E-Mails zu Erwähnungen im Forum von {pageName} abbestellt.} other {E-Mails von {pageName} abbestellt.}}",
+      "resubscribed": "{kind, select, inbox_answer {Du bekommst wieder eine E-Mail, wenn {pageName} antwortet.} inbox_paid {Du bekommst wieder E-Mails zu bezahlten Nachrichten an {pageName}.} inbox_free {Du bekommst wieder E-Mails zu kostenlosen Nachrichten an {pageName}.} broadcast {Du bekommst wieder Rundnachrichten von {pageName} per E-Mail.} forum_reply {Du bekommst wieder E-Mails zu Antworten im Forum von {pageName}.} forum_mention {Du bekommst wieder E-Mails zu Erwähnungen im Forum von {pageName}.} other {Du bekommst wieder E-Mails von {pageName}.}}",
       "manageAll": "Alle E-Mails verwalten",
       "manageStudio": "E-Mails im Studio verwalten",
       "manage": "Benachrichtigungen öffnen",

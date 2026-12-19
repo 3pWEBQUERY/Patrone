@@ -41,6 +41,7 @@ import type { DataExportJobs } from './data-export-jobs.js';
 import type { EmailOutbox } from './email-outbox.js';
 import { ApiError, TooManyAttemptsError, causeForLog, errorBody } from './errors.js';
 import { createRedisInboxEvents, type InboxEvents } from './inbox-events.js';
+import type { ForumMailJobs } from './forum-mail-jobs.js';
 import type { InboxJobs } from './inbox-jobs.js';
 import type { MediaJobs } from './media-jobs.js';
 import {
@@ -129,6 +130,8 @@ export interface AppDeps {
   paymentJobs: PaymentJobs;
   /** Where the e-mails about conversations go: the queue of the worker (tests record them). */
   inboxJobs: InboxJobs;
+  /** Where the forum's e-mails go: the queue of the worker (tests record them). */
+  forumMails: ForumMailJobs;
   /**
    * The payment provider; defaults to Stripe with the configured key, or none
    * without one (tests pass the adapter pointed at a local server).
@@ -191,6 +194,7 @@ export async function buildApp({
   exportJobs,
   paymentJobs,
   inboxJobs,
+  forumMails,
   provider = config.stripe === null ? null : createStripeProvider(config.stripe),
   resolvers = {},
   mediaHolders = [],
@@ -451,6 +455,7 @@ export async function buildApp({
     emails,
     inboxJobs,
     inboxEvents,
+    forumMails,
     now,
   });
   await app.register(followRoutes, { config, db, sessions, limiter, emails, now });

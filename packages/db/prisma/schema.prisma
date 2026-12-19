@@ -2109,12 +2109,15 @@ model ForumMute {
 /// is when the person last opened the topic: answers after it are new to
 /// them. Whether they may still read it is asked when it is shown.
 model ForumTopicFollow {
-  creatorId String   @map("creator_id") @db.Uuid
-  topicId   String   @map("topic_id") @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
+  creatorId String    @map("creator_id") @db.Uuid
+  topicId   String    @map("topic_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
   following Boolean
-  seenAt    DateTime @map("seen_at") @db.Timestamptz(3)
-  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  seenAt    DateTime  @map("seen_at") @db.Timestamptz(3)
+  /// The last e-mail about new answers (F-96 point 2): the next goes out
+  /// only once the person opened the topic since (`seen_at` not before it).
+  mailedAt  DateTime? @map("mailed_at") @db.Timestamptz(3)
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
 
   creator Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   topic   ForumTopic @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
@@ -2440,6 +2443,9 @@ model BellItem {
   /// When it last happened: the newest answer of a bundle.
   at             DateTime  @db.Timestamptz(3)
   readAt         DateTime? @map("read_at") @db.Timestamptz(3)
+  /// A mention's e-mail went out (F-96 point 2: one per mention); only
+  /// for `forum_mention` (check constraint).
+  mailedAt       DateTime? @map("mailed_at") @db.Timestamptz(3)
   createdAt      DateTime  @map("created_at") @db.Timestamptz(3)
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -2472,6 +2478,10 @@ enum NotificationKind {
   inbox_paid
   /// To the team: new free messages, at most one e-mail per conversation and interval (F-73).
   inbox_free
+  /// New answers in a followed topic, at most one e-mail per topic until it is opened (F-96).
+  forum_reply
+  /// A mention in the forum, one e-mail each (F-96).
+  forum_mention
 
   @@map("notification_kind")
 }

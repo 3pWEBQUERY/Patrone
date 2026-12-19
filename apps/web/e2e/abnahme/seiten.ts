@@ -91,6 +91,11 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'sammlungen.spec.ts',
         test: 'ends the e-mails of a creator from the link and in the account',
       },
+      {
+        state: 'the link of a forum e-mail, e-mails about answers ended',
+        spec: 'forum-mail.spec.ts',
+        test: 'a mention and new answers by e-mail, ended from the e-mail and in the account',
+      },
       { state: 'link without a token', spec: A11Y, test: BROKEN_LINKS },
     ],
   },
@@ -261,6 +266,11 @@ export const PAGES: readonly PageEntry[] = [
         state: 'pages followed, e-mails switched off',
         spec: 'sammlungen.spec.ts',
         test: 'ends the e-mails of a creator from the link and in the account',
+      },
+      {
+        state: 'the card «Forum» with its two switches per page',
+        spec: 'forum-mail.spec.ts',
+        test: 'a mention and new answers by e-mail, ended from the e-mail and in the account',
       },
     ],
   },

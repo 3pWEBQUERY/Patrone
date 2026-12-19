@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   createPrismaClient,
   databaseFromClient,
+  followWhenWriting,
   writeAsFan,
   type Database,
   type PrismaClient,
@@ -531,6 +532,8 @@ describe('the choices of a signed-in fan', () => {
       pageHost: string;
       newPost: { email: boolean } | null;
       inboxAnswer: { email: boolean } | null;
+      forumReply: { email: boolean } | null;
+      forumMention: { email: boolean } | null;
     }[];
   }
 
@@ -624,6 +627,108 @@ describe('the choices of a signed-in fan', () => {
       email: false,
     });
     expect(response.statusCode).toBe(404);
+  });
+
+  it('lists the forum’s e-mails where the fan follows a topic or was named (F-96 point 2)', async () => {
+    const followed = await creator();
+    const named = await creator();
+    const fan = await fanOf();
+    const byId = (choices: Choices, creatorId: string) =>
+      choices.creators.find((one) => one.creatorId === creatorId);
+    const topicAt = async (creatorId: string) => {
+      const tenant = db.forCreator(creatorId);
+      const forum = await tenant.forum.create({
+        data: {
+          creatorId,
+          name: 'Fragen',
+          position: 0,
+          readAudience: 'public',
+          startAudience: 'followers',
+          replyAudience: 'followers',
+        },
+      });
+      const author = await fanOf();
+      await client.user.update({ where: { id: author.userId }, data: { displayName: 'Ben' } });
+      const topic = await tenant.forumTopic.create({
+        data: {
+          creatorId,
+          forumId: forum.id,
+          authorId: author.userId,
+          asCreator: false,
+          kind: 'text',
+          title: 'Welches Licht?',
+          body: 'Ich habe nur ein Fenster.',
+        },
+      });
+      return { tenant, topic, authorId: author.userId };
+    };
+    const one = await topicAt(followed.creatorId);
+    await followWhenWriting(one.tenant, {
+      creatorId: followed.creatorId,
+      topicId: one.topic.id,
+      userId: fan.userId,
+      at: clock,
+    });
+    const two = await topicAt(named.creatorId);
+    await two.tenant.forumMention.create({
+      data: {
+        creatorId: named.creatorId,
+        topicId: two.topic.id,
+        userId: fan.userId,
+        authorId: two.authorId,
+        label: 'Fan',
+        createdAt: clock,
+      },
+    });
+
+    const listed = await ok<Choices>(fan, 'GET', '/v1/me/notifications');
+    for (const creatorId of [followed.creatorId, named.creatorId]) {
+      // No fan of either page: only the forum's e-mails.
+      expect(byId(listed, creatorId)).toMatchObject({
+        newPost: null,
+        inboxAnswer: null,
+        forumReply: { email: true },
+        forumMention: { email: true },
+      });
+    }
+    const changed = await ok<Choices>(fan, 'PUT', `/v1/me/notifications/${named.creatorId}`, {
+      kind: 'forum_reply',
+      email: false,
+    });
+    expect(byId(changed, named.creatorId)).toMatchObject({
+      forumReply: { email: false },
+      forumMention: { email: true },
+    });
+    expect(byId(changed, followed.creatorId)?.forumReply).toEqual({ email: true });
+
+    // The link at the end of a mention's e-mail ends those of this page only.
+    const t = signUnsubscribe(test.config.emailLinkKey, {
+      userId: fan.userId,
+      creatorId: followed.creatorId,
+      kind: 'forum_mention',
+    });
+    const ended = await send(
+      null,
+      'POST',
+      `/v1/notifications/unsubscribe?t=${encodeURIComponent(t)}`,
+    );
+    expect(ended.statusCode, ended.body).toBeLessThan(300);
+    const after = await ok<Choices>(fan, 'GET', '/v1/me/notifications');
+    expect(byId(after, followed.creatorId)).toMatchObject({
+      forumReply: { email: true },
+      forumMention: { email: false },
+    });
+    expect(byId(after, named.creatorId)?.forumMention).toEqual({ email: true });
+
+    // Nor fan, nor in the forum: not there.
+    const other = await creator();
+    for (const kind of ['forum_reply', 'forum_mention']) {
+      const response = await send(fan, 'PUT', `/v1/me/notifications/${other.creatorId}`, {
+        kind,
+        email: false,
+      });
+      expect(response.statusCode).toBe(404);
+    }
   });
 
   it('is for signed-in fans only', async () => {

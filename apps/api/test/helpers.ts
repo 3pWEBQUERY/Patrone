@@ -13,6 +13,7 @@ import type { OAuthClients } from '../src/auth/oauth.js';
 import type { DataExportJobs } from '../src/data-export-jobs.js';
 import type { EmailOutbox } from '../src/email-outbox.js';
 import type { InboxEvents } from '../src/inbox-events.js';
+import type { ForumMailJobs } from '../src/forum-mail-jobs.js';
 import type { InboxJobs } from '../src/inbox-jobs.js';
 import type { MediaJobs } from '../src/media-jobs.js';
 import type { MembershipEvents, OrderEvents } from '../src/order-events.js';
@@ -37,6 +38,7 @@ export interface TestApp {
   exportJobs: RecordingDataExportJobs;
   paymentJobs: RecordingPaymentJobs;
   inboxJobs: RecordingInboxJobs;
+  forumMails: RecordingForumMailJobs;
   /** The app's Redis key prefix, unique per test app. */
   keyPrefix: string;
   close: () => Promise<void>;
@@ -192,6 +194,26 @@ export function recordingInboxJobs(): RecordingInboxJobs {
   return jobs;
 }
 
+/** Keeps the forum's e-mail jobs the app would hand to the worker. */
+export interface RecordingForumMailJobs extends ForumMailJobs {
+  /** The jobs as handed over. */
+  readonly jobs: Parameters<ForumMailJobs['written']>[0][];
+  /** Makes the next calls fail, as with Redis down. */
+  failing: boolean;
+}
+
+export function recordingForumMailJobs(): RecordingForumMailJobs {
+  const recorded: RecordingForumMailJobs = {
+    jobs: [],
+    failing: false,
+    written: async (input) => {
+      if (recorded.failing) throw new Error('queue unreachable');
+      recorded.jobs.push(input);
+    },
+    close: async () => {},
+  };
+  return recorded;
+}
 /** Sign-in settings of the local .env with some values replaced. */
 export function authConfig(overrides: Partial<AuthConfig> = {}): AuthConfig {
   return { ...loadApiConfig().auth, ...overrides };
@@ -218,6 +240,7 @@ export async function createTestApp(
     exportJobs?: RecordingDataExportJobs;
     paymentJobs?: RecordingPaymentJobs;
     inboxJobs?: RecordingInboxJobs;
+    forumMails?: RecordingForumMailJobs;
     inboxEvents?: InboxEvents;
     inboxRecheckMs?: number;
     inboxLifetimeMs?: number;
@@ -248,6 +271,7 @@ export async function createTestApp(
   const exportJobs = options.exportJobs ?? recordingDataExportJobs();
   const paymentJobs = options.paymentJobs ?? recordingPaymentJobs();
   const inboxJobs = options.inboxJobs ?? recordingInboxJobs();
+  const forumMails = options.forumMails ?? recordingForumMailJobs();
   // Limits count per test app, so parallel test files never share a counter.
   const keyPrefix = `aera:test:${crypto.randomUUID()}:`;
   const app = await buildApp({
@@ -262,6 +286,7 @@ export async function createTestApp(
     exportJobs,
     paymentJobs,
     inboxJobs,
+    forumMails,
     // Tests never reach Stripe itself: a provider is always passed in.
     provider: options.provider ?? null,
     keyPrefix,
@@ -295,6 +320,7 @@ export async function createTestApp(
     exportJobs,
     paymentJobs,
     inboxJobs,
+    forumMails,
     keyPrefix,
     close: async () => {
       await app.close();
