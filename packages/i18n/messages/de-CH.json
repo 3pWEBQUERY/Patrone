@@ -4816,7 +4816,9 @@
       "forum_words_too_long": "Ein Eintrag ist zu lang. Höchstens {max} Zeichen.",
       "forum_words_not_a_word": "Ein Eintrag enthält weder Buchstaben noch Ziffern.",
       "forum_blocked": "Die Seite hat dich gesperrt. Lesen kannst du weiter, schreiben nicht mehr.",
-      "forum_muted": "Du bist im Forum stummgeschaltet. Lesen kannst du weiter."
+      "forum_muted": "Du bist im Forum stummgeschaltet. Lesen kannst du weiter.",
+      "mention_unknown": "Diese Person kannst du hier nicht erwähnen. Wähl sie nach «@» neu aus der Liste.",
+      "mentions_too_many": "Du erwähnst zu viele Personen auf einmal. Erwähne weniger."
     },
     "labelFilter": "Nach Kennzeichen filtern",
     "allLabels": "Alle Kennzeichen",
@@ -5012,6 +5014,13 @@
       "foundMore": "Mehr als {count} Themen gefunden.",
       "empty": "Keine Themen mit «{query}». Versuch es mit anderen Wörtern.",
       "emptyArea": "Keine Themen mit «{query}» in «{name}». Versuch es mit anderen Wörtern oder in «Alle Themen»."
+    },
+    "mention": {
+      "hint": "Mit «@» erwähnst du jemanden.",
+      "list": "Personen zum Erwähnen",
+      "team": "Team",
+      "none": "Niemand mit diesem Namen gefunden.",
+      "found": "{count, plural, =0 {Niemand gefunden.} one {# Person zum Erwähnen gefunden.} other {# Personen zum Erwähnen gefunden.}}"
     }
   },
   "follow": {

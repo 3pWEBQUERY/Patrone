@@ -556,6 +556,12 @@ export {
 } from './search.js';
 export { createForumSearch, type ForumSearch, type ForumSearchIndex } from './forum-search.js';
 export {
+  createMentionables,
+  type Mentionable,
+  type MentionableQuery,
+  type Mentionables,
+} from './forum-mentions.js';
+export {
   answerConversation,
   blockFan,
   claimConversationMail,

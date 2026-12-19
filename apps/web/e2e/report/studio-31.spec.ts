@@ -780,5 +780,38 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     fullPage: true,
     caret: 'initial',
   });
+  // Part 6c-3: «@» in the answer suggests Sarah, who wrote in the forum.
+  const camera = 'Welche Kamera nutzt du für die Streams?';
+  await asker.page.getByRole('link', { name: camera }).click();
+  const view = asker.page.locator(`[data-topic-view="${camera}"]`);
+  const answerField = view.getByLabel('Antwort schreiben');
+  await answerField.scrollIntoViewIfNeeded();
+  await answerField.click();
+  await answerField.pressSequentially('Danke für den Tipp mit dem Ringlicht, @Sa');
+  const mentionList = asker.page.getByRole('listbox', { name: 'Personen zum Erwähnen' });
+  await expect(mentionList.getByRole('option')).toHaveText(['Sarah R.']);
+  await asker.page.waitForTimeout(400);
+  await asker.page.screenshot({
+    path: `${out}forum-erwaehnen-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
+  await answerField.press('Enter');
+  await answerField.pressSequentially('hast du das auch schon probiert?');
+  await view.getByRole('button', { name: 'Antwort senden' }).click();
+  const mentioned = view.locator('article[data-reply]', { hasText: 'schon probiert' });
+  await expect(mentioned.locator('strong')).toHaveText(['@Sarah R.']);
+  await expect(mentioned).toContainText(
+    'Danke für den Tipp mit dem Ringlicht, @Sarah R. hast du das auch schon probiert?',
+  );
+  await mentioned.scrollIntoViewIfNeeded();
+  await asker.page.waitForTimeout(400);
+  await asker.page.screenshot({
+    path: `${out}forum-erwaehnt-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
   await asker.page.context().close();
 });

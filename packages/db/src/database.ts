@@ -8,6 +8,7 @@ import { createPages, type Pages } from './pages.js';
 import { createExchangeRateStore, type ExchangeRateStore } from './offers.js';
 import { createPostSearch, type PostSearchIndex } from './search.js';
 import { createForumSearch, type ForumSearchIndex } from './forum-search.js';
+import { createMentionables, type Mentionables } from './forum-mentions.js';
 import { createFans, type Fans } from './fans.js';
 import {
   createBroadcastAudiences,
@@ -92,6 +93,8 @@ export interface Database {
   readonly members: Members;
   /** Who a broadcast reaches (F-93 point 2); for the one access check only. */
   readonly broadcastAudience: BroadcastAudiences;
+  /** Whom a page's forum may mention (F-96 point 4); for the one access check only. */
+  readonly mentionables: Mentionables;
   /** Broadcasts of the pages and «Von {Seite}» in the fans' inboxes (F-93). */
   readonly broadcasts: Broadcasts;
   /** Where to write to fans about a post (I-8); for the worker. */
@@ -177,6 +180,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     fans: createFans(client),
     members: createMembers(client),
     broadcastAudience: createBroadcastAudiences(client),
+    mentionables: createMentionables(client),
     broadcasts: createBroadcasts(client),
     mail: createMailDirectory(client),
     moderation: createModeration(client),

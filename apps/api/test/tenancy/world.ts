@@ -796,6 +796,17 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   await tenantA.forumTopicSave.create({
     data: { creatorId: creatorA.id, topicId: forumTopic.id, userId: fanA.id, savedAt: mutedAt },
   });
+  // A's fan mentions the team of A in A's locked topic (F-96 point 4).
+  await tenantA.forumMention.create({
+    data: {
+      creatorId: creatorA.id,
+      topicId: forumTopic.id,
+      userId: null,
+      authorId: fanA.id,
+      label: 'Geheimer-Seitenname-A',
+      createdAt: mutedAt,
+    },
+  });
   const forumPoll = await tenantA.forumTopic.create({
     data: {
       creatorId: creatorA.id,

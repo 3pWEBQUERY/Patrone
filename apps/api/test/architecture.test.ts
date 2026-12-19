@@ -75,6 +75,8 @@ const ENTITLEMENTS: Rule = {
     'packages/db/src/members.ts': 'lists the members of a creator for the access check',
     'packages/db/src/broadcasts.ts':
       'lists whom a broadcast reaches for the access check, as the members of a creator (F-93)',
+    'packages/db/src/forum-mentions.ts':
+      'lists whom a creator’s forum may mention for the access check, as the members of a creator (F-96)',
     'packages/db/src/orders.ts':
       'grants the entitlement of a paid order, in the transaction that books the payment',
     'packages/db/src/follows.ts':
@@ -101,6 +103,8 @@ const RAW_SQL: Rule = {
     'packages/db/src/search.ts': 'the full-text search of one creator, one bound statement',
     'packages/db/src/forum-search.ts':
       'the full-text search of one creator’s forum, in the areas the access check names; one bound statement, every word a parameter (F-96)',
+    'packages/db/src/forum-mentions.ts':
+      'whom one creator’s forum may mention, from its entitlements and forum authors, filtered on creator_id; one bound statement (F-96)',
     'packages/db/src/members.ts': 'the members of one creator, one bound statement per call',
     'packages/db/src/broadcasts.ts':
       'whom a broadcast of one creator reaches, filtered on creator_id; «Von {Seite}» of one fan, filtered on their user_id and joined on creator_id; the lock per creator while a broadcast is written within the day’s limit; one bound statement each (F-93)',

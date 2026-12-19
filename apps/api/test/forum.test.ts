@@ -37,7 +37,12 @@ beforeAll(async () => {
   test = await createTestApp(
     {
       rateLimitPerMinute: 5000,
-      forum: { topicsPerUserPerHour: 25, repliesPerUserPerHour: 100, picturesPerUserPerDay: 3 },
+      forum: {
+        topicsPerUserPerHour: 25,
+        repliesPerUserPerHour: 100,
+        picturesPerUserPerDay: 3,
+        mentionLookupsPerUserPerHour: 40,
+      },
     },
     {
       db,
@@ -2777,5 +2782,244 @@ describe('the search (F-96 point 3)', () => {
     const other = await follower(page);
     expect(await titles(other.who, page, '?q=presets')).toEqual([]);
     expect(await titles(writer.who, page, '?q=presets')).toEqual(['Presets im Shop']);
+  });
+});
+
+describe('mentions with «@» (F-96 point 4, FO-11)', () => {
+  interface Suggestion {
+    handle: string;
+    name: string;
+    team: boolean;
+  }
+  const mentionsUrl = (page: Page, query: string) => `${forumUrl(page)}/mentions?${query}`;
+  const suggest = async (who: Identity, page: Page, query: string) =>
+    (await ok<{ people: Suggestion[] }>(who, 'GET', mentionsUrl(page, query))).people;
+  const handleOf = (people: Suggestion[], name: string) =>
+    present(people.find((person) => person.name === name)).handle;
+
+  it('suggests members, followers, writers and the team to whoever may write there', async () => {
+    const page = await creator();
+    const open = await area(page, 'public', 'followers');
+    const pageName = (
+      await client.page.findUniqueOrThrow({
+        where: { creatorId: page.creatorId },
+        select: { name: true },
+      })
+    ).name;
+    const anna = await member(page, 'Anna Muster');
+    const ben = await follower(page, 'Ben Keller');
+    const stranger = await fan('Anna Fremd');
+    const nameless = await member(page);
+    await client.user.update({ where: { id: nameless.userId }, data: { displayName: null } });
+
+    // By the start of a word of the name; never the one who asks.
+    const forAnna = await suggest(ben.who, page, `forum=${open}&q=ann`);
+    expect(forAnna.map((person) => person.name)).toEqual(['Anna Muster']);
+    expect(forAnna[0]?.team).toBe(false);
+    expect(await suggest(anna.who, page, `forum=${open}&q=anna`)).toEqual([]);
+    expect((await suggest(anna.who, page, `forum=${open}&q=kel`)).map((p) => p.name)).toEqual([
+      'Ben Keller',
+    ]);
+    // Nothing typed yet: the team alone, under the page's name.
+    expect(await suggest(ben.who, page, `forum=${open}&q=`)).toEqual([
+      { handle: 'team', name: pageName, team: true },
+    ]);
+    const typed = encodeURIComponent(pageName.slice(0, 3).toLowerCase());
+    expect((await suggest(ben.who, page, `forum=${open}&q=${typed}`))[0]).toEqual({
+      handle: 'team',
+      name: pageName,
+      team: true,
+    });
+    // The team finds the fans, but not itself.
+    expect((await suggest(page.who, page, `forum=${open}&q=`)).some((person) => person.team)).toBe(
+      false,
+    );
+    expect((await suggest(page.who, page, `forum=${open}&q=ben`)).map((p) => p.name)).toEqual([
+      'Ben Keller',
+    ]);
+    // Someone who wrote in the forum is found once they wrote, a handle is
+    // new each time and opens on this page only.
+    const first = handleOf(await suggest(ben.who, page, `forum=${open}&q=ann`), 'Anna Muster');
+    const second = handleOf(await suggest(ben.who, page, `forum=${open}&q=ann`), 'Anna Muster');
+    expect(first).not.toBe(second);
+    expect(first).not.toContain(anna.userId);
+
+    // Only whoever may write there looks up whom to mention.
+    await refused(
+      stranger.who,
+      'GET',
+      mentionsUrl(page, `forum=${open}&q=a`),
+      undefined,
+      403,
+      'no_access',
+    );
+    await refused(
+      ANONYMOUS,
+      'GET',
+      mentionsUrl(page, `forum=${open}&q=a`),
+      undefined,
+      401,
+      'unauthenticated',
+    );
+    await refused(ben.who, 'GET', mentionsUrl(page, 'q=a'), undefined, 400, 'validation_failed');
+    const t = await startTopic(ben.who, page, open);
+    await refused(
+      ben.who,
+      'GET',
+      mentionsUrl(page, `forum=${open}&topic=${t.id}&q=a`),
+      undefined,
+      400,
+      'validation_failed',
+    );
+    await refused(
+      ben.who,
+      'GET',
+      mentionsUrl(page, `forum=${unique('x')}&q=a`),
+      undefined,
+      404,
+      'not_found',
+    );
+    expect((await suggest(ben.who, page, `topic=${t.id}&q=anna`)).map((p) => p.name)).toEqual([
+      'Anna Muster',
+    ]);
+    await ok(page.who, 'PUT', `${topicUrl(page, t.id)}/marks`, { closed: true });
+    await refused(
+      ben.who,
+      'GET',
+      mentionsUrl(page, `topic=${t.id}&q=anna`),
+      undefined,
+      409,
+      'topic_closed',
+    );
+  });
+
+  it('keeps whom a topic or an answer mentions, where its words name them', async () => {
+    const page = await creator();
+    const open = await area(page, 'public', 'followers');
+    const pageName = (
+      await client.page.findUniqueOrThrow({
+        where: { creatorId: page.creatorId },
+        select: { name: true },
+      })
+    ).name;
+    const anna = await member(page, 'Anna Muster');
+    const dora = await member(page, 'Dora Blau');
+    const ben = await follower(page, 'Ben Keller');
+    const people = await suggest(ben.who, page, `forum=${open}&q=a`);
+    const annaHandle = handleOf(people, 'Anna Muster');
+    const doraHandle = handleOf(await suggest(ben.who, page, `forum=${open}&q=dora`), 'Dora Blau');
+
+    // Dora is chosen, but no longer in the words: she is left out.
+    const topic = await startTopic(ben.who, page, open, {
+      body: `Hallo @Anna Muster und @${pageName}, was meint ihr?`,
+      mentions: [annaHandle, 'team', doraHandle, annaHandle],
+    });
+    expect([...(topic as unknown as { mentions: string[] }).mentions].sort()).toEqual(
+      ['Anna Muster', pageName].sort(),
+    );
+    const read = await ok<{ mentions: string[] }>(ANONYMOUS, 'GET', topicUrl(page, topic.id));
+    expect([...read.mentions].sort()).toEqual(['Anna Muster', pageName].sort());
+    const rows = await client.forumMention.findMany({
+      where: { topicId: topic.id },
+      select: { userId: true, authorId: true, label: true, replyId: true },
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { userId: anna.userId, authorId: ben.userId, label: 'Anna Muster', replyId: null },
+        { userId: null, authorId: ben.userId, label: pageName, replyId: null },
+      ]),
+    );
+
+    // An answer mentions too; the team mentions a fan, never itself.
+    const benHandle = handleOf(
+      await suggest(anna.who, page, `topic=${topic.id}&q=ben`),
+      'Ben Keller',
+    );
+    tick();
+    const reply = await ok<{ id: string; mentions: string[] }>(
+      anna.who,
+      'POST',
+      repliesUrl(page, topic.id),
+      { body: '@Ben Keller gute Frage', mentions: [benHandle] },
+    );
+    expect(reply.mentions).toEqual(['Ben Keller']);
+    tick();
+    const teamReply = await ok<{ id: string; mentions: string[] }>(
+      page.who,
+      'POST',
+      repliesUrl(page, topic.id),
+      { body: `@${pageName} hier, @Ben Keller schau mal`, mentions: ['team', benHandle] },
+    );
+    expect(teamReply.mentions).toEqual(['Ben Keller']);
+    const replies = await ok<{ replies: { id: string; mentions: string[] }[] }>(
+      ANONYMOUS,
+      'GET',
+      repliesUrl(page, topic.id),
+    );
+    expect(replies.replies.map((one) => one.mentions)).toEqual([['Ben Keller'], ['Ben Keller']]);
+
+    // Blocked by the page: no longer mentioned, the handle opens no more.
+    await client.inboxBlock.create({
+      data: { creatorId: page.creatorId, userId: dora.userId, blockedBy: page.ownerId },
+    });
+    tick();
+    const after = await ok<{ mentions: string[] }>(ben.who, 'POST', repliesUrl(page, topic.id), {
+      body: 'Und @Dora Blau?',
+      mentions: [doraHandle],
+    });
+    expect(after.mentions).toEqual([]);
+    expect(await suggest(ben.who, page, `forum=${open}&q=dora`)).toEqual([]);
+
+    // A handle changed, or of another page, does not open; ten at most.
+    const other = await creator();
+    const otherArea = await area(other, 'public', 'followers');
+    await member(other, 'Anna Muster');
+    const otherFan = await follower(other, 'Ben Anders');
+    const otherHandle = handleOf(
+      await suggest(otherFan.who, other, `forum=${otherArea}&q=anna`),
+      'Anna Muster',
+    );
+    for (const handle of [otherHandle, `${annaHandle.slice(0, -2)}AA`, 'x']) {
+      await refused(
+        ben.who,
+        'POST',
+        repliesUrl(page, topic.id),
+        { body: '@Anna Muster', mentions: [handle] },
+        422,
+        'mention_unknown',
+      );
+    }
+    await refused(
+      ben.who,
+      'POST',
+      topicsUrl(page),
+      {
+        forumId: open,
+        kind: 'text',
+        title: 'Viele',
+        body: 'Alle',
+        mentions: Array.from({ length: 11 }, (_, index) => `h${index}`),
+      },
+      422,
+      'mentions_too_many',
+    );
+  });
+
+  it('limits how often one looks up whom to mention', async () => {
+    const page = await creator();
+    const open = await area(page, 'public', 'followers');
+    const asker = await follower(page, 'Eva Frage');
+    for (let count = 0; count < 40; count += 1) {
+      await suggest(asker.who, page, `forum=${open}&q=a`);
+    }
+    await refused(
+      asker.who,
+      'GET',
+      mentionsUrl(page, `forum=${open}&q=a`),
+      undefined,
+      429,
+      'rate_limited',
+    );
   });
 });

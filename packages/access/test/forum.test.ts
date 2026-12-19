@@ -461,3 +461,45 @@ describe('kept out of the forum (F-95 point 4)', () => {
     expect(found?.restraint).toBeNull();
   });
 });
+
+describe('whom the forum may mention (FO-11, F-96 point 4)', () => {
+  it('suggests members and followers, never the viewer, the team or a guest', async () => {
+    const page = await forumPage();
+    const named = async (userId: string, displayName: string) => {
+      await client.user.update({ where: { id: userId }, data: { displayName } });
+    };
+    await named(page.follower, 'Lea Follower');
+    await named(page.passMember, 'Lea Pass');
+    await named(page.atelierMember, 'Lea Atelier');
+    await named(page.stranger, 'Lea Fremd');
+    await named(page.owner, 'Lea Team');
+    const find = (viewer: Viewer) =>
+      access.forumMentionables(viewer, page.creatorId, { prefix: 'lea' }, 8);
+    expect((await find(user(page.follower))).map((one) => one.name)).toEqual([
+      'Lea Atelier',
+      'Lea Pass',
+    ]);
+    expect((await find(user(page.stranger))).map((one) => one.name)).toEqual([
+      'Lea Atelier',
+      'Lea Follower',
+      'Lea Pass',
+    ]);
+    // The team is mentioned under the page's name, never one by one.
+    expect((await find(user(page.owner))).map((one) => one.name)).toEqual([
+      'Lea Atelier',
+      'Lea Follower',
+      'Lea Pass',
+    ]);
+    expect(await find(ANONYMOUS)).toEqual([]);
+    expect(await find(user('x'))).toEqual([]);
+    expect(await access.forumMentionables(user(page.owner), 'x', { prefix: 'lea' }, 8)).toEqual([]);
+    expect(
+      await access.forumMentionables(
+        user(page.follower),
+        page.creatorId,
+        { ids: [page.passMember, page.owner, page.stranger, page.follower] },
+        8,
+      ),
+    ).toEqual([{ id: page.passMember, name: 'Lea Pass' }]);
+  });
+});

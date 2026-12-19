@@ -1057,4 +1057,11 @@ export {
   type ForumMuteDays,
   type ForumRestraint,
   type ForumHoldReason,
+  FORUM_MENTIONS_MAX,
+  MENTION_QUERY_MAX_LENGTH,
+  MENTION_SUGGESTIONS_MAX,
+  mentionParts,
+  mentionsName,
+  TEAM_MENTION,
+  type TextPart,
 } from './forum/forum';

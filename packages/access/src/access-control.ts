@@ -35,6 +35,7 @@ import {
   type MemberCursor,
   type MemberSegmentCounts,
   type MemberSummary,
+  type Mentionable,
   type TenantDb,
 } from '@aera/db';
 import { isPublicVariant } from '@aera/media';
@@ -369,6 +370,22 @@ export interface AccessControl {
     creatorId: string,
     forumIds: readonly string[],
   ): Promise<ReadonlyMap<string, ForumRights>>;
+  /**
+   * Whom the viewer may mention with «@» in the creator's forum (FO-11,
+   * F-96 point 4): members and followers of the page, holding one of its
+   * tiers now, and whoever wrote in its forum as a fan; by the start of a
+   * word of their name, or exactly these people, at most `limit` by name.
+   * Never the viewer, the team (named under the page's name), someone the
+   * page blocked, nor a deleted or locked account. Whether the viewer may
+   * write where they mention, forumRights answers. None for anyone but a
+   * signed-in person.
+   */
+  forumMentionables(
+    viewer: Viewer,
+    creatorId: string,
+    match: { readonly prefix: string } | { readonly ids: readonly string[] },
+    limit: number,
+  ): Promise<readonly Mentionable[]>;
   /**
    * The page a browser source for stream alerts follows (section 25, F-74
    * points 1 and 8): the one whose link in use has this token hash, while
@@ -1255,6 +1272,17 @@ export function createAccessControl({
         });
       }
       return answers;
+    },
+
+    async forumMentionables(viewer, creatorId, match, limit) {
+      if (viewer.kind !== 'user' || !isUuid(viewer.userId) || !isUuid(creatorId)) return [];
+      return db.mentionables.find({
+        creatorId,
+        now: now(),
+        without: [viewer.userId, ...(await teamIdsOf(db.forCreator(creatorId)))],
+        match,
+        limit,
+      });
     },
 
     async streamAlertSource(tokenHash) {

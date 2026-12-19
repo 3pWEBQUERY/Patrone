@@ -123,6 +123,8 @@ interface Removed {
   /** Mutes in the forums of pages (F-95): kept out of nothing any more. */
   readonly forumMutes: number;
   readonly forumTopicFollows: number;
+  /** Mentions of the person, and those in what they wrote, gone with its words. */
+  readonly forumMentions: number;
   readonly forumTopicSaves: number;
   readonly guestAddresses: number;
   readonly exportsExpired: number;
@@ -327,6 +329,17 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
           const forumMutes = await tx.forumMute.deleteMany({ where: { userId } });
           const forumTopicFollows = await tx.forumTopicFollow.deleteMany({ where: { userId } });
           const forumTopicSaves = await tx.forumTopicSave.deleteMany({ where: { userId } });
+          // Mentions of them, and those in what they wrote as a fan, whose
+          // words are gone; what the team wrote stays the page's.
+          const forumMentions = await tx.forumMention.deleteMany({
+            where: {
+              OR: [
+                { userId },
+                { authorId: userId, replyId: null, topic: { asCreator: false } },
+                { authorId: userId, reply: { asCreator: false } },
+              ],
+            },
+          });
           const guestOrders = await tx.order.updateMany({
             where: { guestEmail: user.email },
             data: { guestEmail: null },
@@ -366,6 +379,7 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             forumMutes: forumMutes.count,
             forumTopicFollows: forumTopicFollows.count,
             forumTopicSaves: forumTopicSaves.count,
+            forumMentions: forumMentions.count,
             guestAddresses: guestOrders.count + guestMemberships.count,
             exportsExpired: exportsExpired.count,
             trashed,

@@ -5,7 +5,10 @@ import {
   afterVote,
   forumPaths,
   isForumError,
+  mentionHandles,
+  mentionTypingAt,
   movedForums,
+  withMention,
   pollShare,
   replyTree,
   topicAnchor,
@@ -45,6 +48,7 @@ function reply(id: string, parentId: string | null, extra: Partial<ReplyView> = 
     reported: false,
     held: false,
     more: false,
+    mentions: [],
     ...extra,
   };
 }
@@ -354,6 +358,7 @@ describe('summaryPart', () => {
       canFollow: true,
       following: true,
       saved: false,
+      mentions: [],
     };
     const entry = { ...topic('t'), ...summaryPart(detail) };
     expect(entry).toMatchObject({
@@ -377,5 +382,56 @@ describe('«Stummschalten» (F-95 point 4)', () => {
       { kind: 'muted', days: 30 },
       { kind: 'blocked' },
     ]);
+  });
+});
+
+describe('mentions with «@» (F-96 point 4)', () => {
+  it('asks whom to mention where one answers or starts a topic', () => {
+    expect(forumPaths.mentions(ID, { topic: 't1' }, 'Anna M')).toBe(
+      `/v1/creators/${ID}/forum/mentions?topic=t1&q=Anna+M`,
+    );
+    expect(forumPaths.mentions(ID, { forum: 'f1' }, '')).toBe(
+      `/v1/creators/${ID}/forum/mentions?forum=f1&q=`,
+    );
+    expect(isForumError('mention_unknown')).toBe(true);
+    expect(isForumError('mentions_too_many')).toBe(true);
+  });
+
+  it('finds the mention being typed before the caret', () => {
+    expect(mentionTypingAt('Hallo @An', 9, 60)).toEqual({ start: 6, typed: 'An' });
+    expect(mentionTypingAt('@', 1, 60)).toEqual({ start: 0, typed: '' });
+    expect(mentionTypingAt('(@Anna Mu', 9, 60)).toEqual({ start: 1, typed: 'Anna Mu' });
+    // Not in an address, not past a line or two spaces, not too long.
+    expect(mentionTypingAt('mail@An', 7, 60)).toBeNull();
+    expect(mentionTypingAt('@An\nna', 7, 60)).toBeNull();
+    expect(mentionTypingAt('@Anna  Mu', 9, 60)).toBeNull();
+    expect(mentionTypingAt('@ Anna', 6, 60)).toBeNull();
+    expect(mentionTypingAt('@Annalena', 9, 4)).toBeNull();
+    expect(mentionTypingAt('Ohne', 4, 60)).toBeNull();
+    // The caret decides: before the «@» there is nothing to mention.
+    expect(mentionTypingAt('Hallo @An', 3, 60)).toBeNull();
+  });
+
+  it('sends the handles of those chosen who are still in the text', () => {
+    const anna = { handle: 'h-anna', name: 'Anna Muster', team: false };
+    const team = { handle: 'team', name: 'Atelier', team: true };
+    const ben = { handle: 'h-ben', name: 'Ben', team: false };
+    expect(mentionHandles('@Anna Muster und @Atelier', [anna, team, ben, anna])).toEqual([
+      'h-anna',
+      'team',
+    ]);
+    expect(mentionHandles('Niemand', [anna])).toEqual([]);
+  });
+
+  it('puts the chosen name in place of what was typed', () => {
+    const typing = { start: 6, typed: 'An' };
+    expect(withMention('Hallo @An', typing, 9, 'Anna Muster')).toEqual({
+      text: 'Hallo @Anna Muster ',
+      caret: 19,
+    });
+    expect(withMention('Hallo @An und mehr', typing, 9, 'Anna')).toEqual({
+      text: 'Hallo @Anna und mehr',
+      caret: 12,
+    });
   });
 });

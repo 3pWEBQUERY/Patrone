@@ -1353,3 +1353,92 @@ Gebaut nach F-96 Punkt 3 («Nur Lesbares»), PRD FO-12.
   - Rot war in `api` nur die Architekturregel 4: Handgeschriebenes SQL braucht einen geprüften Eintrag, und `forum-search.ts` hatte noch keinen. Der Eintrag ist ergänzt (eine gebundene Abfrage, nach `creator_id` gefiltert, jedes Wort ein Parameter); danach `architecture.test` 8 von 8.
   - Die übrigen 1288 Tests von `api` waren schon im vollen Lauf grün.
   - Danach `api` noch einmal ganz: 1289 von 1289 (Zweige 92.19 %).
+
+## Teil 6c-3: Forum, Erwähnungen (19.12.2026)
+
+Gebaut nach F-96 Punkt 4 («Alle Mitglieder»), PRD FO-11.
+
+### Gebaut
+
+- **Regeln** (`packages/domain`, Forum):
+  - Eine Erwähnung ist «@» und ein ganzer Name: nicht direkt nach einem Buchstaben oder einer Ziffer und nicht, wenn danach ein Buchstabe oder eine Ziffer folgt. «@Anna» erwähnt also nicht «Anna Muster».
+  - Höchstens 10 Erwähnungen je Beitrag. Vorgeschlagen werden höchstens 8 Personen; gesucht wird mit bis zu 60 Zeichen.
+- **Datenbank** (Migration `20261219150000_forum_erwaehnungen`): Tabelle `forum_mentions` mit Seite, Thema, Antwort (leer beim Thema selbst), erwähnter Person (leer für das Team), Person, die schrieb, und dem Namen zur Zeit der Erwähnung.
+  - Zeilen werden nur angelegt, nie geändert (Trigger). Man kann sich nicht selbst erwähnen (CHECK).
+  - Die Löschung eines Kontos nimmt die Erwähnungen der Person mit, und die, die sie als Fan geschrieben hat.
+- **Wer vorgeschlagen wird** (`packages/db/src/forum-mentions.ts`): eine gebundene Abfrage, gefiltert nach `creator_id`. Sie umfasst:
+  - Mitglieder und Follower der Seite, also alle mit einer gültigen Stufe. Follower haben die kostenlose Stufe (F-41).
+  - Wer im Forum der Seite als Fan geschrieben hat.
+  - Nicht vorgeschlagen werden gelöschte und gesperrte Konten, Personen ohne Namen, Personen, die die Seite gesperrt hat, die Person selbst und das Team.
+  - Der Name passt am Anfang oder nach einem Leerzeichen («kel» findet «Ben Keller»).
+- **Zugriff:** `forumMentionables` in der einen Zugriffsprüfung, nur für angemeldete Personen.
+- **API:**
+  - `GET /v1/creators/:creatorId/forum/mentions?q=…&topic=…` oder `&forum=…` liefert die Vorschläge.
+  - Vorschläge bekommt nur, wer im Thema antworten oder im Bereich ein Thema erstellen darf. In einem gesperrten oder auf Freigabe wartenden Thema gibt es keine.
+  - Ohne Buchstaben nach «@» kommt nur das Team.
+  - Es gibt eine Grenze je Person und Stunde (`FORUM_MENTION_LOOKUPS_PER_USER_PER_HOUR`, Standard 600). Die Antwort wird nicht zwischengespeichert.
+  - Neue Themen und Antworten nehmen die gewählten Kennungen mit (`mentions`). Der Server zählt eine Erwähnung nur, wenn die Person vorgeschlagen werden darf und ihr Name als «@Name» im Text steht. Eine unbekannte Kennung gibt 422 `mention_unknown`, mehr als 10 geben 422 `mentions_too_many`.
+  - Themen und Antworten liefern ihre Erwähnungen mit Namen, damit die Seite sie hervorheben kann. Entfernte Beiträge liefern keine.
+- **Seite und Studio:**
+  - Das Feld «Antwort schreiben» und der Text beim Erstellen eines Themas schlagen beim Tippen von «@» Personen vor. Darunter steht der Hinweis «Mit «@» erwähnst du jemanden.».
+  - Bedient wird die Liste mit Pfeil hoch und runter, Enter oder Tab und Escape oder mit der Maus. Als Combobox ist sie für Screenreader angeschlossen; die Zahl der Treffer wird angesagt.
+  - Ohne Treffer steht dort «Niemand mit diesem Namen gefunden.».
+  - Erwähnungen stehen im Text fett.
+
+### Entscheide in diesem Teil
+
+- **Das Team ist ein Eintrag unter dem Namen der Seite.** Die Personen im Team werden nicht einzeln vorgeschlagen; auch im Forum schreibt das Team unter dem Namen der Seite. Eingetragen bei F-96 unter «Festlegungen».
+- **Die Kennungen in den Vorschlägen sind je Seite verschlüsselt.** Die Seite sieht nie die Nutzer-ID. Eine Kennung, die auf einer anderen Seite ausgegeben wurde, gilt hier nicht.
+- **Nach einem Leerzeichen ohne Treffer zeigt das Feld keine Liste.** Sonst stünde nach jeder Erwähnung beim Weiterschreiben «Niemand …» unter dem Feld. Ein schon gewählter Name gilt nicht als neue Suche.
+- **Wer schon im Text steht, wird mit seinem Namen zur Zeit der Erwähnung gespeichert.** Ändert die Person später ihren Namen, bleibt der Text, wie er geschrieben wurde.
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **Mitteilungen über Erwähnungen** kommen mit Teil 6c-4 (Glocke und E-Mail). 6c-3 speichert die Erwähnungen schon, damit 6c-4 sie verschicken kann.
+- Für Beiträge, die auf die Freigabe des Teams warten, gibt es die Mitteilung erst ab der Freigabe. Das gehört ebenfalls zu 6c-4.
+
+### Fehler beim Bauen gefunden
+
+- Auf dem Foto stand nach der Auswahl «@Sarah R. ast du das auch schon probiert?h». Die Schreibmarke wurde erst im nächsten Bild gesetzt, und eine schneller getippte Taste landete am Ende des Textes. Jetzt wird die Schreibmarke gesetzt, sobald der Text den Namen enthält. Der Browsertest tippt seitdem direkt nach Enter weiter und prüft den Text; der Fotolauf prüft den gesendeten Text ebenfalls.
+
+### Fotos
+
+- `bilder/31-studio/forum-erwaehnen-1440-aera.jpg` und `-390-aera.jpg` (neu): «@Sa» im Feld «Antwort schreiben» schlägt «Sarah R.» vor.
+- `forum-erwaehnt-…` (neu): die gesendete Antwort mit «@Sarah R.» in Fett.
+- `forum-thema-…` neu aufgenommen, weil unter dem Antwortfeld jetzt der Hinweis steht.
+
+### Tests
+
+- `domain`: `mentionsName` und `mentionParts` (ganze Namen, Grenzen, längster Name zuerst). forum.test 32 von 32.
+- `db`: Block «mentions with «@» (FO-11, F-96 point 4)» mit 3 Tests:
+  - Wer vorgeschlagen wird und wer nicht.
+  - Treffer am Wortanfang; `%` und `_` werden als Zeichen gesucht.
+  - Nur die eigene Seite; ungültige Kennungen und Grenzen werden abgelehnt.
+  - Kontolöschung.
+  - 3 von 3.
+- `access`: `forumMentionables` nur angemeldet, ohne die Person selbst und ohne das Team.
+- `api`: Block «mentions with «@» (F-96 point 4, FO-11)» mit 3 Tests, 3 von 3:
+  - Vorschläge im Thema und im Bereich; nicht ohne Recht zum Schreiben, nicht im gesperrten Thema, nicht anonym.
+  - Das Team als ein Eintrag; das Team selbst bekommt sich nicht vorgeschlagen.
+  - Gespeicherte Erwähnungen bei Thema und Antwort. Wer gewählt ist, aber nicht mehr im Text steht, zählt nicht. Wen die Seite sperrt, der wird nicht mehr erwähnt.
+  - Kennungen einer anderen Seite, veränderte und unbekannte Kennungen geben 422; mehr als 10 geben 422.
+  - Die Grenze je Stunde gibt 429.
+- Mandantenmatrix: Vorschläge als GET und HEAD; in A's Thema steht eine Team-Erwähnung mit dem Namen von A, die B und Fans ohne Zugang nicht sehen. tenancy 443 von 443.
+- Architekturregeln 1 und 4 mit Eintrag für `forum-mentions.ts` (liest `entitlements`, eine gebundene Abfrage nach `creator_id`); 8 von 8.
+- `web`: `forum/model.test.ts` mit `mentionTypingAt`, `withMention` und `mentionHandles`; 28 von 28.
+- Browser `e2e/forum.spec.ts`, neuer Test «fans mention members and the team with «@»», bei 390 und 1440 px mit axe:
+  - Ben wählt Anna mit Enter und schreibt sofort weiter; das Team wählt er per Klick.
+  - «@Zora» zeigt «Niemand …»; Escape schliesst die Liste.
+  - Die gesendete Antwort zeigt beide Erwähnungen fett.
+  - Anna startet ein Thema und findet Ben mit «@kel».
+  - Erster Lauf: 1440 rot. Nach der Auswahl ging die Liste wieder auf und verdeckte «Antwort senden». Behoben (siehe oben), danach 2 von 2. Nach der Korrektur der Schreibmarke noch einmal 2 von 2.
+- `e2e/abnahme/seiten.ts`: ein neuer geprüfter Zustand.
+- Fotolauf `report/studio-31`: 2 von 2.
+- Voller Lauf `turbo run lint typecheck test`, 42 Aufgaben: 41 grün, rot war `web` lint. Alle Tests grün:
+  - `api` 1294 (Zweige 92.21 %), `db` 727 (Zweige 91.03 %), `domain` 714, `web` 570, `access` 120 (Zweige 96.75 %).
+  - Die drei Lint-Fehler: ein unbenutzter Import in `Forum.tsx`, ein `setState` direkt im Effekt und ein Ref, das als Eigenschaft übergeben und verändert wurde (`MentionField.tsx`). Behoben: Die Vorschläge werden jetzt beim Tippen verworfen, nicht im Effekt; das Feld nimmt den Ref des Aufrufers oder einen eigenen. Danach `web` lint und tsc grün und `forum/model.test` 28 von 28.
+- `format:check` vor dem Commit: drei Dateien nur mit Zeilenumbrüchen, mit prettier formatiert, danach grün.
+- Danach `e2e/forum.spec.ts` ganz, bei 390 und 1440 px: erster Lauf 15 von 16.
+  - Rot war der ältere Test «labels, rules, pins, closing and the chosen answer (Teil 6b-1)» bei 390 px. axe meldete «target-size» für den Stift «Fragen an uns bearbeiten».
+  - Derselbe Fehler kam auch ohne die Änderungen von 6c-3 am Forum. Grund ist die Stelle, an der der Test prüft: Nach dem Öffnen des Themas lag der Stift halb unter der festen Leiste des Studios (32 px hoch, 9 px davon über dem Bildrand). axe zählt den verdeckten Teil nicht. Der Knopf selbst ist 32 × 32 px.
+  - Der Test rollt jetzt vor der Prüfung nach oben, mit Kommentar. Danach 16 von 16.

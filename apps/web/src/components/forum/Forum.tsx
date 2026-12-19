@@ -31,7 +31,6 @@ import {
   Dialog,
   Icon,
   SwitchRow,
-  TextAreaField,
   TextButton,
   TextField,
 } from '@aera/ui';
@@ -49,7 +48,7 @@ import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import { PICTURE_TYPES } from '../onboarding/upload';
 import { NameDialog } from '../page/Comments';
-import { Paragraphs } from '../page/FanPage';
+import { MentionField, MentionParagraphs, Mentioned, type Chosen } from './MentionField';
 import { fileSizeText } from '../page/offers';
 import { useMediaChecks } from '../page/useMediaChecks';
 import { useNow } from '../inbox/useNow';
@@ -57,6 +56,7 @@ import {
   afterVote,
   forumPaths,
   afterOwnMark,
+  mentionHandles,
   summaryPart,
   isForumError,
   pollShare,
@@ -1306,7 +1306,7 @@ function TopicDetail({
           </Button>
         </div>
       )}
-      {topic.body !== '' && <Paragraphs text={topic.body} />}
+      {topic.body !== '' && <MentionParagraphs text={topic.body} names={topic.mentions} />}
       {topic.linkUrl !== null && (
         <p className={styles.link}>
           <a href={topic.linkUrl} target="_blank" rel="noopener noreferrer nofollow ugc">
@@ -1737,7 +1737,7 @@ function Replies({
     setView((now) => (now === null ? now : withBranch(now, parentId, result.data.replies)));
   }
 
-  async function send(body: string, parentId: string | null): Promise<Sent> {
+  async function send(body: string, parentId: string | null, chosen: Chosen): Promise<Sent> {
     if (csrfToken === null) return { ok: false, problem: null };
     const wrong = replyProblem(normalizeReply(body));
     if (wrong !== null) return { ok: false, problem: text(`reply_${wrong}`) };
@@ -1745,7 +1745,11 @@ function Replies({
     const result = await callApi<ReplyView>(forumPaths.newReply(creatorId, topic.id), {
       method: 'POST',
       csrfToken,
-      body: { body, ...(parentId === null ? {} : { parentId }) },
+      body: {
+        body,
+        mentions: mentionHandles(body, chosen),
+        ...(parentId === null ? {} : { parentId }),
+      },
     });
     if (!result.ok) return { ok: false, problem: text(result.code) };
     setView((now) =>
@@ -1824,10 +1828,12 @@ function Replies({
           />
           {answering === node.reply.id && (
             <ReplyForm
+              creatorId={creatorId}
+              topicId={topic.id}
               label={t('answerField', { name: node.reply.author.name ?? forumT('gone') })}
               max={limits.replyMaxLength}
               autoFocus
-              onSend={(body) => send(body, node.reply.id)}
+              onSend={(body, chosen) => send(body, node.reply.id, chosen)}
               onCancel={() => setAnswering(null)}
             />
           )}
@@ -1864,9 +1870,11 @@ function Replies({
       </div>
       {topic.canReply && csrfToken !== null ? (
         <ReplyForm
+          creatorId={creatorId}
+          topicId={topic.id}
           label={t('write')}
           max={limits.replyMaxLength}
-          onSend={(body) => send(body, null)}
+          onSend={(body, chosen) => send(body, null, chosen)}
         />
       ) : !me.signedIn && place.signInUrl !== null ? (
         <p className={styles.refusal}>
@@ -1988,7 +1996,9 @@ function Reply({
         )}
       </p>
       {there ? (
-        <p className={styles.replyBody}>{reply.body}</p>
+        <p className={styles.replyBody}>
+          <Mentioned text={reply.body ?? ''} names={reply.mentions} />
+        </p>
       ) : (
         <p className={styles.replyGone}>{t('removed')}</p>
       )}
@@ -2048,21 +2058,27 @@ function Reply({
 }
 
 function ReplyForm({
+  creatorId,
+  topicId,
   label,
   max,
   autoFocus = false,
   onSend,
   onCancel,
 }: {
+  creatorId: string;
+  topicId: string;
   label: string;
   max: number;
   autoFocus?: boolean;
-  onSend: (body: string) => Promise<Sent>;
+  onSend: (body: string, chosen: Chosen) => Promise<Sent>;
   onCancel?: () => void;
 }) {
   const t = useTranslations('forum.reply');
+  const mentionT = useTranslations('forum.mention');
   const common = useTranslations('common');
   const [body, setBody] = useState('');
+  const [chosen, setChosen] = useState<Chosen>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -2076,10 +2092,11 @@ function ReplyForm({
     if (busy) return;
     setBusy(true);
     setProblem(null);
-    const sent = await onSend(body);
+    const sent = await onSend(body, chosen);
     setBusy(false);
     if (sent.ok) {
       setBody('');
+      setChosen([]);
       return;
     }
     setProblem(sent.problem);
@@ -2088,16 +2105,21 @@ function ReplyForm({
 
   return (
     <form className={styles.replyForm} noValidate onSubmit={(event) => void submit(event)}>
-      <TextAreaField
-        ref={field}
+      <MentionField
+        creatorId={creatorId}
+        where={{ topic: topicId }}
+        fieldRef={field}
         label={label}
+        hint={mentionT('hint')}
         rows={3}
         maxLength={max * 2}
         value={body}
         error={problem ?? undefined}
         disabled={busy}
-        onChange={(event) => {
-          setBody(event.target.value);
+        chosen={chosen}
+        onChoose={setChosen}
+        onChange={(value) => {
+          setBody(value);
           setProblem(null);
         }}
       />
@@ -2154,6 +2176,7 @@ function Composer({
   onPosted: (topic: TopicSummary) => void;
 }) {
   const t = useTranslations('forum.composer');
+  const mentionT = useTranslations('forum.mention');
   const forumT = useTranslations('forum');
   const common = useTranslations('common');
   const locale = useLocale();
@@ -2174,6 +2197,7 @@ function Composer({
   const [announcement, setAnnouncement] = useState(false);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [chosen, setChosen] = useState<Chosen>([]);
   const [link, setLink] = useState('');
   const [options, setOptions] = useState<string[]>(['', '']);
   const [pictures, setPictures] = useState<Picture[]>([]);
@@ -2306,6 +2330,7 @@ function Composer({
         kind,
         title,
         body,
+        mentions: mentionHandles(body, chosen),
         labelId: labelId === '' ? null : labelId,
         ...(me.team ? { announcement } : {}),
         ...(kind === 'link' ? { linkUrl: link.trim() } : {}),
@@ -2319,7 +2344,7 @@ function Composer({
     if (!result.ok) {
       const field: ComposerField = result.code.startsWith('topic_title')
         ? 'title'
-        : result.code.startsWith('topic_body')
+        : result.code.startsWith('topic_body') || result.code.startsWith('mention')
           ? 'body'
           : result.code.startsWith('topic_images')
             ? 'pictures'
@@ -2578,15 +2603,20 @@ function Composer({
               )}
             </fieldset>
           )}
-          <TextAreaField
+          <MentionField
+            creatorId={creatorId}
+            where={{ forum: forumId }}
             id={ids('body')}
             label={kind === 'text' ? t('body') : t('bodyOptional')}
+            hint={mentionT('hint')}
             rows={6}
             maxLength={limits.bodyMaxLength * 2}
             value={body}
             error={errors.body}
-            onChange={(event) => {
-              setBody(event.target.value);
+            chosen={chosen}
+            onChoose={setChosen}
+            onChange={(value) => {
+              setBody(value);
               setErrors(({ body: _gone, ...rest }) => rest);
             }}
           />

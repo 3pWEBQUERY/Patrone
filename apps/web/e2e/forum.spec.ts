@@ -321,6 +321,9 @@ test.describe('Forum (F-94, F-95)', () => {
     const tools = news.getByRole('group', { name: 'Thema verwalten' });
     await tools.getByRole('button', { name: 'Anpinnen' }).click();
     await expect(tools.getByRole('button', { name: 'Nicht mehr anpinnen' })).toBeVisible();
+    // Where the topic opens, the area tools above it may sit half under the
+    // sticky studio bar, which axe counts as a small target: check from the top.
+    await page.evaluate(() => window.scrollTo(0, 0));
     await expectNoBlockingFindings(page);
     await page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
     const newsCard = topicCard(page, 'Neue Songs am Freitag');
@@ -1056,5 +1059,115 @@ test.describe('Forum (F-94, F-95)', () => {
     await fan.page.getByRole('button', { name: 'Alle Themen' }).click();
     await expect(cards).toHaveCount(3);
     await fan.page.context().close();
+  });
+
+  test('fans mention members and the team with «@» (Teil 6c-3, F-96)', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const viewport = page.viewportSize();
+    const scene = await membershipScene(page, 'forum-mention');
+    const { creator } = scene;
+    const team = headersOf(creator);
+    const on = await page.request.put(`/v1/creators/${creator.creatorId}/areas/forum`, {
+      headers: team,
+      data: { on: true },
+    });
+    expect(on.status(), 'forum on').toBe(200);
+    const open = { audience: 'public', tierIds: [] };
+    const followers = { audience: 'followers', tierIds: [] };
+    const made = await page.request.post(`/v1/creators/${creator.creatorId}/studio/forums`, {
+      headers: team,
+      data: {
+        name: 'Allgemein',
+        description: '',
+        access: { read: open, start: followers, reply: followers },
+      },
+    });
+    expect(made.status(), 'POST forum').toBe(201);
+    const forumId = ((await made.json()) as { id: string }).id;
+    const topic = await page.request.post(`/v1/creators/${creator.creatorId}/forum/topics`, {
+      headers: team,
+      data: { forumId, kind: 'text', title: 'Wer malt mit?', body: 'Zeigt eure Skizzen.' },
+    });
+    expect(topic.status(), 'POST topic').toBe(201);
+
+    // Two fans with names: Anna, whom Ben mentions.
+    const named = async (label: string, displayName: string) => {
+      const person = await newPerson(browser, label, viewport);
+      const fan = await personOn(person.page);
+      await makeFan(fan.userId, creator.creatorId, scene.fan.id);
+      const profile = await fan.page.request.put('/v1/me/profile', {
+        headers: { 'x-csrf-token': fan.csrfToken, origin: WEB_ORIGIN },
+        data: { displayName },
+      });
+      expect(profile.status(), `name ${displayName}`).toBe(200);
+      return fan;
+    };
+    const anna = await named('forum-mention-anna', 'Anna Muster');
+    const ben = await named('forum-mention-ben', 'Ben Keller');
+
+    // ── Ben answers and mentions Anna and the team ──────────────────────
+    await ben.page.goto(`${pageOrigin(creator.address)}/forum`);
+    await topicCard(ben.page, 'Wer malt mit?').getByRole('link', { name: 'Wer malt mit?' }).click();
+    const view = ben.page.locator('[data-topic-view="Wer malt mit?"]');
+    const field = view.getByLabel('Antwort schreiben');
+    await field.click();
+    await field.pressSequentially('Hallo @An');
+    const list = ben.page.getByRole('listbox', { name: 'Personen zum Erwähnen' });
+    await expect(list.getByRole('option')).toHaveText(['Anna Muster']);
+    await expect(field).toHaveAttribute('aria-activedescendant', /.+/);
+    await expectNoBlockingFindings(ben.page);
+    // Typing on at once goes right after the name, not to the end.
+    await field.press('Enter');
+    await field.pressSequentially('und');
+    await expect(list).toBeHidden();
+    await expect(field).toHaveValue('Hallo @Anna Muster und');
+    await field.pressSequentially(` @${creator.name.slice(0, 3)}`);
+    const teamOption = list.getByRole('option', { name: new RegExp(creator.name) });
+    await expect(teamOption).toContainText('Team');
+    await teamOption.click();
+    await expect(field).toHaveValue(`Hallo @Anna Muster und @${creator.name} `);
+    await field.pressSequentially('schaut mal.');
+    // Someone not there: nobody found, and Escape closes the list.
+    await field.pressSequentially(' @Zora');
+    await expect(ben.page.locator('[data-forum-mentions]')).toHaveText(
+      'Niemand mit diesem Namen gefunden.',
+    );
+    await field.press('Escape');
+    await expect(ben.page.locator('[data-forum-mentions]')).toHaveCount(0);
+    await field.fill(`Hallo @Anna Muster und @${creator.name} schaut mal.`);
+    await view.getByRole('button', { name: 'Antwort senden' }).click();
+    const sent = view.locator('article[data-reply]', { hasText: 'schaut mal' });
+    await expect(sent).toBeVisible();
+    await expect(sent.locator('strong')).toHaveText(['@Anna Muster', `@${creator.name}`]);
+    await expectNoBlockingFindings(ben.page);
+
+    // ── Anna sees the mention, and starts a topic that mentions Ben ─────
+    await anna.page.goto(`${pageOrigin(creator.address)}/forum`);
+    await topicCard(anna.page, 'Wer malt mit?')
+      .getByRole('link', { name: 'Wer malt mit?' })
+      .click();
+    const annaView = anna.page.locator('[data-topic-view="Wer malt mit?"]');
+    await expect(
+      annaView.locator('article[data-reply]', { hasText: 'schaut mal' }).locator('strong'),
+    ).toHaveText(['@Anna Muster', `@${creator.name}`]);
+    await anna.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+    await anna.page.getByRole('button', { name: 'Thema erstellen' }).click();
+    const composer = anna.page.getByRole('dialog', { name: 'Thema erstellen' });
+    await composer.getByLabel('Titel').fill('Skizzen von heute');
+    const text = composer.getByRole('textbox', { name: 'Text', exact: true });
+    await text.click();
+    await text.pressSequentially('Danke @kel');
+    await composer.getByRole('option', { name: 'Ben Keller' }).click();
+    await expect(text).toHaveValue('Danke @Ben Keller ');
+    await expectNoBlockingFindings(anna.page);
+    await composer.getByRole('button', { name: 'Thema veröffentlichen' }).click();
+    await expect(composer).toBeHidden();
+    const started = anna.page.locator('[data-topic-view="Skizzen von heute"]');
+    await expect(started.locator('strong', { hasText: '@Ben Keller' })).toBeVisible();
+    await anna.page.context().close();
+    await ben.page.context().close();
   });
 });

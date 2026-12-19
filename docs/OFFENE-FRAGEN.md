@@ -1820,4 +1820,5 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Erwähnen kann nur, wer im Thema antworten oder im Bereich ein Thema erstellen darf. Nur diese Personen bekommen Vorschläge.
   - Vorgeschlagen wird auch, wer im Forum der Seite schon geschrieben hat, ohne Mitglied oder Follower zu sein (öffentliche Bereiche). Gesperrte Personen und gelöschte Konten werden nicht vorgeschlagen.
   - Eine erwähnte Person bekommt eine Mitteilung nur, wenn sie das Thema lesen darf (eine Zugriffsprüfung). Die Glocke prüft das beim Anzeigen erneut: Wer den Zugriff verloren hat, sieht die Mitteilung nicht mehr.
+  - Das Team erscheint als ein Eintrag unter dem Namen der Seite, nicht mit den einzelnen Personen im Team. Im Forum schreibt das Team ebenfalls unter dem Namen der Seite (Teil 6c-3, 19.12.2026).
 - **Umsetzung:** BAUPLAN Abschnitt 31, Teil 6c.

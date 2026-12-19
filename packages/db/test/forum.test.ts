@@ -1504,3 +1504,183 @@ describe('the search over the forum (F-96 point 3)', () => {
     ).rejects.toThrow(RangeError);
   });
 });
+
+describe('mentions with «@» (FO-11, F-96 point 4)', () => {
+  /**
+   * A page with members, a follower, a fan who only wrote, and people who
+   * are not to be found: a former member, someone blocked, a locked
+   * account, one without a name (as every deleted account is), and the team.
+   */
+  async function people() {
+    const s = await scene();
+    const tier = (name: string, kind: 'paid' | 'free') =>
+      s.tenant.tier.create({ data: { creatorId: s.creatorId, name, position: 0, kind } });
+    const paid = await tier('Atelier', 'paid');
+    const free = await tier('Follower', 'free');
+    const person = async (displayName: string | null, more: Record<string, unknown> = {}) => {
+      const user = await createUser(ctx.client);
+      return ctx.client.user.update({ where: { id: user.id }, data: { displayName, ...more } });
+    };
+    const holds = (userId: string, tierId: string, more: Record<string, unknown> = {}) =>
+      ctx.client.entitlement.create({
+        data: {
+          userId,
+          creatorId: s.creatorId,
+          resourceType: 'tier',
+          resourceId: tierId,
+          sourceType: 'manual',
+          startsAt: new Date(Date.now() - 10 * DAY),
+          ...more,
+        },
+      });
+    const anna = await person('Anna Muster');
+    await holds(anna.id, paid.id);
+    const annalena = await person('annalena');
+    await holds(annalena.id, free.id);
+    const ben = await person('Ben 100%_Fan');
+    await topic(s, { authorId: ben.id });
+    const former = await person('Anna Früher');
+    await holds(former.id, paid.id, { endsAt: new Date(Date.now() - DAY) });
+    const blocked = await person('Anna Blockiert');
+    await holds(blocked.id, paid.id);
+    await s.tenant.inboxBlock.create({
+      data: { creatorId: s.creatorId, userId: blocked.id, blockedBy: s.owner.id },
+    });
+    const locked = await person('Anna Gesperrt');
+    await holds(locked.id, paid.id);
+    const moderator = await ctx.client.user.create({
+      data: { email: `mod-${locked.id}@example.test`, platformRole: 'moderator' },
+    });
+    const lock = await ctx.db.moderation.lock({
+      target: { type: 'user', id: locked.id },
+      reason: 'Betrug mit fremden Zahlungsmitteln',
+      actorUserId: moderator.id,
+      now: new Date(),
+    });
+    expect(lock.status).toBe('done');
+    const nameless = await person(null);
+    await holds(nameless.id, paid.id);
+    const team = await person('Anna Team');
+    await holds(team.id, paid.id);
+    // A member of another page only.
+    const elsewhere = await scene();
+    const outsider = await person('Anna Aussen');
+    await ctx.client.entitlement.create({
+      data: {
+        userId: outsider.id,
+        creatorId: elsewhere.creatorId,
+        resourceType: 'tier',
+        resourceId: (
+          await elsewhere.tenant.tier.create({
+            data: { creatorId: elsewhere.creatorId, name: 'X', position: 0, kind: 'paid' },
+          })
+        ).id,
+        sourceType: 'manual',
+        startsAt: new Date(Date.now() - DAY),
+      },
+    });
+    return { s, anna, annalena, ben, team, former, blocked };
+  }
+
+  it('finds members, followers and those who wrote, by the start of a word of their name', async () => {
+    const { s, anna, annalena, ben, team, former } = await people();
+    const find = (match: { prefix: string } | { ids: string[] }, limit = 8) =>
+      ctx.db.mentionables.find({
+        creatorId: s.creatorId,
+        now: new Date(),
+        without: [s.owner.id, team.id],
+        match,
+        limit,
+      });
+    expect(await find({ prefix: 'anna' })).toEqual([
+      { id: anna.id, name: 'Anna Muster' },
+      { id: annalena.id, name: 'annalena' },
+    ]);
+    expect(await find({ prefix: ' MUS ' })).toEqual([{ id: anna.id, name: 'Anna Muster' }]);
+    expect(await find({ prefix: 'ben' })).toEqual([{ id: ben.id, name: 'Ben 100%_Fan' }]);
+    // Wildcards stand for themselves.
+    expect(await find({ prefix: '100%_' })).toEqual([{ id: ben.id, name: 'Ben 100%_Fan' }]);
+    expect(await find({ prefix: '%' })).toEqual([]);
+    expect(await find({ prefix: '_' })).toEqual([]);
+    expect(await find({ prefix: '   ' })).toEqual([]);
+    expect(await find({ prefix: 'anna' }, 1)).toEqual([{ id: anna.id, name: 'Anna Muster' }]);
+    // By id: only those who may be mentioned.
+    expect(await find({ ids: [anna.id, former.id, team.id, 'x', anna.id] })).toEqual([
+      { id: anna.id, name: 'Anna Muster' },
+    ]);
+    expect(await find({ ids: ['x'] })).toEqual([]);
+  });
+
+  it('takes only ids and a positive limit', async () => {
+    const { s } = await people();
+    const query = { creatorId: s.creatorId, now: new Date(), without: [], match: { prefix: 'a' } };
+    await expect(ctx.db.mentionables.find({ ...query, limit: 0 })).rejects.toThrow(RangeError);
+    await expect(ctx.db.mentionables.find({ ...query, creatorId: 'x', limit: 1 })).rejects.toThrow(
+      RangeError,
+    );
+  });
+
+  it('keeps a mention as written, never of oneself, and lets it go with a deleted account', async () => {
+    const { s, anna, ben } = await people();
+    const t = await topic(s, { authorId: ben.id, body: 'Hallo @Anna Muster' });
+    const r = await reply(s, t.id, { authorId: anna.id, body: '@Ben 100%_Fan danke' });
+    const at = new Date();
+    const mention = (data: Record<string, unknown>) =>
+      s.tenant.forumMention.create({
+        data: {
+          creatorId: s.creatorId,
+          topicId: t.id,
+          createdAt: at,
+          ...data,
+        } as Parameters<typeof s.tenant.forumMention.create>[0]['data'],
+      });
+    const ofAnna = await mention({ userId: anna.id, authorId: ben.id, label: 'Anna Muster' });
+    await mention({ replyId: r.id, userId: ben.id, authorId: anna.id, label: 'Ben 100%_Fan' });
+    // The team, by the page's name, in an answer of the team.
+    const teamReply = await s.tenant.forumReply.create({
+      data: {
+        creatorId: s.creatorId,
+        topicId: t.id,
+        depth: 0,
+        authorId: anna.id,
+        asCreator: true,
+        body: '@Anna Muster schau mal',
+      },
+    });
+    await mention({ replyId: teamReply.id, userId: anna.id, authorId: anna.id, label: 'x' }).then(
+      () => {
+        throw new Error('Expected a refusal');
+      },
+      async (error: unknown) => {
+        expect(String(error)).toContain('forum_mentions_not_self');
+      },
+    );
+    await mention({ userId: null, authorId: anna.id, replyId: r.id, label: 'Seite' });
+    expect(await checkOf(mention({ userId: anna.id, authorId: ben.id, label: ' x' }))).toContain(
+      'forum_mentions_label_valid',
+    );
+    expect(await checkOf(mention({ userId: anna.id, authorId: ben.id, label: '' }))).toContain(
+      'forum_mentions_label_valid',
+    );
+    expect(
+      await ruleOf(
+        s.tenant.forumMention.update({ where: { id: ofAnna.id }, data: { label: 'Anna' } }),
+      ),
+    ).toBe('forumChange');
+    // An answer of another topic is not this topic's.
+    const other = await topic(s, { authorId: ben.id });
+    await expect(
+      mention({ topicId: other.id, replyId: r.id, userId: ben.id, authorId: anna.id, label: 'B' }),
+    ).rejects.toThrow();
+
+    // Anna goes: mentions of her, and in what she wrote as a fan.
+    const result = await ctx.db.deletion.deleteAccount({ userId: anna.id, at: new Date() });
+    expect(result.status).toBe('deleted');
+    const audit = await ctx.client.auditLog.findFirstOrThrow({
+      where: { action: 'account.deleted', targetId: anna.id },
+      select: { metadata: true },
+    });
+    expect(audit.metadata).toMatchObject({ forumMentions: 3 });
+    expect(await s.tenant.forumMention.count()).toBe(0);
+  });
+});

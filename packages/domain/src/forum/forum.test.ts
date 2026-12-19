@@ -19,6 +19,8 @@ import {
   forumLabelProblem,
   forumRulesProblem,
   mayChooseAnswer,
+  mentionParts,
+  mentionsName,
   normalizeForumLabel,
   normalizeForumRules,
   OPEN_FORUM,
@@ -417,5 +419,33 @@ describe('kept out of the forum (F-95 point 4)', () => {
     // Over at its very end.
     expect(forumRestraintOf({ blocked: false, mutedUntil: now }, now)).toBeNull();
     expect(forumRestraintOf({ blocked: false, mutedUntil: later }, later)).toBeNull();
+  });
+});
+
+describe('mentions with «@» (FO-11, F-96 point 4)', () => {
+  it('finds a name only as a whole, after «@»', () => {
+    expect(mentionsName('Hallo @Anna!', 'Anna')).toBe(true);
+    expect(mentionsName('@Anna', 'Anna')).toBe(true);
+    expect(mentionsName('(@Anna Muster), danke', 'Anna Muster')).toBe(true);
+    expect(mentionsName('Hallo @Annalena', 'Anna')).toBe(false);
+    expect(mentionsName('mail@Anna', 'Anna')).toBe(false);
+    expect(mentionsName('Hallo Anna', 'Anna')).toBe(false);
+    expect(mentionsName('Hallo @anna', 'Anna')).toBe(false);
+    expect(mentionsName('Hallo @', '')).toBe(false);
+    // Found later in the text, past a near miss.
+    expect(mentionsName('@Annalena und @Anna', 'Anna')).toBe(true);
+  });
+
+  it('parts a text so that the mentions stand apart, the longest name first', () => {
+    expect(mentionParts('Danke @Anna Muster und @Anna!', ['Anna', 'Anna Muster'])).toEqual([
+      { text: 'Danke ', mention: false },
+      { text: '@Anna Muster', mention: true },
+      { text: ' und ', mention: false },
+      { text: '@Anna', mention: true },
+      { text: '!', mention: false },
+    ]);
+    expect(mentionParts('@Ben', ['Ben', 'Ben'])).toEqual([{ text: '@Ben', mention: true }]);
+    expect(mentionParts('Ohne Namen', ['Ben'])).toEqual([{ text: 'Ohne Namen', mention: false }]);
+    expect(mentionParts('', ['Ben'])).toEqual([]);
   });
 });

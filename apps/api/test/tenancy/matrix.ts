@@ -525,6 +525,20 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
       auth: 'signed_in',
       probes: (world) => [{ method, url: `${base(world)}/studio/forums` }],
     };
+    // Whom to mention in A's forum (F-96 point 4): only for whoever may write
+    // there, and never A's members to anyone else, also from B's address.
+    entries[`${method} /v1/creators/:creatorId/forum/mentions`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).flatMap((creatorId) => [
+          { method, url: `${base(world, creatorId)}/forum/mentions?forum=${world.a.forumId}&q=` },
+          {
+            method,
+            url: `${base(world, creatorId)}/forum/mentions?topic=${world.a.forumTopicId}&q=a`,
+          },
+        ]),
+    };
     entries[`${method} /v1/creators/:creatorId/forum`] = {
       tenancy: 'creator',
       auth: 'public',

@@ -116,6 +116,8 @@ model User {
   forumMutesSet         ForumMute[]            @relation("ForumMuteBy")
   forumTopicFollows     ForumTopicFollow[]
   forumTopicSaves       ForumTopicSave[]
+  forumMentions         ForumMention[]         @relation("ForumMentionOf")
+  forumMentionsWritten  ForumMention[]         @relation("ForumMentionAuthor")
   payoutReviews         PayoutReview[]         @relation("PayoutReviewBy")
   payoutHolds           PayoutHold[]           @relation("PayoutHoldBy")
   payoutReleases        PayoutHold[]           @relation("PayoutHoldReleasedBy")
@@ -316,6 +318,7 @@ model Creator {
   forumMutes           ForumMute[]
   forumTopicFollows    ForumTopicFollow[]
   forumTopicSaves      ForumTopicSave[]
+  forumMentions        ForumMention[]
   forumLabels          ForumLabel[]
   forumReports         ForumReport[]
   forumTopics          ForumTopic[]
@@ -2018,6 +2021,7 @@ model ForumTopic {
   reports   ForumReport[]
   follows   ForumTopicFollow[]
   saves     ForumTopicSave[]
+  mentions  ForumMention[]
 
   @@unique([creatorId, id])
   @@unique([answerReplyId, creatorId])
@@ -2110,6 +2114,39 @@ model ForumTopicSave {
   @@index([creatorId, userId, savedAt])
   @@index([userId])
   @@map("forum_topic_saves")
+}
+
+/// A mention with «@» (FO-11, F-96 point 4): whom a topic or an answer
+/// names, a person or the team under the page's name. Written once with
+/// what it is in, never changed. `label` is the name as the text holds it
+/// after «@», so that the mention is found there however the name changes
+/// later. Whether the person may read the topic is asked again whenever
+/// they are told (part 6c-4).
+model ForumMention {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  topicId   String   @map("topic_id") @db.Uuid
+  /// The answer that mentions; null where the topic itself does.
+  replyId   String?  @map("reply_id") @db.Uuid
+  /// The person named; null where the team is named.
+  userId    String?  @map("user_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  /// 1 to 60 characters on one line (check constraint).
+  label     String
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+
+  creator Creator     @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic   ForumTopic  @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  reply   ForumReply? @relation(fields: [replyId, topicId, creatorId], references: [id, topicId, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  user    User?       @relation("ForumMentionOf", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  author  User        @relation("ForumMentionAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([topicId, creatorId])
+  @@index([replyId, topicId, creatorId])
+  @@index([creatorId, userId, createdAt])
+  @@index([userId])
+  @@index([authorId])
+  @@map("forum_mentions")
 }
 
 /// A label the team made for the topics of its forum, such as «Frage» or
@@ -2288,6 +2325,7 @@ model ForumReply {
   /// The topic that chose it as its answer, if any.
   answerOf ForumTopic?      @relation("ForumTopicAnswer")
   reports  ForumReport[]
+  mentions ForumMention[]
 
   @@unique([creatorId, id])
   @@unique([id, topicId, creatorId])

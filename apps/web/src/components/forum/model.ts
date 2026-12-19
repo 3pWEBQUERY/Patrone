@@ -16,6 +16,7 @@ import type {
   TopicKind,
   TopicOrder,
 } from '@aera/domain';
+import { mentionsName } from '@aera/domain';
 
 // ── What the API hands out ─────────────────────────────────────────────
 
@@ -187,6 +188,8 @@ export interface TopicView extends TopicSummary {
   readonly canFollow: boolean;
   readonly following: boolean;
   readonly saved: boolean;
+  /** The names its words mention with «@» (F-96 point 4). */
+  readonly mentions: readonly string[];
 }
 
 /** An answer; the API sends the tree flat, each answer after the one it answers. */
@@ -211,6 +214,17 @@ export interface ReplyView {
   readonly held: boolean;
   /** Answers below that are not shown: «Weitere Antworten» opens them. */
   readonly more: boolean;
+  /** The names its words mention with «@» (F-96 point 4); none once deleted. */
+  readonly mentions: readonly string[];
+}
+
+/** Someone to mention with «@», as the API suggests them (F-96 point 4). */
+export interface MentionSuggestion {
+  /** What the API takes back in `mentions`. */
+  readonly handle: string;
+  readonly name: string;
+  /** The team, under the page's name. */
+  readonly team: boolean;
 }
 
 export interface RepliesView {
@@ -390,6 +404,18 @@ export const forumPaths = {
     if (query.parent !== undefined && query.parent !== null) params.set('parent', query.parent);
     if (query.cursor !== undefined && query.cursor !== null) params.set('cursor', query.cursor);
     return `/v1/creators/${creatorId}/forum/topics/${topicId}/replies?${params.toString()}`;
+  },
+  /** Whom to mention where one answers a topic or starts one in an area (F-96 point 4). */
+  mentions: (
+    creatorId: string,
+    where: { readonly topic: string } | { readonly forum: string },
+    typed: string,
+  ) => {
+    const params = new URLSearchParams(
+      'topic' in where ? { topic: where.topic } : { forum: where.forum },
+    );
+    params.set('q', typed);
+    return `/v1/creators/${creatorId}/forum/mentions?${params.toString()}`;
   },
   newReply: (creatorId: string, topicId: string) =>
     `/v1/creators/${creatorId}/forum/topics/${topicId}/replies`,
@@ -732,6 +758,8 @@ export const FORUM_ERRORS = [
   'forum_words_not_a_word',
   'forum_blocked',
   'forum_muted',
+  'mention_unknown',
+  'mentions_too_many',
 ] as const;
 export type ForumError = (typeof FORUM_ERRORS)[number];
 
@@ -742,4 +770,60 @@ export function isForumError(code: string): code is ForumError {
 /** A poll's share for one answer, rounded to whole percent; 0 before anyone voted. */
 export function pollShare(votes: number, total: number): number {
   return total === 0 ? 0 : Math.round((votes / total) * 100);
+}
+
+// ── Mentions with «@» (F-96 point 4) ───────────────────────────────────
+
+/** What is typed after «@» before the caret, and where its «@» stands. */
+export interface MentionTyping {
+  /** The index of «@». */
+  readonly start: number;
+  /** What follows it up to the caret. */
+  readonly typed: string;
+}
+
+const NAME_CHARACTER = /[\p{L}\p{N}]/u;
+
+/**
+ * Whether the caret stands in a mention being typed: after an «@» that
+ * starts a word, on the same line, with no more than a name could hold.
+ * Names may hold single spaces («@Anna Mu»), never two in a row.
+ */
+export function mentionTypingAt(
+  text: string,
+  caret: number,
+  maxLength: number,
+): MentionTyping | null {
+  const before = text.slice(0, caret);
+  const start = before.lastIndexOf('@');
+  if (start === -1) return null;
+  if (start > 0 && NAME_CHARACTER.test(before[start - 1] ?? '')) return null;
+  const typed = before.slice(start + 1);
+  if (typed.length > maxLength || typed.includes('\n') || typed.includes('  ')) return null;
+  if (typed.startsWith(' ')) return null;
+  return { start, typed };
+}
+
+/** The text with the mention being typed replaced by «@» and the name, and the caret after it. */
+export function withMention(
+  text: string,
+  typing: MentionTyping,
+  caret: number,
+  name: string,
+): { readonly text: string; readonly caret: number } {
+  const inserted = `@${name} `;
+  const after = text.slice(caret).replace(/^ /, '');
+  return {
+    text: `${text.slice(0, typing.start)}${inserted}${after}`,
+    caret: typing.start + inserted.length,
+  };
+}
+
+/** The handles to send: those chosen whose «@» and name are still in the text, once each. */
+export function mentionHandles(text: string, chosen: readonly MentionSuggestion[]): string[] {
+  return [
+    ...new Set(
+      chosen.filter((person) => mentionsName(text, person.name)).map((person) => person.handle),
+    ),
+  ];
 }

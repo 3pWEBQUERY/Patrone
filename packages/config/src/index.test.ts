@@ -403,6 +403,7 @@ describe('loadApiConfig', () => {
       topicsPerUserPerHour: 10,
       repliesPerUserPerHour: 60,
       picturesPerUserPerDay: 30,
+      mentionLookupsPerUserPerHour: 600,
     });
     expect(
       loadApiConfig({
@@ -410,8 +411,14 @@ describe('loadApiConfig', () => {
         FORUM_TOPICS_PER_USER_PER_HOUR: '2',
         FORUM_REPLIES_PER_USER_PER_HOUR: '20',
         FORUM_PICTURES_PER_USER_PER_DAY: '5',
+        FORUM_MENTION_LOOKUPS_PER_USER_PER_HOUR: '50',
       }).forum,
-    ).toEqual({ topicsPerUserPerHour: 2, repliesPerUserPerHour: 20, picturesPerUserPerDay: 5 });
+    ).toEqual({
+      topicsPerUserPerHour: 2,
+      repliesPerUserPerHour: 20,
+      picturesPerUserPerDay: 5,
+      mentionLookupsPerUserPerHour: 50,
+    });
     expect(() => loadApiConfig({ ...apiEnv, FORUM_PICTURES_PER_USER_PER_DAY: '0' })).toThrow(
       /FORUM_PICTURES_PER_USER_PER_DAY/,
     );

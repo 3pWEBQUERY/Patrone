@@ -497,6 +497,12 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'forum.spec.ts',
         test: 'fans search the forum, only where they may read (Teil 6c-2, F-96)',
       },
+      {
+        state:
+          '«Forum»: the «@» suggestions in the answer and in a new topic, «Niemand mit diesem Namen gefunden.», the highlighted mention (F-96)',
+        spec: 'forum.spec.ts',
+        test: 'fans mention members and the team with «@» (Teil 6c-3, F-96)',
+      },
     ],
   },
   {

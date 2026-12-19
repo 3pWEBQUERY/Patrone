@@ -93,11 +93,17 @@ import {
   type TopicOrder,
   SEARCH_MAX_LENGTH,
   searchTerms,
+  FORUM_MENTIONS_MAX,
+  MENTION_QUERY_MAX_LENGTH,
+  MENTION_SUGGESTIONS_MAX,
+  mentionsName,
+  TEAM_MENTION,
 } from '@aera/domain';
 import { PICTURE_TYPES, maxBytes } from '@aera/media';
 import { uploadKey, type Storage } from '@aera/storage';
 import { viewerFor, type AccessResult, type ForumRights } from '@aera/access';
 import { withinLimit, type Limiter } from '../auth/limiter.js';
+import { createSecretBox } from '../auth/secret-box.js';
 import { viewerOf } from '../auth/session.js';
 import { ApiError, TooManyAttemptsError } from '../errors.js';
 import type { EmailOutbox } from '../email-outbox.js';
@@ -137,6 +143,15 @@ import { tierNames } from '../studio.js';
  * - The rules of the forum: one list for all areas, shown when starting a
  *   topic.
  * - A fan's name carries the tier they hold now (FO-9).
+ *
+ * Part 6c-3 (F-96 point 4, FO-11):
+ * - Whoever may start a topic in an area or answer a topic mentions people
+ *   with «@»: members and followers of the page, whoever wrote in its forum
+ *   as a fan, and the team under the page's name. The suggestions name
+ *   each person by a handle that only this page's forum opens, never by
+ *   their id, so that nobody links people across pages.
+ * - Topics and answers keep whom they mention; their views name the
+ *   mentions found in their words. Telling the people comes with part 6c-4.
  *
  * Part 6b-2 (F-95):
  * - Fans report topics and answers: against the rules of the page into the
@@ -393,6 +408,8 @@ const topicView = topicSummary.extend({
   canFollow: z.boolean(),
   following: z.boolean(),
   saved: z.boolean(),
+  /** The names its words mention with «@», to show them as mentions (F-96 point 4). */
+  mentions: z.array(z.string()),
 });
 
 /**
@@ -420,6 +437,8 @@ const replyView = z.object({
   held: z.boolean(),
   /** Answers below the shown depth or past those loaded: open them on their own (FO-5). */
   more: z.boolean(),
+  /** The names its words mention with «@» (F-96 point 4); none once deleted. */
+  mentions: z.array(z.string()),
 });
 
 type ReplyView = z.infer<typeof replyView>;
@@ -472,6 +491,16 @@ const repliesQuery = z.object({
   cursor: offsetCursor,
 });
 
+/**
+ * Whom a text mentions with «@» (F-96 point 4): handles from the
+ * suggestions, `team` for the team. A mention counts where the text holds
+ * «@» and the name.
+ */
+const mentionHandles = z
+  .array(z.string().max(200))
+  .max(FORUM_MENTIONS_MAX * 2)
+  .default([]);
+
 const newTopic = z.object({
   forumId: z.string(),
   kind: z.enum(TOPIC_KINDS),
@@ -493,12 +522,39 @@ const newTopic = z.object({
     .array(z.string().max(POLL_OPTION_MAX_LENGTH * 4))
     .max(POLL_OPTIONS_MAX * 2)
     .default([]),
+  mentions: mentionHandles,
 });
 
 const newReply = z.object({
   body: z.string().max(REPLY_MAX_LENGTH * 4),
   /** The answer this answers; none for an answer to the topic. */
   parentId: z.string().optional(),
+  mentions: mentionHandles,
+});
+
+const mentionsQuery = z
+  .object({
+    /** What follows «@»: the start of a name. */
+    q: z.string().max(MENTION_QUERY_MAX_LENGTH * 4),
+    /** The topic answered, or the area a topic is started in. */
+    topic: z.string().optional(),
+    forum: z.string().optional(),
+  })
+  .refine((query) => (query.topic === undefined) !== (query.forum === undefined), {
+    message: 'Name a topic or an area',
+  });
+
+const mentionsView = z.object({
+  people: z.array(
+    z.object({
+      /** What to send back in `mentions`; opens in this page's forum only. */
+      handle: z.string(),
+      /** The name as «@» puts it into the text. */
+      name: z.string(),
+      /** The team, under the page's name. */
+      team: z.boolean(),
+    }),
+  ),
 });
 
 /** What the team, or for the label also the author, changes on a topic (FO-7, FO-8). */
@@ -839,6 +895,8 @@ const REPLIES_PER_LEVEL = 200;
 export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, deps) => {
   const { config, db, limiter, storage, jobs, emails, now } = deps;
   const conflict = (code: string, message: string) => new ApiError(409, code, message);
+  /** Seals the people suggested for «@», each page with its own handles (F-96 point 4). */
+  const mentionBox = createSecretBox(config.auth.encryptionKey, 'forum-mention');
   const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
 
   /** The creator's data, for its team only; anyone else finds nothing. */
@@ -1285,6 +1343,162 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     if (found === null) throw unprocessable('topic_label_unknown', 'Choose one of the labels');
     return found.id;
   }
+
+  // ── Mentions with «@» (F-96 point 4) ───────────────────────────────
+
+  /** A person as the suggestions name them: sealed to this page, never their id. */
+  function handleOf(creatorId: string, userId: string): string {
+    const plain = Buffer.from(userId.replaceAll('-', ''), 'hex');
+    return Buffer.from(mentionBox.seal(plain, creatorId)).toString('base64url');
+  }
+
+  /** The person behind a handle of this page; null for anything else. */
+  function personOf(creatorId: string, handle: string): string | null {
+    try {
+      const hex = Buffer.from(
+        mentionBox.open(Buffer.from(handle, 'base64url'), creatorId),
+      ).toString('hex');
+      if (hex.length !== 32) return null;
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether a name has a word that starts with what was typed, whatever the case. */
+  function nameStartsWith(name: string, typed: string): boolean {
+    const wanted = typed.toLowerCase();
+    return name
+      .toLowerCase()
+      .split(' ')
+      .some((_, index, words) => words.slice(index).join(' ').startsWith(wanted));
+  }
+
+  /**
+   * Whom a text mentions, of the handles sent: the people the access check
+   * still lets this writer mention, and the team under the page's name,
+   * each once and only where the text holds «@» and the name. A handle
+   * that does not open here is refused; one whose person may no longer be
+   * mentioned, or who is not in the text, is left out.
+   */
+  async function mentionsIn(
+    reader: Reader,
+    creatorId: string,
+    handles: readonly string[],
+    text: string,
+  ): Promise<{ userId: string | null; label: string }[]> {
+    const sent = [...new Set(handles)];
+    if (sent.length === 0) return [];
+    if (sent.length > FORUM_MENTIONS_MAX) {
+      throw unprocessable('mentions_too_many', `Mention at most ${FORUM_MENTIONS_MAX} people`);
+    }
+    const ids: string[] = [];
+    let team = false;
+    for (const handle of sent) {
+      if (handle === TEAM_MENTION) {
+        team = true;
+        continue;
+      }
+      const userId = personOf(creatorId, handle);
+      if (userId === null) throw unprocessable('mention_unknown', 'Choose whom to mention');
+      ids.push(userId);
+    }
+    const [people, page] = await Promise.all([
+      ids.length === 0
+        ? Promise.resolve([])
+        : app.access.forumMentionables(reader.viewer, creatorId, { ids }, FORUM_MENTIONS_MAX),
+      // The team does not mention itself.
+      team && !reader.team ? pageName(reader.tenant, creatorId) : Promise.resolve(null),
+    ]);
+    const found: { userId: string | null; label: string }[] = [];
+    if (page !== null && mentionsName(text, page)) found.push({ userId: null, label: page });
+    for (const person of people) {
+      if (mentionsName(text, person.name)) found.push({ userId: person.id, label: person.name });
+    }
+    return found;
+  }
+
+  /** The names mentioned in these topics or answers, by id, for their views. */
+  async function mentionNames(
+    tenant: TenantDb,
+    where: { topicId: string; replyId: null } | { replyId: { in: string[] } },
+  ): Promise<ReadonlyMap<string, string[]>> {
+    const rows = await tenant.forumMention.findMany({
+      where,
+      orderBy: { id: 'asc' },
+      select: { topicId: true, replyId: true, label: true },
+    });
+    const names = new Map<string, string[]>();
+    for (const row of rows) {
+      const key = row.replyId ?? row.topicId;
+      names.set(key, [...(names.get(key) ?? []), row.label]);
+    }
+    return names;
+  }
+
+  app.get(
+    '/v1/creators/:creatorId/forum/mentions',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Whom the writer may mention with «@», by the start of a name (F-96 point 4)',
+        params: creatorParams,
+        querystring: mentionsQuery,
+        response: { 200: mentionsView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId } = request.params;
+      const { q, topic: topicId, forum: forumId } = request.query;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      // Only whoever may write there may mention, and so look up whom.
+      if (topicId !== undefined) {
+        const { topic, rights } = await topicOf(reader, creatorId, topicId);
+        requireWrite(rights, 'reply');
+        requireShown(topic);
+        if (topic.closedAt !== null) {
+          throw conflict('topic_closed', 'The topic takes no new answers');
+        }
+      } else {
+        requireWrite(await rightsOf(reader, creatorId, forumId ?? ''), 'start');
+      }
+      // Against reading out the page's members a name at a time.
+      await withinLimit(
+        limiter,
+        `forum-mention:${userId}`,
+        config.forum.mentionLookupsPerUserPerHour,
+      );
+      const typed = singleLine(q);
+      const page = reader.team ? null : await pageName(reader.tenant, creatorId);
+      const team =
+        page !== null && nameStartsWith(page, typed)
+          ? [{ handle: TEAM_MENTION, name: page, team: true }]
+          : [];
+      // Nothing typed yet: only the team, never a list of the members.
+      const people =
+        typed === ''
+          ? []
+          : await app.access.forumMentionables(
+              reader.viewer,
+              creatorId,
+              { prefix: typed },
+              MENTION_SUGGESTIONS_MAX - team.length,
+            );
+      return {
+        people: [
+          ...team,
+          ...people.map((person) => ({
+            handle: handleOf(creatorId, person.id),
+            name: person.name,
+            team: false,
+          })),
+        ],
+      };
+    },
+  );
 
   // ── The studio: areas ──────────────────────────────────────────────
 
@@ -1834,7 +2048,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     topic: TopicRow,
     rights: ForumRights,
   ): Promise<z.infer<typeof topicView>> {
-    const [name, votes, area, options, counts, mine, badges, reported, follow, save] =
+    const [name, votes, area, options, counts, mine, badges, reported, follow, save, mentioned] =
       await Promise.all([
         pageName(reader.tenant, creatorId),
         myTopicVotes(reader.tenant, reader.userId, [topic.id]),
@@ -1876,6 +2090,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
               where: { topicId_userId: { topicId: topic.id, userId: reader.userId } },
               select: { savedAt: true },
             }),
+        mentionNames(reader.tenant, { topicId: topic.id, replyId: null }),
       ]);
     const tally = new Map(counts.map((count) => [count.optionId, count._count._all]));
     const own = reader.userId !== null && topic.authorId === reader.userId;
@@ -1916,6 +2131,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       canFollow: reader.userId !== null && rights.read.allowed,
       following: follow?.following === true,
       saved: save !== null,
+      mentions: mentioned.get(topic.id) ?? [],
     };
   }
 
@@ -2098,6 +2314,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         linkUrl ?? '',
         ...(body.kind === 'poll' ? options : []),
       ]);
+      const mentions = await mentionsIn(reader, creatorId, body.mentions, text);
       const created = await reader.tenant.transaction(async (tx) => {
         const topic = await tx.forumTopic.create({
           data: {
@@ -2129,6 +2346,16 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
             });
           }
         }
+        await tx.forumMention.createMany({
+          data: mentions.map((mention) => ({
+            creatorId,
+            topicId: topic.id,
+            userId: mention.userId,
+            authorId: userId,
+            label: mention.label,
+            createdAt: at,
+          })),
+        });
         // Who starts a topic follows it (FO-12, F-96 point 1).
         await followWhenWriting(tx, { creatorId, topicId: topic.id, userId, at });
         return topic;
@@ -2451,7 +2678,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         );
       }
       const all = levels.flat();
-      const [name, votes, badges, reported] = await Promise.all([
+      const [name, votes, badges, reported, mentioned] = await Promise.all([
         pageName(tenant, creatorId),
         reader.userId === null || all.length === 0
           ? Promise.resolve([])
@@ -2465,6 +2692,9 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
           all.map((row) => row.id),
           true,
         ),
+        all.length === 0
+          ? Promise.resolve(new Map<string, string[]>())
+          : mentionNames(tenant, { replyId: { in: all.map((row) => row.id) } }),
       ]);
       const myVotes = new Map(votes.map((row) => [row.replyId, row.value === 1 ? 1 : -1] as const));
       const lastLevel = levels.length - 1;
@@ -2505,6 +2735,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
               reported: !removed && reported.has(row.id),
               held,
               more: unshown,
+              mentions: removed ? [] : (mentioned.get(row.id) ?? []),
             },
             ...children,
           ];
@@ -2558,6 +2789,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const text = normalizeReply(request.body.body);
       const at = now();
       const hold = await holdFor(reader, creatorId, userId, [text]);
+      const mentions = await mentionsIn(reader, creatorId, request.body.mentions, text);
       const row = await tenant.transaction(async (tx) => {
         const created = await tx.forumReply.create({
           data: {
@@ -2573,6 +2805,17 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
             ...(parentId === undefined ? {} : { parentId }),
           },
           select: REPLY_SELECT,
+        });
+        await tx.forumMention.createMany({
+          data: mentions.map((mention) => ({
+            creatorId,
+            topicId,
+            replyId: created.id,
+            userId: mention.userId,
+            authorId: userId,
+            label: mention.label,
+            createdAt: at,
+          })),
         });
         // Who answers follows the topic, unless they once chose not to (F-96 point 1).
         await followWhenWriting(tx, { creatorId, topicId, userId, at });
@@ -2598,6 +2841,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         reported: false,
         held: row.heldAt !== null,
         more: false,
+        mentions: mentions.map((mention) => mention.label),
       });
     },
   );

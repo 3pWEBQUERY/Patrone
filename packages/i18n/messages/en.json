@@ -4816,7 +4816,9 @@
       "forum_words_too_long": "An entry is too long. At most {max} characters.",
       "forum_words_not_a_word": "An entry has neither letters nor digits.",
       "forum_blocked": "The page has blocked you. You can still read, but no longer write.",
-      "forum_muted": "You are muted in the forum. You can still read."
+      "forum_muted": "You are muted in the forum. You can still read.",
+      "mention_unknown": "You can’t mention this person here. Choose them again from the list after «@».",
+      "mentions_too_many": "You’re mentioning too many people at once. Mention fewer."
     },
     "labelFilter": "Filter by label",
     "allLabels": "All labels",
@@ -5012,6 +5014,13 @@
       "foundMore": "More than {count} topics found.",
       "empty": "No topics with «{query}». Try other words.",
       "emptyArea": "No topics with «{query}» in «{name}». Try other words or «All topics»."
+    },
+    "mention": {
+      "hint": "Type «@» to mention someone.",
+      "list": "People to mention",
+      "team": "Team",
+      "none": "No one found with this name.",
+      "found": "{count, plural, =0 {No one found.} one {# person to mention found.} other {# people to mention found.}}"
     }
   },
   "follow": {
