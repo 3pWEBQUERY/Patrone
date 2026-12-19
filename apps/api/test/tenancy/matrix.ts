@@ -764,6 +764,17 @@ function channelProbes(): Readonly<Record<string, MatrixEntry>> {
           url: `${messages(world, creatorId)}/${world.a.channelMessageId}/thread`,
         })),
     };
+    // Whom to mention in A's channel (F-98): only for whoever may write there,
+    // and never A's members to anyone else, also from B's address.
+    entries[`${method} /v1/creators/:creatorId/channels/:channelId/mentions`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).flatMap((creatorId) => [
+          { method, url: `${base(world, creatorId)}/channels/${world.a.channelId}/mentions?q=` },
+          { method, url: `${base(world, creatorId)}/channels/${world.a.channelId}/mentions?q=a` },
+        ]),
+    };
     entries[`${method} /v1/creators/:creatorId/channels/live`] = {
       tenancy: 'creator',
       auth: 'public',

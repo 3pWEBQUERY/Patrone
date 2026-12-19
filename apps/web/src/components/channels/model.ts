@@ -53,6 +53,8 @@ export interface ChatMessageView {
   /** The reactions given, in a fixed order, with their count; never who gave them. */
   readonly reactions: readonly ReactionView[];
   readonly canReact: boolean;
+  /** The names its words mention with «@» (F-98); none once deleted. */
+  readonly mentions: readonly string[];
 }
 
 export interface ReactionView {
@@ -119,6 +121,27 @@ export const channelPaths = {
   studioChannel: (creatorId: string, channelId: string) =>
     `${page(creatorId)}/studio/channels/${encodeURIComponent(channelId)}`,
 } as const;
+
+// ── Addresses from the bell ──────────────────────────────────────────────
+
+const CHANNEL_ANCHOR = 'kanal-';
+const THREAD_ANCHOR = '-thread-';
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const ANCHOR = new RegExp(`^${CHANNEL_ANCHOR}(${UUID})(?:${THREAD_ANCHOR}(${UUID}))?$`);
+
+/** The anchor that opens a channel in «Kanäle», or a thread in it: #kanal-<id>[-thread-<id>]. */
+export function channelAnchor(channelId: string, threadId: string | null = null): string {
+  return `${CHANNEL_ANCHOR}${channelId}${threadId === null ? '' : `${THREAD_ANCHOR}${threadId}`}`;
+}
+
+/** The channel, and the thread, a location hash names; null for any other hash. */
+export function channelOfHash(
+  hash: string,
+): { readonly channelId: string; readonly threadId: string | null } | null {
+  const found = ANCHOR.exec(hash.replace(/^#/, ''));
+  if (found === null || found[1] === undefined) return null;
+  return { channelId: found[1], threadId: found[2] ?? null };
+}
 
 // ── The socket ───────────────────────────────────────────────────────────
 

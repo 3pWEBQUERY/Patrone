@@ -9,9 +9,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ChangeEvent,
   type ComponentProps,
   type KeyboardEvent,
   type RefObject,
+  type SyntheticEvent,
 } from 'react';
 import { callApi } from '../../auth/api';
 import { paragraphsOf } from '../page/model';
@@ -26,15 +28,31 @@ import {
 import styles from './Forum.module.css';
 
 /**
- * Mentions with «@» (F-96 point 4, FO-11): a text field that suggests
+ * Mentions with «@» (F-96 point 4, FO-11; in channels F-98): a text field that suggests
  * people while «@» and the start of a name are typed, and text that shows
  * the mentions it holds. Whom the suggestions name, and whether one may
  * mention there at all, the server decides; the field only keeps what was
  * chosen and sends the handles of those still in the text.
  */
 
-/** Where one writes: an answer to a topic, or a new topic in an area. */
-export type MentionWhere = { readonly topic: string } | { readonly forum: string };
+/** Where one writes: an answer to a topic, a new topic in an area, or a message in a channel. */
+export type MentionWhere =
+  { readonly topic: string } | { readonly forum: string } | { readonly channel: string };
+
+function keyOf(where: MentionWhere): string {
+  if ('topic' in where) return `topic:${where.topic}`;
+  if ('forum' in where) return `forum:${where.forum}`;
+  return `channel:${where.channel}`;
+}
+
+/** Whom to suggest, asked of the forum or of the channel. */
+function lookupPath(creatorId: string, key: string, typed: string): string {
+  const [kind = '', id = ''] = key.split(':');
+  if (kind === 'channel') {
+    return `/v1/creators/${creatorId}/channels/${id}/mentions?${new URLSearchParams({ q: typed }).toString()}`;
+  }
+  return forumPaths.mentions(creatorId, kind === 'topic' ? { topic: id } : { forum: id }, typed);
+}
 
 /** The people chosen so far, kept until sending. */
 export type Chosen = readonly MentionSuggestion[];
@@ -47,34 +65,43 @@ type FieldProps = Omit<
   'value' | 'onChange' | 'onKeyDown' | 'ref'
 >;
 
-export function MentionField({
-  creatorId,
-  where,
-  value,
-  onChange,
-  chosen,
-  onChoose,
-  fieldRef,
-  ...field
-}: FieldProps & {
+/** What the field and the list of suggestions need to keep the mentions. */
+interface MentionInput {
   creatorId: string;
   where: MentionWhere;
   value: string;
   onChange: (value: string) => void;
   chosen: Chosen;
   onChoose: (chosen: Chosen) => void;
-  fieldRef?: RefObject<HTMLTextAreaElement | null>;
-}) {
+  field: RefObject<HTMLTextAreaElement | null>;
+  /** Opens the list above the field, as where one writes at the foot of the page. */
+  above?: boolean;
+}
+
+/**
+ * The mentions of one text field: the props its textarea takes, and the
+ * list of suggestions to show below (or above) it. `onKeyDown` answers
+ * whether it took the key, so a field that sends with Enter leaves it be
+ * while a name is being chosen.
+ */
+export function useMentions({
+  creatorId,
+  where,
+  value,
+  onChange,
+  chosen,
+  onChoose,
+  field: own,
+  above = false,
+}: MentionInput) {
   const t = useTranslations('forum.mention');
-  const fallback = useRef<HTMLTextAreaElement | null>(null);
-  const own = fieldRef ?? fallback;
   const listId = useId();
   const [typing, setTyping] = useState<MentionTyping | null>(null);
   const [people, setPeople] = useState<readonly MentionSuggestion[] | null>(null);
   const [active, setActive] = useState(0);
   const asked = useRef(0);
   const caretAfter = useRef<number | null>(null);
-  const whereKey = 'topic' in where ? `topic:${where.topic}` : `forum:${where.forum}`;
+  const whereKey = keyOf(where);
 
   // Asks whom to suggest once typing rests; an older answer never wins.
   const typed = typing?.typed ?? null;
@@ -82,16 +109,13 @@ export function MentionField({
     if (typed === null) return;
     const call = ++asked.current;
     const timer = window.setTimeout(() => {
-      const scope = whereKey.startsWith('topic:')
-        ? { topic: whereKey.slice('topic:'.length) }
-        : { forum: whereKey.slice('forum:'.length) };
-      void callApi<{ people: MentionSuggestion[] }>(
-        forumPaths.mentions(creatorId, scope, typed),
-      ).then((result) => {
-        if (call !== asked.current) return;
-        setPeople(result.ok ? result.data.people : []);
-        setActive(0);
-      });
+      void callApi<{ people: MentionSuggestion[] }>(lookupPath(creatorId, whereKey, typed)).then(
+        (result) => {
+          if (call !== asked.current) return;
+          setPeople(result.ok ? result.data.people : []);
+          setActive(0);
+        },
+      );
     }, LOOKUP_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [creatorId, whereKey, typed]);
@@ -149,47 +173,54 @@ export function MentionField({
   const options = shown ? people : [];
   const optionId = (index: number) => `${listId}-${index}`;
 
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (!shown) return;
+  /** Takes the keys that move through the list and choose; true where it took one. */
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (!shown) return false;
     if (event.key === 'Escape') {
       event.preventDefault();
       close();
-      return;
+      return true;
     }
-    if (options.length === 0) return;
+    if (options.length === 0) return false;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       setActive((at) => (at + 1) % options.length);
-    } else if (event.key === 'ArrowUp') {
+      return true;
+    }
+    if (event.key === 'ArrowUp') {
       event.preventDefault();
       setActive((at) => (at - 1 + options.length) % options.length);
-    } else if (event.key === 'Enter' || event.key === 'Tab') {
+      return true;
+    }
+    if (event.key === 'Enter' || event.key === 'Tab') {
       const person = options[active];
-      if (person === undefined) return;
+      if (person === undefined) return false;
       event.preventDefault();
       choose(person);
+      return true;
     }
+    return false;
   }
 
-  return (
-    <div className={styles.mentionField}>
-      <TextAreaField
-        {...field}
-        ref={own}
-        value={value}
-        aria-autocomplete="list"
-        aria-controls={shown ? listId : undefined}
-        aria-activedescendant={shown && options.length > 0 ? optionId(active) : undefined}
-        onChange={(event) => {
-          onChange(event.target.value);
-          follow(event.target);
-        }}
-        onSelect={(event) => follow(event.currentTarget)}
-        onKeyDown={onKeyDown}
-        onBlur={close}
-      />
+  const fieldProps = {
+    'aria-autocomplete': 'list' as const,
+    'aria-controls': shown ? listId : undefined,
+    'aria-activedescendant': shown && options.length > 0 ? optionId(active) : undefined,
+    onChange: (event: ChangeEvent<HTMLTextAreaElement>) => {
+      onChange(event.target.value);
+      follow(event.target);
+    },
+    onSelect: (event: SyntheticEvent<HTMLTextAreaElement>) => follow(event.currentTarget),
+    onBlur: close,
+  };
+
+  const list = (
+    <>
       {shown && (
-        <div className={styles.mentionPop} data-forum-mentions>
+        <div
+          className={above ? `${styles.mentionPop} ${styles.mentionAbove}` : styles.mentionPop}
+          data-forum-mentions
+        >
           {options.length === 0 ? (
             <p className={styles.mentionNone}>{t('none')}</p>
           ) : (
@@ -219,6 +250,44 @@ export function MentionField({
       <p className="sr-only" role="status">
         {shown ? t('found', { count: options.length }) : ''}
       </p>
+    </>
+  );
+
+  return { fieldProps, onKeyDown, list };
+}
+
+export function MentionField({
+  creatorId,
+  where,
+  value,
+  onChange,
+  chosen,
+  onChoose,
+  fieldRef,
+  ...field
+}: FieldProps & {
+  creatorId: string;
+  where: MentionWhere;
+  value: string;
+  onChange: (value: string) => void;
+  chosen: Chosen;
+  onChoose: (chosen: Chosen) => void;
+  fieldRef?: RefObject<HTMLTextAreaElement | null>;
+}) {
+  const fallback = useRef<HTMLTextAreaElement | null>(null);
+  const own = fieldRef ?? fallback;
+  const mentions = useMentions({ creatorId, where, value, onChange, chosen, onChoose, field: own });
+
+  return (
+    <div className={styles.mentionField}>
+      <TextAreaField
+        {...field}
+        ref={own}
+        value={value}
+        {...mentions.fieldProps}
+        onKeyDown={(event) => void mentions.onKeyDown(event)}
+      />
+      {mentions.list}
     </div>
   );
 }

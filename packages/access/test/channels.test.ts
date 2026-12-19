@@ -310,3 +310,48 @@ describe('kept out of the channels with the forum (F-98 point 4)', () => {
     expect(found?.restraint).toBeNull();
   });
 });
+
+describe('whom the channels may mention (F-98, as FO-11)', () => {
+  it('suggests members, followers and who wrote in the channels, never the viewer or the team', async () => {
+    const page = await channelPage();
+    const named = async (userId: string, displayName: string) => {
+      await client.user.update({ where: { id: userId }, data: { displayName } });
+    };
+    await named(page.follower, 'Lea Follower');
+    await named(page.passMember, 'Lea Pass');
+    await named(page.stranger, 'Lea Fremd');
+    await named(page.owner, 'Lea Team');
+    const find = (viewer: Viewer) =>
+      access.channelMentionables(viewer, page.creatorId, { prefix: 'lea' }, 8);
+    expect((await find(user(page.follower))).map((one) => one.name)).toEqual(['Lea Pass']);
+    // Someone without a tier counts once they wrote in a channel as a fan.
+    const open = await page.channel({ read: 'public', write: 'followers' });
+    await page.tenant.chatMessage.create({
+      data: {
+        creatorId: page.creatorId,
+        channelId: open,
+        authorId: page.stranger,
+        asCreator: false,
+        body: 'Hallo',
+      },
+    });
+    expect((await find(user(page.follower))).map((one) => one.name)).toEqual([
+      'Lea Fremd',
+      'Lea Pass',
+    ]);
+    expect((await find(user(page.owner))).map((one) => one.name)).toEqual([
+      'Lea Follower',
+      'Lea Fremd',
+      'Lea Pass',
+    ]);
+    expect(await find(ANONYMOUS)).toEqual([]);
+    expect(
+      await access.channelMentionables(
+        user(page.follower),
+        page.creatorId,
+        { ids: [page.passMember, page.owner, page.follower] },
+        8,
+      ),
+    ).toEqual([{ id: page.passMember, name: 'Lea Pass' }]);
+  });
+});

@@ -25,9 +25,12 @@ import {
 } from 'react';
 import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
+import { Mentioned, useMentions, type Chosen } from '../forum/MentionField';
+import { mentionHandles } from '../forum/model';
 import { NameDialog } from '../page/Comments';
 import {
   withChannelMessage,
+  channelOfHash,
   channelPaths,
   isChannelError,
   shownChannel,
@@ -246,8 +249,42 @@ export function ChannelBoard({
   );
   useChannelsLive(creatorId, view !== null, onFrame);
 
+  // A link from the bell names the channel, and the thread, in the hash (F-98).
+  const shown = useRef({ channelId, threadOf });
+  useEffect(() => {
+    shown.current = { channelId, threadOf };
+  }, [channelId, threadOf]);
+  useEffect(() => {
+    const read = () => {
+      const found = channelOfHash(window.location.hash);
+      if (found === null) return;
+      if (found.channelId !== shown.current.channelId) {
+        setWanted(found.channelId);
+        setMessages(null);
+      }
+      if (found.threadId !== shown.current.threadOf) {
+        setThread(null);
+        setThreadOf(found.threadId);
+      }
+    };
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
+
+  /** Chosen by hand: the bell's hash goes, so its link opens the place again next time. */
+  function leaveHash() {
+    if (channelOfHash(window.location.hash) === null) return;
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${window.location.search}`,
+    );
+  }
+
   function choose(id: string) {
     if (id === channelId) return;
+    leaveHash();
     setWanted(id);
     setMessages(null);
     setThreadOf(null);
@@ -255,6 +292,7 @@ export function ChannelBoard({
   }
 
   function openThread(messageId: string | null) {
+    leaveHash();
     setThread(null);
     setThreadOf(messageId);
   }
@@ -755,7 +793,9 @@ function MessageItem({
           }}
         />
       ) : (
-        <p className={styles.body}>{message.body}</p>
+        <p className={styles.body}>
+          <Mentioned text={message.body ?? ''} names={message.mentions} />
+        </p>
       )}
       {problem !== null && (
         <p className={styles.error} role="alert">
@@ -1102,10 +1142,24 @@ function Writing({
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState('');
+  const [chosen, setChosen] = useState<Chosen>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [naming, setNaming] = useState(false);
   const csrfToken = place.csrfToken;
+  const mentions = useMentions({
+    creatorId: place.creatorId,
+    where: { channel: channel.id },
+    value: text,
+    onChange: (value) => {
+      setText(value);
+      setProblem(null);
+    },
+    chosen,
+    onChoose: setChosen,
+    field,
+    above: true,
+  });
 
   if (channel.write !== null) return <Refusal refusal={channel.write} place={place} kind="write" />;
   if (me.restraint !== null && !me.team) return <RestraintNote restraint={me.restraint} />;
@@ -1127,7 +1181,11 @@ function Writing({
     setBusy(true);
     const result = await callApi<ChatMessageView>(
       channelPaths.messages(place.creatorId, channel.id),
-      { method: 'POST', csrfToken, body: { body: text, parentId } },
+      {
+        method: 'POST',
+        csrfToken,
+        body: { body: text, parentId, mentions: mentionHandles(text, chosen) },
+      },
     );
     setBusy(false);
     if (!result.ok) {
@@ -1139,12 +1197,15 @@ function Writing({
       return;
     }
     setText('');
+    setChosen([]);
     setProblem(null);
     onSent(result.data);
     field.current?.focus();
   }
 
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // While a name is being chosen, Enter takes it and sends nothing.
+    if (mentions.onKeyDown(event)) return;
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     void send();
@@ -1173,13 +1234,14 @@ function Writing({
           placeholder={label}
           value={text}
           aria-invalid={problem === null ? undefined : true}
-          aria-describedby={`${id}-count${problem === null ? '' : ` ${id}-error`}`}
-          onChange={(event) => {
-            setText(event.target.value);
-            setProblem(null);
-          }}
+          aria-describedby={`${id}-count ${id}-hint${problem === null ? '' : ` ${id}-error`}`}
+          {...mentions.fieldProps}
           onKeyDown={onKey}
         />
+        {mentions.list}
+        <span id={`${id}-hint`} className="sr-only">
+          {t('mentionHint')}
+        </span>
         <span className={styles.composerFoot}>
           <span
             id={`${id}-count`}

@@ -247,6 +247,7 @@ interface Message {
   canReply: boolean;
   reactions: { reaction: string; count: number; mine: boolean }[];
   canReact: boolean;
+  mentions: string[];
 }
 
 async function channel(
@@ -909,6 +910,319 @@ describe('reactions (C-2, F-98 point 3)', () => {
     await ok(lina.who, 'PUT', url, undefined, quick);
     const response = await refused(lina.who, 'DELETE', url, undefined, 429, 'rate_limited', quick);
     expect(Number(response.headers['retry-after'])).toBeGreaterThan(0);
+  });
+});
+
+describe('mentions with «@» (F-98, as in the forum)', () => {
+  interface Suggestion {
+    handle: string;
+    name: string;
+    team: boolean;
+  }
+  const mentionsUrl = (page: Page, channelId: string, typed: string) =>
+    `${page.base}/channels/${channelId}/mentions?q=${encodeURIComponent(typed)}`;
+  const suggest = async (who: Identity, page: Page, channelId: string, typed: string) =>
+    (await ok<{ people: Suggestion[] }>(who, 'GET', mentionsUrl(page, channelId, typed))).people;
+  const handleOf = async (who: Identity, page: Page, channelId: string, name: string) => {
+    const found = (await suggest(who, page, channelId, name)).find(
+      (person) => person.name === name,
+    );
+    if (found === undefined) throw new Error(`${name} is not suggested`);
+    return found.handle;
+  };
+  const pageNameOf = async (page: Page) =>
+    (
+      await client.page.findUniqueOrThrow({
+        where: { creatorId: page.creatorId },
+        select: { name: true },
+      })
+    ).name;
+
+  it('suggests members, followers, writers and the team to whoever may write there', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public', write: 'public' });
+    const pageName = await pageNameOf(page);
+    const anna = await member(page, 'Anna Muster');
+    const ben = await follower(page, 'Ben Keller');
+    const stranger = await fan('Anna Fremd');
+
+    // By the start of a word of the name; never the one who asks.
+    expect((await suggest(ben.who, page, open.id, 'ann')).map((p) => p.name)).toEqual([
+      'Anna Muster',
+    ]);
+    expect(await suggest(anna.who, page, open.id, 'anna')).toEqual([]);
+    // Nothing typed yet: the team alone, under the page's name.
+    expect(await suggest(ben.who, page, open.id, '')).toEqual([
+      { handle: 'team', name: pageName, team: true },
+    ]);
+    // The team finds the fans, but not itself.
+    expect((await suggest(page.who, page, open.id, '')).some((person) => person.team)).toBe(false);
+    expect((await suggest(page.who, page, open.id, 'ben')).map((p) => p.name)).toEqual([
+      'Ben Keller',
+    ]);
+    // Who wrote in the page's channels as a fan is found once they wrote.
+    expect((await suggest(ben.who, page, open.id, 'anna f')).map((p) => p.name)).toEqual([]);
+    await write(stranger.who, page, open.id, 'Hallo');
+    expect((await suggest(ben.who, page, open.id, 'anna f')).map((p) => p.name)).toEqual([
+      'Anna Fremd',
+    ]);
+    // A handle is new each time and never the person's id.
+    const first = await handleOf(ben.who, page, open.id, 'Anna Muster');
+    const second = await handleOf(ben.who, page, open.id, 'Anna Muster');
+    expect(first).not.toBe(second);
+    expect(first).not.toContain(anna.userId);
+
+    // Only whoever may write there looks up whom to mention.
+    const closed = await channel(page, { read: 'public', write: 'members' }, 'Mitglieder');
+    await refused(ben.who, 'GET', mentionsUrl(page, closed.id, 'a'), undefined, 403, 'no_access');
+    await refused(
+      ANONYMOUS,
+      'GET',
+      mentionsUrl(page, open.id, 'a'),
+      undefined,
+      401,
+      'unauthenticated',
+    );
+    await refused(ben.who, 'GET', mentionsUrl(page, unique('x'), 'a'), undefined, 404, 'not_found');
+    const tenant = db.forCreator(page.creatorId);
+    await muteInForum(tenant, {
+      userId: ben.userId,
+      mutedBy: page.ownerId,
+      until: new Date(Date.now() + 24 * 60 * MINUTE),
+      at: new Date(),
+    });
+    await refused(ben.who, 'GET', mentionsUrl(page, open.id, 'a'), undefined, 403, 'channel_muted');
+  });
+
+  it('keeps whom a message mentions, where its words name them, and no more', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const pageName = await pageNameOf(page);
+    const anna = await member(page, 'Anna Muster');
+    await member(page, 'Dora Blau');
+    const ben = await follower(page, 'Ben Keller');
+    const annaHandle = await handleOf(ben.who, page, open.id, 'Anna Muster');
+    const doraHandle = await handleOf(ben.who, page, open.id, 'Dora Blau');
+
+    // Dora is chosen, but not in the words: she is left out.
+    const said = await ok<Message>(ben.who, 'POST', messages(page, open.id), {
+      body: `Hallo @Anna Muster und @${pageName}, was meint ihr?`,
+      mentions: [annaHandle, 'team', doraHandle, annaHandle],
+    });
+    expect([...said.mentions].sort()).toEqual(['Anna Muster', pageName].sort());
+    const rows = await client.chatMention.findMany({
+      where: { messageId: said.id },
+      select: { userId: true, authorId: true, label: true, channelId: true },
+    });
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { userId: anna.userId, authorId: ben.userId, label: 'Anna Muster', channelId: open.id },
+        { userId: null, authorId: ben.userId, label: pageName, channelId: open.id },
+      ]),
+    );
+    expect(rows).toHaveLength(2);
+    const listed = await ok<{ messages: Message[] }>(ANONYMOUS, 'GET', messages(page, open.id));
+    expect([...(listed.messages[0]?.mentions ?? [])].sort()).toEqual(
+      ['Anna Muster', pageName].sort(),
+    );
+
+    // An answer mentions too; the team mentions a fan, never itself.
+    const benHandle = await handleOf(page.who, page, open.id, 'Ben Keller');
+    const answer = await ok<Message>(page.who, 'POST', messages(page, open.id), {
+      body: `@${pageName} hier, @Ben Keller schau mal`,
+      parentId: said.id,
+      mentions: ['team', benHandle],
+    });
+    expect(answer.mentions).toEqual(['Ben Keller']);
+
+    // An edit changes nobody it mentions.
+    const edited = await ok<Message>(ben.who, 'PUT', `${messages(page, open.id)}/${said.id}`, {
+      body: 'Hallo zusammen',
+    });
+    expect([...edited.mentions].sort()).toEqual(['Anna Muster', pageName].sort());
+    // Deleted, it shows none.
+    await ok(page.who, 'DELETE', `${messages(page, open.id)}/${answer.id}`);
+    const thread = await ok<{ head: Message; replies: Message[] }>(
+      ANONYMOUS,
+      'GET',
+      `${messages(page, open.id)}/${said.id}/thread`,
+    );
+    expect(thread.replies).toEqual([]);
+
+    // A handle from another page, or a made-up one, does not open here.
+    const other = await creator();
+    const there = await channel(other);
+    await member(other, 'Anna Muster');
+    const foreign = await handleOf(other.who, other, there.id, 'Anna Muster');
+    await refused(
+      ben.who,
+      'POST',
+      messages(page, open.id),
+      { body: '@Anna Muster', mentions: [foreign] },
+      422,
+      'mention_unknown',
+    );
+    await refused(
+      ben.who,
+      'POST',
+      messages(page, open.id),
+      { body: '@Anna Muster', mentions: ['nicht-echt'] },
+      422,
+      'mention_unknown',
+    );
+    // At most so many in one message.
+    const many = await Promise.all(
+      Array.from({ length: 11 }, (_, index) => member(page, `Leute ${index} Muster`)),
+    );
+    const handles = await Promise.all(
+      many.map((_, index) => handleOf(ben.who, page, open.id, `Leute ${index} Muster`)),
+    );
+    await refused(
+      ben.who,
+      'POST',
+      messages(page, open.id),
+      { body: 'Alle', mentions: handles },
+      422,
+      'mentions_too_many',
+    );
+  });
+});
+
+interface BellItem {
+  id: string;
+  kind: string;
+  read: boolean;
+  creatorId: string;
+  mention: { authorName: string | null; asCreator: boolean; team: boolean } | null;
+  channel: { id: string; name: string } | null;
+  threadId: string | null;
+}
+
+describe('the bell for channels (F-98)', () => {
+  const bell = async (who: Identity, kinds = ['channel_mention', 'channel_reply']) => {
+    const view = await ok<{ unread: number; items: BellItem[] }>(who, 'GET', '/v1/me/bell');
+    return view.items.filter((item) => kinds.includes(item.kind));
+  };
+  const handleOf = async (who: Identity, page: Page, channelId: string, name: string) => {
+    const found = (
+      await ok<{ people: { handle: string; name: string }[] }>(
+        who,
+        'GET',
+        `${page.base}/channels/${channelId}/mentions?q=${encodeURIComponent(name.slice(0, 4))}`,
+      )
+    ).people.find((person) => person.name === name);
+    if (found === undefined) throw new Error(`${name} is not suggested`);
+    return found.handle;
+  };
+
+  it('rings for whom a message names, the team as everyone on it, until the channel is open', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const anna = await member(page, 'Anna Muster');
+    const ben = await follower(page, 'Ben Keller');
+    const pageName = (
+      await client.page.findUniqueOrThrow({
+        where: { creatorId: page.creatorId },
+        select: { name: true },
+      })
+    ).name;
+    const annaHandle = await handleOf(ben.who, page, open.id, 'Anna Muster');
+    const said = await ok<Message>(ben.who, 'POST', messages(page, open.id), {
+      body: `@Anna Muster und @${pageName}`,
+      mentions: [annaHandle, 'team'],
+    });
+    const forAnna = await bell(anna.who);
+    expect(forAnna).toEqual([
+      expect.objectContaining({
+        kind: 'channel_mention',
+        read: false,
+        creatorId: page.creatorId,
+        mention: { authorName: 'Ben Keller', asCreator: false, team: false, replyId: null },
+        channel: { id: open.id, name: 'Allgemein' },
+        threadId: null,
+      }),
+    ]);
+    expect(await bell(page.who)).toEqual([
+      expect.objectContaining({
+        kind: 'channel_mention',
+        mention: expect.objectContaining({ team: true }),
+      }),
+    ]);
+    // Who wrote hears nothing of it.
+    expect(await bell(ben.who)).toEqual([]);
+    // Opening the channel reads it.
+    await ok(anna.who, 'PUT', `${page.base}/channels/${open.id}/read`);
+    expect((await bell(anna.who)).map((item) => item.read)).toEqual([true]);
+    expect((await bell(page.who)).map((item) => item.read)).toEqual([false]);
+    expect(said.mentions).toHaveLength(2);
+  });
+
+  it('rings for everyone who wrote in a thread when it gets an answer, until it is open', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah');
+    const mira = await follower(page, 'Mira');
+    const head = await write(lina.who, page, open.id, 'Wer kommt?');
+    tick();
+    const noahs = await write(noah.who, page, open.id, 'Ich', head.id);
+    expect(await bell(lina.who)).toEqual([
+      expect.objectContaining({
+        kind: 'channel_reply',
+        read: false,
+        channel: { id: open.id, name: 'Allgemein' },
+        threadId: head.id,
+      }),
+    ]);
+    // Noah wrote the answer: nothing for him; Mira did not write: nothing for her.
+    expect(await bell(noah.who)).toEqual([]);
+    expect(await bell(mira.who)).toEqual([]);
+    tick();
+    await write(page.who, page, open.id, 'Wir auch', head.id);
+    expect((await bell(noah.who)).map((item) => item.threadId)).toEqual([head.id]);
+    // One row per thread, which comes up again.
+    expect(await bell(lina.who)).toHaveLength(1);
+    // Opening the channel leaves the thread unread; opening the thread reads it.
+    await ok(lina.who, 'PUT', `${page.base}/channels/${open.id}/read`);
+    expect((await bell(lina.who)).map((item) => item.read)).toEqual([false]);
+    await ok(lina.who, 'GET', `${messages(page, open.id)}/${head.id}/thread`);
+    expect((await bell(lina.who)).map((item) => item.read)).toEqual([true]);
+    tick();
+    await write(mira.who, page, open.id, 'Und ich', head.id);
+    expect((await bell(lina.who)).map((item) => item.read)).toEqual([false]);
+    // A deleted answer no longer counts as written in the thread.
+    await ok(noah.who, 'GET', `${messages(page, open.id)}/${head.id}/thread`);
+    await ok(noah.who, 'DELETE', `${messages(page, open.id)}/${noahs.id}`);
+    tick();
+    await write(lina.who, page, open.id, 'Super', head.id);
+    expect((await bell(noah.who)).map((item) => item.read)).toEqual([true]);
+    expect((await bell(mira.who)).map((item) => item.read)).toEqual([false]);
+  });
+
+  it('shows only what the person may still read, and no mention of a deleted message', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const anna = await follower(page, 'Anna Muster');
+    const ben = await follower(page, 'Ben Keller');
+    const annaHandle = await handleOf(ben.who, page, open.id, 'Anna Muster');
+    const said = await ok<Message>(ben.who, 'POST', messages(page, open.id), {
+      body: '@Anna Muster schau',
+      mentions: [annaHandle],
+    });
+    expect(await bell(anna.who)).toHaveLength(1);
+    // The channel is for members now: the row drops out, and back once open again.
+    const access = (read: Audience) => ({
+      name: 'Allgemein',
+      description: '',
+      access: { read: gate(read), write: gate(read === 'public' ? 'followers' : read) },
+    });
+    await ok(page.who, 'PUT', `${page.base}/studio/channels/${open.id}`, access('members'));
+    expect(await bell(anna.who)).toEqual([]);
+    await ok(page.who, 'PUT', `${page.base}/studio/channels/${open.id}`, access('public'));
+    expect(await bell(anna.who)).toHaveLength(1);
+    // Deleted, the mention drops out.
+    await ok(ben.who, 'DELETE', `${messages(page, open.id)}/${said.id}`);
+    expect(await bell(anna.who)).toEqual([]);
   });
 });
 

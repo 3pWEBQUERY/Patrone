@@ -1773,3 +1773,84 @@ F-98 ist von Alexander beantwortet. Diese kleineren Festlegungen hat Claude getr
 
   `pnpm format:check` ist sauber.
 - Alle Browser-Tests in Chromium bei 390 und 1440 px, weil Forum, Postfach, Seite und Studio mitgeändert sind: 352 von 352 grün (23.7 Minuten).
+
+## Teil 7b-1 und 7b-2: Reaktionen, Erwähnungen und Glocke in Kanälen (19.12.2026)
+
+Gebaut nach F-98 Punkt 3 und den Antworten zu Reaktionen, Erwähnungen und Glocke. Teil 7b-3 (bis 4 Bilder je Nachricht) folgt; der Bericht wird dann ergänzt. Bilder für Kanäle gibt es nicht. Wie in 7a folgt das Aussehen dem Forum.
+
+### Gebaut
+
+- **Reaktionen (7b-1, Commit `ff9c915`):**
+  - Sechs feste Emojis: Daumen hoch, Herz, Lachen, Staunen, Traurig, Feuer (`CHANNEL_REACTIONS` in `packages/domain`).
+  - Tabelle `channel_reactions` (Migration `20261219200000_kanaele_reaktionen`): je Person, Nachricht und Emoji höchstens eine Zeile; ein Trigger lässt nur Reaktionen auf stehende Nachrichten im selben Kanal zu.
+  - API: `PUT` und `DELETE …/messages/:messageId/reactions/:reaction`. Wer schreiben darf, reagiert. Auf gelöschte Nachrichten nicht (409 `message_deleted`). Höchstens `CHANNEL_REACTIONS_PER_USER_PER_MINUTE` (Startwert 60, in `.env.example`).
+  - Jede Nachricht zeigt die Zahl je Emoji und welche eigene ist, nie wer reagiert hat.
+  - Web: «Reagieren» öffnet die Gruppe «Reaktion wählen» mit sechs Knöpfen; Escape schliesst sie und gibt den Fokus zurück. Ein Druck auf die eigene Reaktion nimmt sie zurück. Live über den WebSocket, wie neue Nachrichten.
+- **Erwähnungen mit «@» (7b-2):**
+  - Die Logik des Forums ist jetzt gemeinsam (`apps/api/src/mentions.ts`): Vorschläge mit versiegelten Kennungen statt Konto-IDs, das Team als ein Eintrag unter dem Namen der Seite, gespeichert wird nur, wer im Text mit «@» und Namen steht. Das Forum nutzt sie unverändert (Schlüssel `forum-mention`), die Kanäle mit eigenem Schlüssel (`channel-mention`): Kennungen aus dem Forum oder von einer anderen Seite öffnen sich in den Kanälen nicht.
+  - Vorschläge: `GET …/channels/:channelId/mentions?q=`, nur für wer im Kanal schreiben darf (Sperre und Stummschalten gelten). Vorgeschlagen werden Mitglieder und Follower der Seite und wer in ihren Kanälen als Fan geschrieben hat (`channelMentionables` in der einen Zugriffsprüfung). Ohne Eingabe nur das Team. Dieselbe Grenze pro Stunde wie im Forum, gemeinsam gezählt.
+  - Tabelle `channel_mentions` (Migration `20261219210100_kanaele_erwaehnungen`): Person oder Team, wer erwähnt hat, der Name wie geschrieben. Ein Trigger lässt nur Erwähnungen in stehenden Nachrichten derselben Person zu und verbietet Änderungen.
+  - Jede Nachricht trägt `mentions` mit den Namen; das Web setzt sie fett. Gelöscht zeigt sie keine.
+  - Web: Das Feld des Forums ist zu einem Hook (`useMentions`) geworden, den Forum und Kanäle teilen. In Kanälen öffnet die Liste nach oben, weil das Feld unten steht. Solange die Liste offen ist, wählt Enter den Namen und sendet nicht.
+- **Glocke für Kanäle (7b-2):**
+  - Zwei neue Arten (Migration `20261219210000_kanaele_glocke_werte`): «{Name} hat dich in #Kanal erwähnt» (das Team: «… hat {Seite} in #Kanal erwähnt») und «Neue Antworten in einem Thread in #Kanal» für alle, die im Thread geschrieben haben, ausser der Person, die gerade antwortet. Eine Zeile je Thread, die bei jeder Antwort wieder ungelesen wird. Gelöschte Nachrichten zählen nicht als geschrieben.
+  - Beim Anzeigen fragt die Glocke über `channelRights` erneut, ob die Person den Kanal lesen darf. Erwähnungen in gelöschten Nachrichten fallen weg.
+  - Gelesen: Den Kanal öffnen liest die Erwähnungen im Kanal selbst, den Thread öffnen liest die Antworten und Erwähnungen darin.
+  - Die Zeile führt zu `/kanaele#kanal-<id>` oder `#kanal-<id>-thread-<id>`. Die Seite liest den Anker beim Laden und bei jeder Änderung. Wählt man danach von Hand einen Kanal oder Thread, verschwindet der Anker, damit dieselbe Zeile wieder funktioniert.
+  - Keine E-Mails für Kanäle (F-98).
+- **Konto löschen:** Erwähnungen der Person, und die sie in eigenen Nachrichten als Fan geschrieben hat, gehen mit, ebenso die Zeilen der Glocke dazu. Reaktionen gehen mit. Im Export stehen die eigenen Reaktionen; Erwähnungen nicht, wie im Forum.
+
+### Entscheide in diesem Teil
+
+Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen:
+- Wer schreiben darf, darf reagieren. Auf eigene Nachrichten und auf Antworten im Thread auch.
+- Keine Reaktionen auf gelöschte Nachrichten.
+- Gezeigt wird nur die Zahl, nie wer reagiert hat.
+- Grenze von 60 Reaktionen pro Minute als Einstellung.
+- Erwähnbar sind in Kanälen Mitglieder, Follower und wer in den Kanälen der Seite geschrieben hat, also wie im Forum, nur mit den Kanälen statt dem Forum.
+- Erwähnungen gelten beim Schreiben. Bearbeiten ändert keine und fügt keine hinzu, wie im Forum.
+- Hat jemand den Kanal offen, wenn die Erwähnung kommt, ist sie sofort gelesen: Die Glocke meldet nur, was man nicht schon sieht.
+- Der Anker der Glocke steht in der Adresse (`#kanal-…-thread-…`).
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **7b-3:** bis 4 Bilder je Nachricht, geprüft wie im Forum.
+- **7c:** Moderation in den Kanälen (siehe Teil 7a).
+
+### Fehler beim Bauen gefunden
+
+- Im Browser-Test meldete die Glocke nichts, weil Ruth den Kanal offen hatte. Das ist gewollt (siehe Entscheide); der Test schickt sie jetzt vorher in einen anderen Kanal und prüft den Punkt für Neues.
+- Beim Bauen fiel auf: Ein Anker, der in der Adresse stehen blieb, hätte dieselbe Zeile der Glocke ein zweites Mal wirkungslos gemacht. Der Anker verschwindet jetzt bei jeder Wahl von Hand.
+
+### Fotos
+
+`docs/berichte/bilder/31-studio/`, je bei 390 und 1440 px, alle neu aufgenommen:
+- `kanaele-studio-…`: wie bisher, jetzt mit Reaktionen und einer Erwähnung.
+- `kanaele-erwaehnen-…` (neu): Vorschlag «Ruth» nach «@Ru» im Studio, die Liste öffnet nach oben.
+- `kanaele-fan-…`: offene Reaktionswahl, «@Ruth» fett.
+- `kanaele-gesperrt-…`: unverändert im Aufbau.
+
+### Tests
+
+- `db`: `test/chat.test.ts` mit «mentions (C-2, F-98)» (3 Tests: speichern, Trigger, nur stehende eigene Nachrichten) und «the bell for channels (F-98)» (4 Tests: Erwähnung und Team, Antworten im Thread, gelesen beim Öffnen von Kanal und Thread, gelöschte Nachrichten); der Test zum Löschen eines Kontos prüft jetzt auch Erwähnungen und Glocke. `test/forum.test.ts` an `place` angepasst.
+- `access`: `test/channels.test.ts`, neuer Test «whom the channels may mention».
+- `api`: `test/channels.test.ts`, 31 von 31, davon neu 7 zu Reaktionen und 5 zu Erwähnungen und Glocke (Vorschläge mit Rechten und Stummschalten, gespeicherte Erwähnungen, fremde und erfundene Kennungen, höchstens 10, Glocke mit Team, Thread, Gelesen und erneuter Zugriffsprüfung). `test/forum.test.ts` nach dem Umbau auf `mentions.ts` 46 von 46.
+- Mandantenmatrix: die Routen der Reaktionen und der Vorschläge gegen Seite A und B; 493 von 493.
+- `web`: `bell/model.test.ts` (Link zu Kanal und Thread), `channels/model.test.ts` (Anker lesen und schreiben, andere Anker abgewiesen).
+- Browser bei 390 und 1440 px mit axe:
+  - `e2e/kanaele.spec.ts`, 2 von 2: Reaktionen wählen, zählen, zurücknehmen, Escape; «@Ru» im Studio, Enter wählt «Ruth», die Nachricht zeigt «@Ruth» fett; Ruths Glocke meldet die Erwähnung und führt in den Kanal; eine Antwort im Thread meldet sich bei Ruth, die Zeile öffnet den Thread.
+  - `e2e/glocke.spec.ts` 4 von 4, `e2e/forum.spec.ts` und `e2e/forum-mail.spec.ts` 18 von 18 (das Feld für «@» im Forum ist umgebaut).
+- Voller Lauf `lint typecheck test`: 41 von 42 Aufgaben grün; `@aera/api#lint` fand einen ungenutzten Import in `forum.ts` aus dem Umbau. Entfernt, danach `eslint` und `tsc` für `apps/api` sauber. Tests im vollen Lauf:
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 764 |
+  | api | 1359 |
+  | worker | 339 |
+  | domain | 725 |
+  | access | 131 |
+  | config | 85 |
+  | web | 586 |
+
+  `pnpm format:check` ist sauber.
+- Nicht gelaufen: alle Browser-Tests aller Bereiche. Gelaufen sind die der geänderten Bereiche (Kanäle, Glocke, Forum).

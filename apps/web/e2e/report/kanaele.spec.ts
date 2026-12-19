@@ -9,7 +9,8 @@ import { photoFolder } from './prototypes';
 /**
  * Photos for docs/berichte/31-studio.md, part 7a (F-98): the studio's tab
  * «Kanäle» with a thread open, the tab «Kanäle» on the page for a member,
- * and a channel locked for them, at 390 and 1440 px. There is no image of
+ * and a channel locked for them, at 390 and 1440 px; part 7b adds the
+ * reactions, a mention in bold and the suggestions after «@». There is no image of
  * the channels; the forum's look is the model. Run with
  * `pnpm --filter @aera/web report:photos kanaele`.
  */
@@ -103,6 +104,26 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
   await write(page, team, 'Wir sind dran. Mehr dazu Ende Januar.', question);
   await write(fan.page, fanHeaders, 'Super, danke!', question);
   await write(fan.page, fanHeaders, 'Ich bringe dann meine Schwester mit.');
+  // A mention (part 7b): the team names Ruth with «@».
+  const suggested = await page.request.get(
+    `/v1/creators/${id}/channels/${channels.Allgemein}/mentions?q=Ruth`,
+  );
+  expect(suggested.status(), 'mentions').toBe(200);
+  const ruth = (
+    (await suggested.json()) as { people: { handle: string; name: string }[] }
+  ).people.find((person) => person.name === 'Ruth');
+  expect(ruth, 'Ruth suggested').toBeDefined();
+  const mentioned = await page.request.post(
+    `/v1/creators/${id}/channels/${channels.Allgemein}/messages`,
+    {
+      headers: team,
+      data: {
+        body: '@Ruth Schön! Für Begleitungen gibt es Tickets im Shop.',
+        mentions: [ruth?.handle],
+      },
+    },
+  );
+  expect(mentioned.status(), 'mention').toBe(201);
   // Reactions (part 7b): the fan's on the welcome, the team's on the question.
   const react = async (
     who: typeof page,
@@ -135,6 +156,26 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
   await page.waitForTimeout(400);
   await page.screenshot({
     path: `${out}kanaele-studio-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+
+  // The suggestions after «@» in the studio's composer.
+  await page
+    .getByRole('region', { name: 'Thread' })
+    .getByRole('button', { name: 'Thread schliessen' })
+    .click();
+  const field = page.getByRole('textbox', { name: 'Nachricht an Allgemein', exact: true });
+  await field.click();
+  await field.pressSequentially('Danke @Ru');
+  await expect(
+    page.locator('[data-forum-mentions]').getByRole('option', { name: 'Ruth' }),
+  ).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}kanaele-erwaehnen-${width}-aera.jpg`,
     type: 'jpeg',
     quality: 80,
     fullPage: true,

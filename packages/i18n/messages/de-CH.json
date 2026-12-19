@@ -5137,7 +5137,7 @@
     "title": "Mitteilungen",
     "markAll": "Alle als gelesen markieren",
     "empty": "Noch nichts Neues.",
-    "emptyHint": "Hier erscheinen Antworten in Themen, denen du folgst, Erwähnungen, neue Beiträge und Nachrichten der Seiten.",
+    "emptyHint": "Hier erscheinen Antworten in Themen, denen du folgst, Erwähnungen, Antworten in Threads, in denen du geschrieben hast, neue Beiträge und Nachrichten der Seiten.",
     "error": "Die Mitteilungen konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
     "unread": "Neu",
@@ -5150,7 +5150,10 @@
     "someone": "Jemand",
     "newPost": "Neuer Beitrag: «{title}»",
     "broadcast": "{page} hat dir eine Nachricht geschickt",
-    "inboxAnswer": "{page} hat dir im Postfach geantwortet"
+    "inboxAnswer": "{page} hat dir im Postfach geantwortet",
+    "channelMentionYou": "{author} hat dich in #{channel} erwähnt",
+    "channelMentionTeam": "{author} hat {page} in #{channel} erwähnt",
+    "channelReply": "Neue Antworten in einem Thread in #{channel}"
   },
   "channels": {
     "list": "Kanäle",
@@ -5187,7 +5190,8 @@
       "label": "Nachricht an {name}",
       "threadLabel": "Antwort im Thread",
       "send": "Senden",
-      "count": "{length} von {max} Zeichen"
+      "count": "{length} von {max} Zeichen",
+      "mentionHint": "Mit «@» erwähnst du jemanden."
     },
     "message": {
       "creator": "Creator",

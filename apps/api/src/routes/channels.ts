@@ -3,13 +3,23 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { WebSocket } from '@fastify/websocket';
 import type { ApiConfig } from '@aera/config';
-import { isUuid, type Database, type TenantDb } from '@aera/db';
+import {
+  isUuid,
+  markChannelBellRead,
+  ringForChannelMentions,
+  ringForThreadAnswer,
+  type Database,
+  type TenantDb,
+} from '@aera/db';
 import {
   CHANNEL_DESCRIPTION_MAX_LENGTH,
   CHANNEL_NAME_MAX_LENGTH,
   CHANNEL_REACTIONS,
   CHANNELS_MAX,
   FORUM_AUDIENCES,
+  FORUM_MENTIONS_MAX,
+  MENTION_QUERY_MAX_LENGTH,
+  MENTION_SUGGESTIONS_MAX,
   MESSAGE_MAX_LENGTH,
   MESSAGES_PAGE_SIZE,
   THREAD_PAGE_SIZE,
@@ -25,6 +35,8 @@ import {
   normalizeMessage,
   reactionCounts,
   showsDeleted,
+  singleLine,
+  TEAM_MENTION,
   type ChannelAccess,
   type ChannelReaction,
   type ReactionCount,
@@ -32,11 +44,18 @@ import {
   type Viewer,
 } from '@aera/domain';
 import { viewerFor, type AccessResult, type ChannelRights } from '@aera/access';
-import type { Limiter } from '../auth/limiter.js';
+import { withinLimit, type Limiter } from '../auth/limiter.js';
 import { isPlatformOrigin, sessionStillActive, viewerOf } from '../auth/session.js';
 import { ApiError, TooManyAttemptsError } from '../errors.js';
 import type { ChannelChanged, ChannelEvents } from '../channel-events.js';
 import { followLive } from '../inbox-follow.js';
+import {
+  createMentionHandles,
+  mentionHandles,
+  mentionsIn,
+  nameStartsWith,
+  type FoundMention,
+} from '../mentions.js';
 import { notFound } from '../page-view.js';
 import { requireSwitchOn } from '../switches.js';
 
@@ -59,6 +78,13 @@ import { requireSwitchOn } from '../switches.js';
  * - Whoever may write gives a message any of six reactions, each once
  *   (part 7b, F-98 point 3). A message shows how many it got and which are
  *   one's own, never who gave them.
+ * - Whoever writes mentions people with «@» as in the forum (part 7b,
+ *   F-98): members and followers of the page and whoever wrote in its
+ *   channels as a fan, or the team under the page's name. A message keeps
+ *   whom it mentions when it is written; an edit changes none of them.
+ * - The bell (F-98): a mention rings for whom it names, an answer in a
+ *   thread for everyone who wrote in it. Opening the channel, or the
+ *   thread, makes them read. No e-mails for channels.
  * - A socket tells an open page which message changed, as it happens; the
  *   page reads it again through the access check. Only ids go over it.
  */
@@ -176,6 +202,8 @@ const messageView = z.object({
   ),
   /** Whoever may write in the channel reacts to a message that is not deleted. */
   canReact: z.boolean(),
+  /** The names its words mention with «@»; none once deleted. */
+  mentions: z.array(z.string()),
 });
 
 const messagesView = z.object({
@@ -194,6 +222,25 @@ const threadView = z.object({
 const newMessage = z.object({
   body: z.string().max(MESSAGE_MAX_LENGTH * 4),
   parentId: z.string().nullable().default(null),
+  mentions: mentionHandles,
+});
+
+const mentionsQuery = z.object({
+  /** What follows «@»: the start of a name. */
+  q: z.string().max(MENTION_QUERY_MAX_LENGTH * 4),
+});
+
+const mentionsView = z.object({
+  people: z.array(
+    z.object({
+      /** What to send back in `mentions`; opens in this page's channels only. */
+      handle: z.string(),
+      /** The name as «@» puts it into the text. */
+      name: z.string(),
+      /** The team, under the page's name. */
+      team: z.boolean(),
+    }),
+  ),
 });
 
 const editedMessage = z.object({ body: z.string().max(MESSAGE_MAX_LENGTH * 4) });
@@ -277,6 +324,8 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
   const conflict = (code: string, message: string) => new ApiError(409, code, message);
   const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
   const open = new Map<string, number>();
+  /** Seals the people suggested for «@», each page with its own handles. */
+  const mentionBox = createMentionHandles(config.auth.encryptionKey, 'channel-mention');
 
   /** The creator's data, for its team only; anyone else finds nothing. */
   async function teamOf(request: FastifyRequest, creatorId: string): Promise<TenantDb> {
@@ -408,11 +457,14 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
     rights: ChannelRights,
     page: string | null,
   ): Promise<z.infer<typeof messageView>[]> {
-    const reactions = await reactionsOf(
-      reader,
-      rows.filter((row) => row.removedAt === null).map((row) => row.id),
+    const standing = rows.filter((row) => row.removedAt === null).map((row) => row.id);
+    const [reactions, mentioned] = await Promise.all([
+      reactionsOf(reader, standing),
+      mentionNames(reader.tenant, standing),
+    ]);
+    return rows.map((row) =>
+      viewOf(reader, row, rights, page, reactions.get(row.id) ?? [], mentioned.get(row.id) ?? []),
     );
-    return rows.map((row) => viewOf(reader, row, rights, page, reactions.get(row.id) ?? []));
   }
 
   async function oneViewOf(
@@ -432,6 +484,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
     rights: ChannelRights,
     page: string | null,
     reactions: readonly ReactionCount[],
+    mentions: readonly string[],
   ): z.infer<typeof messageView> {
     const removed = row.removedAt !== null;
     const mine = reader.userId !== null && row.authorId === reader.userId;
@@ -456,7 +509,44 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       canReply: row.parentId === null && !removed && writes,
       reactions: removed ? [] : [...reactions],
       canReact: !removed && writes,
+      mentions: removed ? [] : [...mentions],
     };
+  }
+
+  /** The names these messages mention, by message, in the order written. */
+  async function mentionNames(
+    tenant: TenantDb,
+    messageIds: readonly string[],
+  ): Promise<ReadonlyMap<string, string[]>> {
+    if (messageIds.length === 0) return new Map();
+    const rows = await tenant.chatMention.findMany({
+      where: { messageId: { in: [...messageIds] } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { messageId: true, label: true },
+    });
+    const names = new Map<string, string[]>();
+    for (const row of rows)
+      names.set(row.messageId, [...(names.get(row.messageId) ?? []), row.label]);
+    return names;
+  }
+
+  /** Whom a text in this page's channels mentions (F-98, as in the forum). */
+  function mentionsOf(
+    reader: Reader,
+    creatorId: string,
+    handles: readonly string[],
+    text: string,
+  ): Promise<FoundMention[]> {
+    return mentionsIn({
+      creatorId,
+      handles,
+      text,
+      handlesOf: mentionBox,
+      team: reader.team,
+      pageName: () => pageName(reader.tenant, creatorId),
+      people: (ids) =>
+        app.access.channelMentionables(reader.viewer, creatorId, { ids }, FORUM_MENTIONS_MAX),
+    });
   }
 
   /** A message of this channel the reader may read; 404 for any other. */
@@ -866,6 +956,15 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
         page,
       );
       if (headView === undefined) throw notFound();
+      // What the bell told of this thread is read once it is open.
+      if (reader.userId !== null) {
+        await markChannelBellRead(reader.tenant, {
+          channelId,
+          threadId: head.id,
+          userId: reader.userId,
+          at: now(),
+        });
+      }
       return { head: headView, replies, more: rows.length > THREAD_PAGE_SIZE };
     },
   );
@@ -909,6 +1008,9 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
         MINUTE_SECONDS,
       );
       if (!counted.allowed) throw new TooManyAttemptsError(counted.retryAfterSeconds);
+      const body = normalizeMessage(request.body.body);
+      const mentions = await mentionsOf(reader, creatorId, request.body.mentions, body);
+      const team = await app.access.teamOf(creatorId);
       const at = now();
       const created = await reader.tenant.transaction(async (tx) => {
         const message = await tx.chatMessage.create({
@@ -918,11 +1020,37 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
             parentId,
             authorId: userId,
             asCreator: reader.team,
-            body: normalizeMessage(request.body.body),
+            body,
             createdAt: at,
           },
           select: MESSAGE_SELECT,
         });
+        await tx.chatMention.createMany({
+          data: mentions.map((mention) => ({
+            creatorId,
+            channelId,
+            messageId: message.id,
+            userId: mention.userId,
+            authorId: userId,
+            label: mention.label,
+            createdAt: at,
+          })),
+        });
+        // The bell (F-98): whom it names, and everyone who wrote in the thread.
+        const rung = await tx.chatMention.findMany({
+          where: { messageId: message.id },
+          select: { id: true, channelId: true, messageId: true, userId: true, authorId: true },
+        });
+        await ringForChannelMentions(tx, { creatorId, mentions: rung, team, at });
+        if (parentId !== null) {
+          await ringForThreadAnswer(tx, {
+            creatorId,
+            channelId,
+            threadId: parentId,
+            authorId: userId,
+            at,
+          });
+        }
         // Whoever writes has read the channel up to their own message.
         await tx.chatRead.upsert({
           where: { channelId_userId: { channelId, userId } },
@@ -1081,6 +1209,60 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
     async (request) => react(request, false),
   );
 
+  app.get(
+    '/v1/creators/:creatorId/channels/:channelId/mentions',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Whom the writer may mention with «@» in the channel, by the start of a name',
+        params: channelParams,
+        querystring: mentionsQuery,
+        response: { 200: mentionsView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId, channelId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      // Only whoever may write there may mention, and so look up whom.
+      requireWrite(await rightsOf(reader, creatorId, channelId));
+      // Against reading out the page's members a name at a time; shared with the forum.
+      await withinLimit(
+        limiter,
+        `forum-mention:${userId}`,
+        config.forum.mentionLookupsPerUserPerHour,
+      );
+      const typed = singleLine(request.query.q);
+      const page = reader.team ? null : await pageName(reader.tenant, creatorId);
+      const team =
+        page !== null && nameStartsWith(page, typed)
+          ? [{ handle: TEAM_MENTION, name: page, team: true }]
+          : [];
+      // Nothing typed yet: only the team, never a list of the members.
+      const people =
+        typed === ''
+          ? []
+          : await app.access.channelMentionables(
+              reader.viewer,
+              creatorId,
+              { prefix: typed },
+              MENTION_SUGGESTIONS_MAX - team.length,
+            );
+      return {
+        people: [
+          ...team,
+          ...people.map((person) => ({
+            handle: mentionBox.handleOf(creatorId, person.id),
+            name: person.name,
+            team: false,
+          })),
+        ],
+      };
+    },
+  );
+
   app.put(
     '/v1/creators/:creatorId/channels/:channelId/read',
     {
@@ -1098,7 +1280,10 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       const userId = signedIn(reader);
       const rights = await rightsOf(reader, creatorId, channelId);
       require(rights.read);
-      await markRead(reader.tenant, creatorId, channelId, userId, now());
+      const at = now();
+      await markRead(reader.tenant, creatorId, channelId, userId, at);
+      // And what the bell told of mentions in the channel itself.
+      await markChannelBellRead(reader.tenant, { channelId, threadId: null, userId, at });
       return reply.code(204).send(null);
     },
   );

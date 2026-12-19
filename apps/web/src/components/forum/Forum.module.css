@@ -839,6 +839,13 @@ button.pollOption:hover {
   background: var(--surface);
   box-shadow: 0 8px 24px #2423331f;
 }
+/* Where one writes at the foot of the page, as in a channel, the list opens upward. */
+.mentionAbove {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 4px;
+}
 .mentionList {
   display: grid;
   gap: 2px;

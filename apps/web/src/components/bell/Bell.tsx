@@ -158,6 +158,15 @@ export function Bell({
         return t('broadcast', { page: item.page.name });
       case 'inbox_answer':
         return t('inboxAnswer', { page: item.page.name });
+      case 'channel_mention': {
+        const author = mentionAuthor(item) ?? t('someone');
+        const channel = item.channel?.name ?? '';
+        return item.mention?.team === true
+          ? t('channelMentionTeam', { author, page: item.page.name, channel })
+          : t('channelMentionYou', { author, channel });
+      }
+      case 'channel_reply':
+        return t('channelReply', { channel: item.channel?.name ?? '' });
     }
   };
 

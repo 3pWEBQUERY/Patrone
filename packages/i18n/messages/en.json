@@ -5137,7 +5137,7 @@
     "title": "Notifications",
     "markAll": "Mark all as read",
     "empty": "Nothing new yet.",
-    "emptyHint": "Answers in topics you follow, mentions, new posts and messages from pages show up here.",
+    "emptyHint": "Answers in topics you follow, mentions, answers in threads you wrote in, new posts and messages from pages show up here.",
     "error": "The notifications could not be loaded.",
     "retry": "Try again",
     "unread": "New",
@@ -5150,7 +5150,10 @@
     "someone": "Someone",
     "newPost": "New post: “{title}”",
     "broadcast": "{page} sent you a message",
-    "inboxAnswer": "{page} answered you in the inbox"
+    "inboxAnswer": "{page} answered you in the inbox",
+    "channelMentionYou": "{author} mentioned you in #{channel}",
+    "channelMentionTeam": "{author} mentioned {page} in #{channel}",
+    "channelReply": "New answers in a thread in #{channel}"
   },
   "channels": {
     "list": "Channels",
@@ -5187,7 +5190,8 @@
       "label": "Message to {name}",
       "threadLabel": "Answer in the thread",
       "send": "Send",
-      "count": "{length} of {max} characters"
+      "count": "{length} of {max} characters",
+      "mentionHint": "Type «@» to mention someone."
     },
     "message": {
       "creator": "Creator",

@@ -136,6 +136,7 @@ interface Removed {
   readonly chatReads: number;
   /** The reactions the person gave; the counts go down by them. */
   readonly chatReactions: number;
+  readonly chatMentions: number;
   readonly guestAddresses: number;
   readonly exportsExpired: number;
   readonly trashed: Record<'posts' | 'tiers' | 'products' | 'collections' | 'media', number>;
@@ -349,10 +350,18 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
               { authorId: userId, reply: { asCreator: false } },
             ],
           };
+          // In channels the same (F-98): mentions of them, and those in
+          // what they wrote as a fan.
+          const goneChatMentions = {
+            OR: [{ userId }, { authorId: userId, message: { asCreator: false } }],
+          };
           const bellItems = await tx.bellItem.deleteMany({
-            where: { OR: [{ userId }, { mention: goneMentions }] },
+            where: {
+              OR: [{ userId }, { mention: goneMentions }, { channelMention: goneChatMentions }],
+            },
           });
           const forumMentions = await tx.forumMention.deleteMany({ where: goneMentions });
+          const chatMentions = await tx.chatMention.deleteMany({ where: goneChatMentions });
           // What the team wrote under the page's name stays the page's.
           const chatMessages = await tx.chatMessage.updateMany({
             where: { authorId: userId, asCreator: false, removedAt: null },
@@ -404,6 +413,7 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             chatMessages: chatMessages.count,
             chatReads: chatReads.count,
             chatReactions: chatReactions.count,
+            chatMentions: chatMentions.count,
             guestAddresses: guestOrders.count + guestMemberships.count,
             exportsExpired: exportsExpired.count,
             trashed,

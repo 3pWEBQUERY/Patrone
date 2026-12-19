@@ -10,7 +10,7 @@ import { newPerson } from './support/staff';
 // up in the studio under «Community › Kanäle», the tab «Kanäle» on the
 // page, messages that arrive at once, threads in a column beside the
 // channel, editing and deleting one's own messages, and the dot of news.
-// Part 7b: the six reactions.
+// Part 7b: the six reactions, mentions with «@» and the bell.
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 const headersOf = (creator: Creator) => ({ 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN });
@@ -25,6 +25,14 @@ function message(page: Page, text: string) {
 
 function composer(page: Page, label: string) {
   return page.getByRole('textbox', { name: label, exact: true });
+}
+
+function bellButton(page: Page) {
+  return page.getByRole('button', { name: /^Mitteilungen/ });
+}
+
+function bellRow(page: Page, text: string) {
+  return page.getByRole('region', { name: 'Mitteilungen' }).locator('li', { hasText: text });
 }
 
 test.describe('Kanäle (F-98)', () => {
@@ -240,6 +248,56 @@ test.describe('Kanäle (F-98)', () => {
     await fan.page.keyboard.press('Escape');
     await expect(picker).toBeHidden();
     await expect(greeting.getByRole('button', { name: 'Auf die Nachricht von' })).toBeFocused();
+
+    // ── Mentions with «@» and the bell (part 7b) ─────────────────────────
+    // Ruth looks at another channel: one she has open reads at once what comes.
+    await channel(fan.page, 'Backstage-Chat').click();
+    const teamField = composer(page, 'Nachricht an Allgemein');
+    await teamField.click();
+    await teamField.pressSequentially('Danke @Ru');
+    const suggestions = page.locator('[data-forum-mentions]');
+    await expect(suggestions.getByRole('option', { name: 'Ruth' })).toBeVisible();
+    await expectNoBlockingFindings(page);
+    // Enter takes the name and sends nothing yet.
+    await teamField.press('Enter');
+    await expect(teamField).toHaveValue('Danke @Ruth ');
+    await expect(suggestions).toBeHidden();
+    await teamField.pressSequentially('für die Frage!');
+    await teamField.press('Enter');
+    const thanks = message(page, 'Danke @Ruth für die Frage!');
+    await expect(thanks.locator('strong')).toHaveText('@Ruth');
+    // Ruth reads the page afresh, on the first channel, and her bell names the mention.
+    await expect(channel(fan.page, 'Allgemein').locator('[data-channel-news]')).toBeVisible();
+    await fan.page.reload();
+    await expect(channel(fan.page, 'Backstage-Chat')).toHaveAttribute('aria-pressed', 'true');
+    await expect(bellButton(fan.page)).toHaveAccessibleName(/^Mitteilungen, \d+ neu$/);
+    await bellButton(fan.page).click();
+    const mentioned = bellRow(fan.page, `${creator.name} hat dich in #Allgemein erwähnt`);
+    await expect(mentioned).toHaveAttribute('data-read', 'false');
+    await expectNoBlockingFindings(fan.page);
+    // The row leads to the channel; it is read then.
+    await mentioned.getByRole('link').click();
+    await expect(channel(fan.page, 'Allgemein')).toHaveAttribute('aria-pressed', 'true');
+    await expect(message(fan.page, 'Danke @Ruth für die Frage!').locator('strong')).toHaveText(
+      '@Ruth',
+    );
+    await expect(fan.page).toHaveURL(/\/kanaele#kanal-[0-9a-f-]{36}$/);
+
+    // An answer in the thread Ruth wrote in rings for her; the row opens the thread.
+    await channel(fan.page, 'Backstage-Chat').click();
+    await message(page, 'Hallo zusammen').getByRole('button', { name: '1 Antwort' }).click();
+    await composer(page, 'Antwort im Thread').fill('Bis Freitag!');
+    await composer(page, 'Antwort im Thread').press('Enter');
+    await expect(thread.getByText('Bis Freitag!')).toBeVisible();
+    await thread.getByRole('button', { name: 'Thread schliessen' }).click();
+    await fan.page.reload();
+    await bellButton(fan.page).click();
+    const answered = bellRow(fan.page, 'Neue Antworten in einem Thread in #Allgemein');
+    await expect(answered).toHaveAttribute('data-read', 'false');
+    await answered.getByRole('link').click();
+    await expect(fanThread.getByText('Bis Freitag!')).toBeVisible();
+    await expect(fan.page).toHaveURL(/\/kanaele#kanal-[0-9a-f-]{36}-thread-[0-9a-f-]{36}$/);
+    await fanThread.getByRole('button', { name: 'Thread schliessen' }).click();
 
     // ── Editing and deleting one's own message ───────────────────────────
     const own = message(fan.page, 'Hallo zusammen');

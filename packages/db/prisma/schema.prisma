@@ -87,6 +87,8 @@ model User {
   chatMessages          ChatMessage[]          @relation("ChatMessageAuthor")
   chatReads             ChatRead[]
   chatReactions         ChatReaction[]
+  chatMentions          ChatMention[]          @relation("ChatMentionOf")
+  chatMentionsWritten   ChatMention[]          @relation("ChatMentionAuthor")
   notificationPrefs     NotificationPref[]
   memberNotes           MemberNote[]           @relation("MemberNoteAbout")
   memberNotesBy         MemberNote[]           @relation("MemberNoteBy")
@@ -338,6 +340,7 @@ model Creator {
   chatMessages         ChatMessage[]
   chatReads            ChatRead[]
   chatReactions        ChatReaction[]
+  chatMentions         ChatMention[]
   notificationPrefs    NotificationPref[]
   memberNotes          MemberNote[]
   reports              Report[]
@@ -2431,6 +2434,12 @@ enum BellKind {
   broadcast
   /// The page answered the fan in the inbox; one row per conversation.
   inbox_answer
+  /// Someone named the person, or the team of their page, with «@» in a
+  /// channel (F-98).
+  channel_mention
+  /// New answers in a thread of a channel the person wrote in (F-98); one
+  /// row per thread.
+  channel_reply
 
   @@map("bell_kind")
 }
@@ -2441,32 +2450,41 @@ enum BellKind {
 /// the key, the kind and the one reference it has. Whether the person may
 /// still see what it points to is asked again when it is shown.
 model BellItem {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  userId         String    @map("user_id") @db.Uuid
-  creatorId      String    @map("creator_id") @db.Uuid
-  kind           BellKind
+  id               String    @id @default(uuid(7)) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  creatorId        String    @map("creator_id") @db.Uuid
+  kind             BellKind
   /// The kind and the id of what it is about, e.g. `forum_reply:<topic id>`.
-  key            String
-  topicId        String?   @map("topic_id") @db.Uuid
-  mentionId      String?   @map("mention_id") @db.Uuid
-  postId         String?   @map("post_id") @db.Uuid
-  broadcastId    String?   @map("broadcast_id") @db.Uuid
-  conversationId String?   @map("conversation_id") @db.Uuid
+  key              String
+  topicId          String?   @map("topic_id") @db.Uuid
+  mentionId        String?   @map("mention_id") @db.Uuid
+  postId           String?   @map("post_id") @db.Uuid
+  broadcastId      String?   @map("broadcast_id") @db.Uuid
+  conversationId   String?   @map("conversation_id") @db.Uuid
+  /// The channel, for both kinds of channels (F-98).
+  channelId        String?   @map("channel_id") @db.Uuid
+  /// The message that starts the thread (`channel_reply`), or the message
+  /// that mentions (`channel_mention`).
+  channelMessageId String?   @map("channel_message_id") @db.Uuid
+  channelMentionId String?   @map("channel_mention_id") @db.Uuid
   /// When it last happened: the newest answer of a bundle.
-  at             DateTime  @db.Timestamptz(3)
-  readAt         DateTime? @map("read_at") @db.Timestamptz(3)
+  at               DateTime  @db.Timestamptz(3)
+  readAt           DateTime? @map("read_at") @db.Timestamptz(3)
   /// A mention's e-mail went out (F-96 point 2: one per mention); only
   /// for `forum_mention` (check constraint).
-  mailedAt       DateTime? @map("mailed_at") @db.Timestamptz(3)
-  createdAt      DateTime  @map("created_at") @db.Timestamptz(3)
+  mailedAt         DateTime? @map("mailed_at") @db.Timestamptz(3)
+  createdAt        DateTime  @map("created_at") @db.Timestamptz(3)
 
-  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  creator      Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  topic        ForumTopic?   @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  mention      ForumMention? @relation(fields: [mentionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  post         Post?         @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  broadcast    Broadcast?    @relation(fields: [broadcastId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  conversation Conversation? @relation(fields: [conversationId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  user           User          @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator        Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic          ForumTopic?   @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  mention        ForumMention? @relation(fields: [mentionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  post           Post?         @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  broadcast      Broadcast?    @relation(fields: [broadcastId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  conversation   Conversation? @relation(fields: [conversationId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  channel        ChatChannel?  @relation(fields: [channelId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  channelMessage ChatMessage?  @relation(fields: [channelMessageId, channelId, creatorId], references: [id, channelId, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  channelMention ChatMention?  @relation(fields: [channelMentionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([userId, key])
   @@index([userId, at])
@@ -2476,6 +2494,9 @@ model BellItem {
   @@index([postId, creatorId])
   @@index([broadcastId, creatorId])
   @@index([conversationId, creatorId])
+  @@index([channelId, creatorId])
+  @@index([channelMessageId, channelId, creatorId])
+  @@index([channelMentionId, creatorId])
   @@map("bell_items")
 }
 
@@ -4679,9 +4700,10 @@ model ChatChannel {
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  creator  Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  messages ChatMessage[]
-  reads    ChatRead[]
+  creator   Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  messages  ChatMessage[]
+  reads     ChatRead[]
+  bellItems BellItem[]
 
   @@unique([creatorId, id])
   @@index([creatorId, position])
@@ -4717,6 +4739,8 @@ model ChatMessage {
   parent    ChatMessage?   @relation("ChatThread", fields: [parentId, channelId, creatorId], references: [id, channelId, creatorId], onDelete: Restrict, onUpdate: Restrict)
   answers   ChatMessage[]  @relation("ChatThread")
   reactions ChatReaction[]
+  mentions  ChatMention[]
+  bellItems BellItem[]
 
   @@unique([creatorId, id])
   @@unique([id, channelId, creatorId])
@@ -4777,4 +4801,36 @@ model ChatReaction {
   @@index([userId])
   @@index([creatorId])
   @@map("channel_reactions")
+}
+
+/// A mention with «@» in a channel (F-98, as FO-11 in the forum): whom a
+/// message names, a person or the team under the page's name. Written with
+/// the message, or with the edit that adds the name, and never changed.
+/// `label` is the name as the text holds it after «@». Whether the person
+/// may read the channel is asked again whenever the bell shows it.
+model ChatMention {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  channelId String   @map("channel_id") @db.Uuid
+  messageId String   @map("message_id") @db.Uuid
+  /// The person named; null where the team is named.
+  userId    String?  @map("user_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  /// 1 to 60 characters on one line (check constraint).
+  label     String
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+
+  creator Creator     @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  message ChatMessage @relation(fields: [messageId, channelId, creatorId], references: [id, channelId, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  user    User?       @relation("ChatMentionOf", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  author  User        @relation("ChatMentionAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  bellItems BellItem[]
+
+  @@unique([id, creatorId])
+  @@index([messageId, channelId, creatorId])
+  @@index([userId])
+  @@index([authorId])
+  @@index([creatorId])
+  @@map("channel_mentions")
 }

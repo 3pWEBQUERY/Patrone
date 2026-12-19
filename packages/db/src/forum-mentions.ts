@@ -4,8 +4,10 @@ import { Prisma, type PrismaClient } from './generated/prisma/client.js';
 /**
  * Whom a page's forum may mention with «@» (FO-11, F-96 point 4): its
  * members and followers, those holding one of its tiers now, and whoever
- * wrote in its forum as a fan. Built from the entitlements, so only the one
- * access check asks it (packages/access), as members.ts and broadcasts.ts.
+ * wrote in its forum as a fan. In its channels (F-98) the same, with whoever
+ * wrote in its channels in place of the forum. Built from the entitlements,
+ * so only the one access check asks it (packages/access), as members.ts and
+ * broadcasts.ts.
  *
  * Never a deleted or locked account, one without a display name, nor
  * anyone the page blocked. Those `without` (the team, the one who asks)
@@ -17,6 +19,8 @@ import { Prisma, type PrismaClient } from './generated/prisma/client.js';
 
 export interface MentionableQuery {
   readonly creatorId: string;
+  /** Where the text is written: its writers count besides the tiers. */
+  readonly place: 'forum' | 'channels';
   /** Entitlements count from their start and end at this moment. */
   readonly now: Date;
   readonly without: readonly string[];
@@ -63,6 +67,21 @@ export function createMentionables(client: PrismaClient): Mentionables {
         matching = Prisma.sql`(lower(u."display_name") LIKE ${start}
                               OR lower(u."display_name") LIKE ${later})`;
       }
+      const writers =
+        query.place === 'forum'
+          ? Prisma.sql`
+          SELECT ft."author_id"
+            FROM "forum_topics" ft
+           WHERE ft."creator_id" = ${creatorId}::uuid AND NOT ft."as_creator"
+          UNION
+          SELECT fr."author_id"
+            FROM "forum_replies" fr
+           WHERE fr."creator_id" = ${creatorId}::uuid AND NOT fr."as_creator"`
+          : Prisma.sql`
+          SELECT cm."author_id"
+            FROM "channel_messages" cm
+           WHERE cm."creator_id" = ${creatorId}::uuid AND NOT cm."as_creator"
+             AND cm."removed_at" IS NULL`;
       const rows = await client.$queryRaw<{ id: string; name: string }[]>(Prisma.sql`
         WITH "c" AS (
           SELECT e."user_id"
@@ -74,13 +93,7 @@ export function createMentionables(client: PrismaClient): Mentionables {
              AND e."revoked_at" IS NULL
              AND (e."ends_at" IS NULL OR e."ends_at" > ${now})
           UNION
-          SELECT ft."author_id"
-            FROM "forum_topics" ft
-           WHERE ft."creator_id" = ${creatorId}::uuid AND NOT ft."as_creator"
-          UNION
-          SELECT fr."author_id"
-            FROM "forum_replies" fr
-           WHERE fr."creator_id" = ${creatorId}::uuid AND NOT fr."as_creator"
+          ${writers}
         )
         SELECT u."id"::text AS "id", u."display_name" AS "name"
           FROM "c"

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   withChannelMessage,
   channelAccessBody,
+  channelAnchor,
+  channelOfHash,
   channelPaths,
   channelSocketMessage,
   isChannelError,
@@ -33,6 +35,7 @@ function message(id: string, createdAt: string, extra: Partial<ChatMessageView> 
     canReply: true,
     reactions: [],
     canReact: true,
+    mentions: [],
     ...extra,
   } satisfies ChatMessageView;
 }
@@ -63,6 +66,37 @@ describe('the addresses of the channels', () => {
     expect(channelPaths.studio('c1')).toBe('/v1/creators/c1/studio/channels');
     expect(channelPaths.studioOrder('c1')).toBe('/v1/creators/c1/studio/channels/order');
     expect(channelPaths.studioChannel('c1', 'k1')).toBe('/v1/creators/c1/studio/channels/k1');
+  });
+});
+
+describe('the address of a channel or a thread (F-98)', () => {
+  const channel = '01900000-0000-7000-8000-000000000004';
+  const thread = '01900000-0000-7000-8000-000000000005';
+
+  it('names the channel, and the thread, and reads them back', () => {
+    expect(channelAnchor(channel)).toBe(`kanal-${channel}`);
+    expect(channelAnchor(channel, thread)).toBe(`kanal-${channel}-thread-${thread}`);
+    expect(channelOfHash(`#${channelAnchor(channel)}`)).toEqual({
+      channelId: channel,
+      threadId: null,
+    });
+    expect(channelOfHash(`#${channelAnchor(channel, thread)}`)).toEqual({
+      channelId: channel,
+      threadId: thread,
+    });
+  });
+
+  it('takes no other hash', () => {
+    for (const hash of [
+      '',
+      '#',
+      `#thema-${channel}`,
+      '#kanal-x',
+      `#kanal-${channel}-thread-`,
+      `#kanal-${channel}x`,
+    ]) {
+      expect(channelOfHash(hash)).toBeNull();
+    }
   });
 });
 
