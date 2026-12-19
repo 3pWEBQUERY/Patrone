@@ -101,3 +101,15 @@ Alexander wollte den Stand von Abschnitt 31 live sehen.
   - api: «Applying migration `20261216210000_besuche`», «All migrations have been successfully applied», Bucket bereit.
 - **Von aussen geprüft:** `/health`, `/`, `/entdecken`, `/anmelden` und `/v1/health` antworten mit 200; `/v1/health` meldet Postgres und Redis «ok». `/studio` leitet ohne Anmeldung weiter (307).
 - **Noch nicht auf der Vorschau:** Teil 2d (Postfach in drei Spalten) und 2e (Suche in der Seitenleiste). Sie liegen auf `claude/optimistic-noether-q3it06` (`2c391cd`, `ea19461`) und kommen mit dem nächsten Merge.
+
+## Nachtrag 19.12.2026: Forum Teil 6c
+
+Alexander hat «6c live stellen» beauftragt.
+- **Merge:** PR #10 (Teil 6c: Folgen, Suche, Erwähnungen, Glocke und E-Mails fürs Forum) ist am 19.12.2026 um 15:56 UTC in `claude/busy-bell-d98a0o` gemergt (`443157b`). Vorher war die CI zum letzten Stand `2f3bf13` in allen 14 Jobs grün. In diesem Stand sind die Browser-Tests neu auf einen Job je Browser und Breite verteilt (siehe `31-studio.md`, Nachtrag zu 6c-4b).
+- **Was der Merge gebaut hat:** api, web, worker, cron-5min, cron-stuendlich und cron-taeglich, alle mit Status «SUCCESS» (15:58 UTC).
+- **Von aussen geprüft:**
+  - `/health`, `/`, `/entdecken`, `/anmelden` und `/v1/health` antworten mit 200; `/v1/health` meldet Postgres und Redis «ok».
+  - `/konto/benachrichtigungen` leitet ohne Anmeldung zu `/anmelden` weiter (307).
+  - Die Glocke `/v1/me/bell` und `/v1/me/notifications` antworten ohne Anmeldung mit 401 statt 404, sind also ausgeliefert.
+  - Forum, Glocke und die Karte «Forum» unter «Benachrichtigungen» habe ich nicht angemeldet durchgeklickt. Auf der Vorschau gibt es für diese Sitzung kein Konto; die Abläufe sind in den Browser-Tests der CI geprüft.
+- **Noch nicht auf der Vorschau:** Teil 7a (Kanäle). `/v1/creators/…/channels` antwortet mit 404. Er liegt auf `claude/optimistic-noether-q3it06` und kommt mit dem nächsten Merge.
