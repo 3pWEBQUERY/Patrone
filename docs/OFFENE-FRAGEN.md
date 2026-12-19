@@ -128,7 +128,8 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-92~~ | ~~Aktionen: Rabattcodes, Probezeit, Gratis-Monat~~ | – | – | beantwortet |
 | ~~F-93~~ | ~~Rundnachricht: Weg, Empfänger, Schalter im Editor~~ | – | – | beantwortet |
 | ~~F-94~~ | ~~Forum: Umfang, Sortierung, Kennzeichen, Moderatoren~~ | – | – | beantwortet |
-| F-95 | Forum-Moderation: Meldungen, automatischer Filter, Prüfung neuer Mitglieder, Sperren | – | – | beantwortet, wird gebaut |
+| ~~F-95~~ | ~~Forum-Moderation: Meldungen, automatischer Filter, Prüfung neuer Mitglieder, Sperren~~ | – | – | beantwortet |
+| F-96 | Forum: Folgen, Speichern, Mitteilungen, Suche, Erwähnungen | – | – | beantwortet, wird gebaut |
 
 ---
 
@@ -1782,7 +1783,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   4. **Moderatoren:** «Team, mit Teil 8». Moderieren kann, wer zum Team der Seite gehört; die Rolle «Moderation» kommt mit Teil 8, bis dahin moderieren der Creator und das bestehende Team.
 - **Umsetzung:** BAUPLAN Abschnitt 31, Teil 6 (6a, 6b, 6c).
 
-### F-95 Forum-Moderation: Meldungen, automatischer Filter, Prüfung neuer Mitglieder, Sperren
+### ~~F-95 Forum-Moderation: Meldungen, automatischer Filter, Prüfung neuer Mitglieder, Sperren~~
 - **Frage:** Wie arbeiten die Karte «Moderation» von Bild 7 und die Moderation im Forum (PRD FO-14, FO-15)?
 - **Hintergrund:**
   - Bild 7 zeigt «4 Meldungen offen» mit «Prüfen», die Schalter «Automatischer Filter» und «Neue Mitglieder: erster Beitrag wird geprüft» und die Moderatoren. Gemeldete Themen tragen «Gemeldet».
@@ -1796,5 +1797,27 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   4. **Sperren:** Die bestehende Sperre der Seite gilt auch im Forum (nichts mehr schreiben, werten oder abstimmen). Dazu «Stummschalten» nur im Forum für 1, 7 oder 30 Tage.
 - **Kleinere Festlegungen nach Bild 7, ohne eigene Frage:** Regeln gelten für das ganze Forum (eine Karte wie auf dem Bild, bis 10 Regeln zu je 200 Zeichen) und stehen für Fans über «Thema erstellen». Angepinnt werden bis zu 3 Themen je Bereich. Gesperrte Themen nehmen keine Antworten mehr an. «Beantwortet» setzt die Person, die das Thema erstellt hat, oder das Team, durch Wahl einer Antwort.
 - **Antworten (Alexander, 18.12.2026, im Chat):** alle vier wie vorgeschlagen: «Team und Aera», «Wortliste, zur Prüfung», «Erster Beitrag im Forum», «Seitensperre + Stummschalten». Die kleineren Festlegungen gelten ebenfalls.
-- **Umsetzung:** BAUPLAN Abschnitt 31, Teil 6b.
+- **Umsetzung:** BAUPLAN Abschnitt 31, Teil 6b (gebaut, 18.12.2026).
 
+### F-96 Forum: Folgen, Speichern, Mitteilungen, Suche, Erwähnungen
+- **Frage:** Wie arbeiten Folgen, Speichern, Mitteilungen, Suche und Erwähnungen im Forum (PRD FO-11, FO-12, FO-13; Teil 6c nach F-94)?
+- **Hintergrund:**
+  - Die PRD sagt nur: «Thema speichern und ihm folgen; Mitteilung bei Antworten und Erwähnungen» (FO-12), «Suche über Themen und Antworten, je Forum und über alle Foren des Creators» (FO-13) und «Erwähnungen» im Editor (FO-11). Bild 7 zeigt nichts davon.
+  - Mitteilungen gibt es heute nur per E-Mail, abbestellbar je Seite und Art unter «Benachrichtigungen» (F-6). Eine Glocke mit Mitteilungen in der Oberfläche gibt es nicht.
+  - Das Forum zeigt Namen ohne eindeutigen Nutzernamen. Eine Erwähnung braucht deshalb eine Auswahl beim Tippen von «@».
+  - Gesperrte Bereiche zeigen ihre Themen nur mit Titel (M-13, Teil 6a).
+- **Vorschlag:**
+  1. **Folgen und Speichern:** Wer ein Thema erstellt oder darin antwortet, folgt ihm automatisch; «Folgen» und «Nicht mehr folgen» gibt es an jedem Thema. «Speichern» legt ein Thema auf die Liste «Gespeichert» im Forum der Seite, ohne Mitteilungen.
+  2. **Mitteilungen:** per E-Mail, gebündelt: höchstens eine E-Mail je Thema, bis die Person das Thema wieder öffnet. Erwähnungen kommen einzeln. Beide Arten lassen sich unter «Benachrichtigungen» je Seite abbestellen. Im Forum zeigt eine Liste «Gefolgt» die Themen mit der Zahl neuer Antworten.
+  3. **Suche:** ein Suchfeld über der Themenliste, im gewählten Bereich oder in allen. Gesucht wird in Titel, Text und Antworten, aber nur in Bereichen, die die Person lesen darf. Aus gesperrten Bereichen findet die Suche nichts.
+  4. **Erwähnungen:** Beim Tippen von «@» schlägt das Feld Personen vor, die im Forum der Seite schon geschrieben haben, und das Team. Die erwähnte Person bekommt eine Mitteilung nur, wenn sie das Thema lesen darf.
+- **Antworten (Alexander, 19.12.2026, im Chat):**
+  1. **Folgen und Speichern:** wie vorgeschlagen («Automatisch + Liste»).
+  2. **Mitteilungen:** «Glocke + E-Mail». Neu kommt eine Glocke in die Kopfleiste von Aera, dazu die gebündelte E-Mail wie vorgeschlagen. Auf die Nachfrage, was die Glocke zeigt: «Alles schon jetzt», also neben Antworten in gefolgten Themen und Erwähnungen auch neue Beiträge der Seiten, Rundnachrichten und Antworten im Postfach.
+  3. **Suche:** wie vorgeschlagen («Nur Lesbares»).
+  4. **Erwähnungen:** «Alle Mitglieder». Vorgeschlagen werden Mitglieder und Follower der Seite, dazu das Team.
+- **Festlegungen, die daraus folgen (Claude):**
+  - Erwähnen kann nur, wer im Thema antworten oder im Bereich ein Thema erstellen darf. Nur diese Personen bekommen Vorschläge.
+  - Vorgeschlagen wird auch, wer im Forum der Seite schon geschrieben hat, ohne Mitglied oder Follower zu sein (öffentliche Bereiche). Gesperrte Personen und gelöschte Konten werden nicht vorgeschlagen.
+  - Eine erwähnte Person bekommt eine Mitteilung nur, wenn sie das Thema lesen darf (eine Zugriffsprüfung). Die Glocke prüft das beim Anzeigen erneut: Wer den Zugriff verloren hat, sieht die Mitteilung nicht mehr.
+- **Umsetzung:** BAUPLAN Abschnitt 31, Teil 6c.
