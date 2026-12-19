@@ -554,11 +554,7 @@ export {
   type PostSearchHit,
   type PostSearchIndex,
 } from './search.js';
-export {
-  createForumSearch,
-  type ForumSearch,
-  type ForumSearchIndex,
-} from './forum-search.js';
+export { createForumSearch, type ForumSearch, type ForumSearchIndex } from './forum-search.js';
 export {
   answerConversation,
   blockFan,

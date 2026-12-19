@@ -606,11 +606,11 @@ export function ForumBoard({
                     : t('search.emptyArea', { query, name: chosen.name })
                   : list === 'followed'
                     ? t('lists.emptyFollowed')
-                  : list === 'saved'
-                    ? t('lists.emptySaved')
-                    : startable.length > 0
-                      ? t('emptyStart')
-                      : t('empty')}
+                    : list === 'saved'
+                      ? t('lists.emptySaved')
+                      : startable.length > 0
+                        ? t('emptyStart')
+                        : t('empty')}
               </p>
             ) : (
               <ol className={styles.topics} aria-busy={loading || undefined}>
