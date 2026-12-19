@@ -2,6 +2,7 @@
 
 import {
   BEST_PERIODS,
+  FORUM_TOPIC_LISTS,
   linkUrlProblem,
   normalizeReply,
   normalizeTopicTitle,
@@ -16,6 +17,7 @@ import {
   topicImagesProblem,
   topicTitleProblem,
   type BestPeriod,
+  type ForumTopicList,
   type ReplyOrder,
   type TopicKind,
   type TopicOrder,
@@ -53,6 +55,7 @@ import { useNow } from '../inbox/useNow';
 import {
   afterVote,
   forumPaths,
+  afterOwnMark,
   summaryPart,
   isForumError,
   pollShare,
@@ -166,6 +169,8 @@ export function ForumBoard({
   const [forums, setForums] = useState<ForumsView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [forumId, setForumId] = useState<string | null>(null);
+  // «Gefolgt» or «Gespeichert» in place of an area (F-96).
+  const [list, setList] = useState<ForumTopicList | null>(null);
   const [label, setLabel] = useState<string | null>(null);
   const [order, setOrder] = useState<TopicOrder>('popular');
   const [period, setPeriod] = useState<BestPeriod>('all');
@@ -200,7 +205,7 @@ export function ForumBoard({
   useEffect(() => {
     let current = true;
     void callApi<TopicsView>(
-      forumPaths.topics(creatorId, { forum: forumId, label, order, period, cursor: null }),
+      forumPaths.topics(creatorId, { forum: forumId, label, order, period, list, cursor: null }),
     ).then((result) => {
       if (!current) return;
       setLoading(false);
@@ -211,7 +216,7 @@ export function ForumBoard({
       current = false;
       setLoading(true);
     };
-  }, [creatorId, forumId, label, order, period, error, version]);
+  }, [creatorId, forumId, list, label, order, period, error, version]);
 
   // On the page's host a topic has its address; «Zurück» in the browser closes it.
   useEffect(() => {
@@ -253,6 +258,7 @@ export function ForumBoard({
         label,
         order,
         period,
+        list,
         cursor: topics.next,
       }),
     );
@@ -290,6 +296,12 @@ export function ForumBoard({
   const startable = forums.forums.filter((forum) => forum.start === null);
   const chosen = forumId === null ? null : (names.get(forumId) ?? null);
 
+  function choose(area: string | null, own: ForumTopicList | null) {
+    setForumId(area);
+    setList(own);
+    openTopic(null);
+  }
+
   return (
     <div
       className={aside === undefined ? styles.board : `${styles.board} ${styles.boardAside}`}
@@ -307,11 +319,8 @@ export function ForumBoard({
               <button
                 type="button"
                 className={styles.area}
-                aria-pressed={forumId === null}
-                onClick={() => {
-                  setForumId(null);
-                  openTopic(null);
-                }}
+                aria-pressed={forumId === null && list === null}
+                onClick={() => choose(null, null)}
               >
                 <span>{t('allTopics')}</span>
                 <span className={styles.count}>{total}</span>
@@ -322,12 +331,9 @@ export function ForumBoard({
                 <button
                   type="button"
                   className={styles.area}
-                  aria-pressed={forumId === forum.id}
+                  aria-pressed={list === null && forumId === forum.id}
                   data-forum-area={forum.name}
-                  onClick={() => {
-                    setForumId(forum.id);
-                    openTopic(null);
-                  }}
+                  onClick={() => choose(forum.id, null)}
                 >
                   <span>{forum.name}</span>
                   <span className={styles.count}>
@@ -381,6 +387,32 @@ export function ForumBoard({
             {t('addArea')}
           </TextButton>
         )}
+        {/* The studio keeps to image 7: the lists are the fan's, on the page. */}
+        {areaTools === undefined && forums.me.signedIn && forums.forums.length > 0 && (
+          <>
+            <h4 id={`${creatorId}-own`} className={styles.ownTitle}>
+              {t('lists.title')}
+            </h4>
+            <ul className={styles.areaList} aria-labelledby={`${creatorId}-own`}>
+              {FORUM_TOPIC_LISTS.map((own) => (
+                <li key={own}>
+                  <button
+                    type="button"
+                    className={styles.area}
+                    aria-pressed={list === own}
+                    data-forum-list={own}
+                    onClick={() => choose(null, own)}
+                  >
+                    <span className={styles.ownName}>
+                      <Icon name={own === 'saved' ? 'bookmark' : 'talk'} />
+                      {t(`lists.${own}`)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </section>
 
       <div className={styles.main}>
@@ -416,19 +448,28 @@ export function ForumBoard({
             }}
             onMe={(me) => setForums((now) => (now === null ? now : { ...now, me }))}
             onRestrained={() => setRefresh((now) => now + 1)}
+            onOwn={(change) =>
+              setTopics((now) => (now === null ? now : afterOwnMark(now, list, open, change)))
+            }
           />
         ) : (
           <>
             <div className={styles.tools}>
-              <ChipGroup
-                legend={t('orderLabel')}
-                hideLegend
-                name={`${creatorId}-forum-order`}
-                value={order}
-                onChange={setOrder}
-                options={TOPIC_ORDERS.map((value) => ({ value, label: t(`orders.${value}`) }))}
-              />
-              {order === 'best' && (
+              {list !== null ? (
+                <h3 className={styles.listTitle} data-forum-list-title="">
+                  {t(`lists.${list}`)}
+                </h3>
+              ) : (
+                <ChipGroup
+                  legend={t('orderLabel')}
+                  hideLegend
+                  name={`${creatorId}-forum-order`}
+                  value={order}
+                  onChange={setOrder}
+                  options={TOPIC_ORDERS.map((value) => ({ value, label: t(`orders.${value}`) }))}
+                />
+              )}
+              {list === null && order === 'best' && (
                 <label className={styles.period}>
                   <span className="sr-only">{t('periodLabel')}</span>
                   <select
@@ -447,7 +488,7 @@ export function ForumBoard({
                   </select>
                 </label>
               )}
-              {forums.labels.length > 0 && (
+              {list === null && forums.labels.length > 0 && (
                 <label className={styles.period}>
                   <span className="sr-only">{t('labelFilter')}</span>
                   <select
@@ -489,7 +530,15 @@ export function ForumBoard({
             {topics === null ? (
               <p className={styles.note}>{t('loading')}</p>
             ) : topics.topics.length === 0 ? (
-              <p className={styles.note}>{startable.length > 0 ? t('emptyStart') : t('empty')}</p>
+              <p className={styles.note} data-forum-empty="">
+                {list === 'followed'
+                  ? t('lists.emptyFollowed')
+                  : list === 'saved'
+                    ? t('lists.emptySaved')
+                    : startable.length > 0
+                      ? t('emptyStart')
+                      : t('empty')}
+              </p>
             ) : (
               <ol className={styles.topics} aria-busy={loading || undefined}>
                 {topics.topics.map((topic) => (
@@ -545,7 +594,10 @@ export function ForumBoard({
                     ),
                   },
             );
-            setTopics((now) => (now === null ? now : { ...now, topics: [topic, ...now.topics] }));
+            // A new topic is followed, not saved: «Gespeichert» stays as it was.
+            setTopics((now) =>
+              now === null || list === 'saved' ? now : { ...now, topics: [topic, ...now.topics] },
+            );
             openTopic(topic.id);
           }}
         />
@@ -907,6 +959,14 @@ function TopicCard({
             <Icon name="talk" />
             {t('replies', { count: topic.replyCount })}
           </span>
+          {topic.newReplies > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className={styles.fresh} data-forum-new="">
+                {t('lists.newReplies', { count: topic.newReplies })}
+              </span>
+            </>
+          )}
           {topic.linkHost !== null && (
             <>
               <span aria-hidden="true">·</span>
@@ -943,6 +1003,7 @@ function TopicDetail({
   onChanged,
   onMe,
   onRestrained,
+  onOwn,
 }: {
   topicId: string;
   place: ForumPlace;
@@ -956,6 +1017,8 @@ function TopicDetail({
   onMe: (me: ForumMe) => void;
   /** The team muted, blocked or let write again: its card follows. */
   onRestrained: () => void;
+  /** The viewer read, followed or saved it (F-96): the own lists follow. */
+  onOwn: (change: { following?: boolean; saved?: boolean; seen?: boolean }) => void;
 }) {
   const t = useTranslations('forum');
   const common = useTranslations('common');
@@ -985,6 +1048,61 @@ function TopicDetail({
   useEffect(() => {
     if (topic !== null) heading.current?.focus();
   }, [topic]);
+
+  // Opened is read: its new answers no longer count (F-96).
+  const seen = useRef(false);
+  useEffect(() => {
+    if (topic === null || !topic.canFollow || csrfToken === null || seen.current) return;
+    seen.current = true;
+    void callApi(forumPaths.seen(creatorId, topicId), { method: 'POST', csrfToken }).then(
+      (result) => {
+        if (result.ok) onOwn({ seen: true });
+      },
+    );
+  }, [topic, csrfToken, creatorId, topicId, onOwn]);
+
+  /** «Folgen» and «Nicht mehr folgen». */
+  async function follow(following: boolean) {
+    if (csrfToken === null) return;
+    const result = await callApi<{ following: boolean }>(forumPaths.follow(creatorId, topicId), {
+      method: 'PUT',
+      csrfToken,
+      body: { following },
+    });
+    if (!result.ok) {
+      setNote(error(result.code));
+      return;
+    }
+    setTopic((now) => (now === null ? now : { ...now, following: result.data.following }));
+    onOwn({ following: result.data.following });
+    setNote(result.data.following ? t('topic.followedDone') : t('topic.unfollowedDone'));
+  }
+
+  /** «Speichern» and «Nicht mehr speichern». */
+  async function save(saved: boolean) {
+    if (csrfToken === null) return;
+    const result = await callApi<{ saved: boolean }>(forumPaths.save(creatorId, topicId), {
+      method: 'PUT',
+      csrfToken,
+      body: { saved },
+    });
+    if (!result.ok) {
+      setNote(error(result.code));
+      return;
+    }
+    setTopic((now) => (now === null ? now : { ...now, saved: result.data.saved }));
+    onOwn({ saved: result.data.saved });
+    setNote(result.data.saved ? t('topic.savedDone') : t('topic.unsavedDone'));
+  }
+
+  /** Answering follows the topic, unless the viewer stopped following it: ask how it stands. */
+  async function ownAgain() {
+    const result = await callApi<TopicView>(forumPaths.topic(creatorId, topicId));
+    if (!result.ok) return;
+    setTopic((now) =>
+      now === null ? now : { ...now, following: result.data.following, saved: result.data.saved },
+    );
+  }
 
   const vote = useVote(
     forumPaths.topicVote(creatorId, topicId),
@@ -1094,6 +1212,27 @@ function TopicDetail({
           </p>
         </div>
       </div>
+      {topic.canFollow && csrfToken !== null && (
+        <div className={styles.ownActions} role="group" aria-label={t('topic.own')}>
+          <Button
+            size="small"
+            variant="line"
+            data-forum-follow={topic.following ? 'on' : 'off'}
+            onClick={() => void follow(!topic.following)}
+          >
+            {topic.following ? t('topic.unfollow') : t('topic.follow')}
+          </Button>
+          <Button
+            size="small"
+            variant="line"
+            icon="bookmark"
+            data-forum-save={topic.saved ? 'on' : 'off'}
+            onClick={() => void save(!topic.saved)}
+          >
+            {topic.saved ? t('topic.unsave') : t('topic.save')}
+          </Button>
+        </div>
+      )}
       {topic.body !== '' && <Paragraphs text={topic.body} />}
       {topic.linkUrl !== null && (
         <p className={styles.link}>
@@ -1191,6 +1330,7 @@ function TopicDetail({
         onRestrain={setRestraining}
         onMe={onMe}
         onCount={(delta, deleted) => {
+          if (delta > 0 && !topic.following) void ownAgain();
           const next = { ...topic, replyCount: Math.max(0, topic.replyCount + delta) };
           // The database takes the mark away with the chosen answer.
           if (deleted !== undefined && deleted === topic.answerReplyId) {

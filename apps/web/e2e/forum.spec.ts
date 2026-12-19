@@ -850,4 +850,119 @@ test.describe('Forum (F-94, F-95)', () => {
     await expect(writer.page.locator('[data-forum-restraint]')).toHaveCount(0);
     await writer.page.context().close();
   });
+
+  test('fans follow and save topics and see the new answers (Teil 6c-1, F-96)', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const viewport = page.viewportSize();
+    const scene = await membershipScene(page, 'forum-follow');
+    const { creator } = scene;
+    const on = await page.request.put(`/v1/creators/${creator.creatorId}/areas/forum`, {
+      headers: headersOf(creator),
+      data: { on: true },
+    });
+    expect(on.status(), 'forum on').toBe(200);
+    await page.goto('/studio/community');
+    await page.getByRole('button', { name: 'Bereich anlegen' }).click();
+    const areaDialog = page.getByRole('dialog', { name: 'Bereich anlegen' });
+    await areaDialog.getByLabel('Name').fill('Plaudern');
+    await areaDialog.getByRole('button', { name: 'Bereich anlegen' }).click();
+    await expect(areaDialog).toBeHidden();
+    await page.getByRole('button', { name: 'Thema erstellen' }).click();
+    const composer = page.getByRole('dialog', { name: 'Thema erstellen' });
+    await composer.getByLabel('Titel').fill('Willkommen im Forum');
+    await composer.getByRole('textbox', { name: 'Text', exact: true }).fill('Stellt euch vor.');
+    await composer.getByRole('button', { name: 'Thema veröffentlichen' }).click();
+    await expect(composer).toBeHidden();
+    // Who starts a topic follows it.
+    const welcome = page.locator('[data-topic-view="Willkommen im Forum"]');
+    await expect(welcome.getByRole('button', { name: 'Nicht mehr folgen' })).toBeVisible();
+
+    // ── A fan: nothing followed yet ──────────────────────────────────────
+    const fanPerson = await newPerson(browser, 'forum-follow-fan', viewport);
+    const fan = await personOn(fanPerson.page);
+    await makeFan(fan.userId, creator.creatorId, scene.fan.id);
+    await fan.page.goto(`${pageOrigin(creator.address)}/forum`);
+    const followed = fan.page.locator('[data-forum-list="followed"]');
+    const saved = fan.page.locator('[data-forum-list="saved"]');
+    await followed.click();
+    await expect(followed).toHaveAttribute('aria-pressed', 'true');
+    await expect(fan.page.locator('[data-forum-empty]')).toContainText(
+      'Du folgst noch keinem Thema.',
+    );
+    await expect(fan.page.getByRole('radio', { name: 'Beliebt' })).toHaveCount(0);
+    await expectNoBlockingFindings(fan.page);
+
+    // Saves it, then answers: answering follows it.
+    await fan.page.getByRole('button', { name: 'Alle Themen' }).click();
+    await topicCard(fan.page, 'Willkommen im Forum')
+      .getByRole('link', { name: 'Willkommen im Forum' })
+      .click();
+    const fanWelcome = fan.page.locator('[data-topic-view="Willkommen im Forum"]');
+    await fanWelcome.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(
+      fan.page.getByRole('status').filter({ hasText: 'Unter «Gespeichert» abgelegt.' }),
+    ).toHaveCount(1);
+    await expect(fanWelcome.getByRole('button', { name: 'Nicht mehr speichern' })).toBeVisible();
+    await expect(fanWelcome.getByRole('button', { name: 'Folgen', exact: true })).toBeVisible();
+    await fanWelcome.getByLabel('Antwort schreiben').fill('Hallo zusammen!');
+    await fanWelcome.getByRole('button', { name: 'Antwort senden' }).click();
+    const naming = fan.page.getByRole('dialog', { name: 'Wähl deinen Anzeigenamen' });
+    await naming.getByLabel('Anzeigename').fill('Lea');
+    await naming.getByRole('button', { name: 'Namen speichern und senden' }).click();
+    await expect(
+      fanWelcome.locator('article[data-reply]', { hasText: 'Hallo zusammen' }),
+    ).toBeVisible();
+    await expect(fanWelcome.getByRole('button', { name: 'Nicht mehr folgen' })).toBeVisible();
+    await expectNoBlockingFindings(fan.page);
+    await fan.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+    await saved.click();
+    await expect(topicCard(fan.page, 'Willkommen im Forum')).toBeVisible();
+    await followed.click();
+    const card = topicCard(fan.page, 'Willkommen im Forum');
+    await expect(card).toBeVisible();
+    // Their own answer is not new to them.
+    await expect(card.locator('[data-forum-new]')).toHaveCount(0);
+
+    // ── The team answers: new for the fan ────────────────────────────────
+    await welcome.getByLabel('Antwort schreiben').fill('Schön, dass du da bist.');
+    await welcome.getByRole('button', { name: 'Antwort senden' }).click();
+    await expect(welcome.locator('article[data-reply]', { hasText: 'Schön, dass' })).toBeVisible();
+    await fan.page.reload();
+    await followed.click();
+    await expect(card.locator('[data-forum-new]')).toHaveText('1 neue Antwort');
+    await expectNoBlockingFindings(fan.page);
+    await card.getByRole('link', { name: 'Willkommen im Forum' }).click();
+    await expect(
+      fanWelcome.locator('article[data-reply]', { hasText: 'Schön, dass' }),
+    ).toBeVisible();
+    await fan.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+    await expect(card.locator('[data-forum-new]')).toHaveCount(0);
+    // Read stays read.
+    await fan.page.reload();
+    await followed.click();
+    await expect(card).toBeVisible();
+    await expect(card.locator('[data-forum-new]')).toHaveCount(0);
+
+    // ── «Nicht mehr folgen» and «Nicht mehr speichern» ───────────────────
+    await card.getByRole('link', { name: 'Willkommen im Forum' }).click();
+    await fanWelcome.getByRole('button', { name: 'Nicht mehr folgen' }).click();
+    await expect(
+      fan.page.getByRole('status').filter({ hasText: 'Du folgst diesem Thema nicht mehr.' }),
+    ).toHaveCount(1);
+    await fanWelcome.getByRole('button', { name: 'Nicht mehr speichern' }).click();
+    await expect(fanWelcome.getByRole('button', { name: 'Speichern', exact: true })).toBeVisible();
+    await fan.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+    await expect(card).toHaveCount(0);
+    await fan.page.reload();
+    await saved.click();
+    await expect(fan.page.locator('[data-forum-empty]')).toContainText('Noch nichts gespeichert.');
+    await followed.click();
+    await expect(fan.page.locator('[data-forum-empty]')).toContainText(
+      'Du folgst noch keinem Thema.',
+    );
+    await fan.page.context().close();
+  });
 });

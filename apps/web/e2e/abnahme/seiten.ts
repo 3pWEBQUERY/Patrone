@@ -485,6 +485,12 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'forum.spec.ts',
         test: 'the team mutes a fan for days or blocks them; they read on (Teil 6b-2c, F-95)',
       },
+      {
+        state:
+          '«Forum»: «Gefolgt» and «Gespeichert», empty and with «1 neue Antwort», «Folgen» and «Speichern» in a topic (F-96)',
+        spec: 'forum.spec.ts',
+        test: 'fans follow and save topics and see the new answers (Teil 6c-1, F-96)',
+      },
     ],
   },
   {

@@ -661,6 +661,7 @@ export {
   type PayoutSetupLinkView,
 } from './payout-setup.js';
 export { liftForumMute, muteInForum } from './forum-mutes.js';
+export { followWhenWriting, markTopicSeen, setFollowing, setSaved } from './forum-follows.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
 export {
   IN_TRASH,

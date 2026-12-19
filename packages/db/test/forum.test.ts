@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { controversy, popularRank } from '@aera/domain';
 import { DbRuleViolation, isUniqueViolation, translateDbError } from '../src/errors.js';
+import { followWhenWriting, markTopicSeen, setFollowing, setSaved } from '../src/forum-follows.js';
 import { liftForumMute, muteInForum } from '../src/forum-mutes.js';
 import { createCreator, createUser, useDatabase } from './helpers.js';
 
@@ -1250,5 +1251,108 @@ describe('muting in the forum (F-95 point 4)', () => {
         }),
       ),
     ).toBe('forumChange');
+  });
+});
+
+describe('following and saving topics (FO-12, F-96 point 1)', () => {
+  it('follows by writing, keeps «Nicht mehr folgen», and never sees back', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const at = new Date('2026-12-19T10:00:00Z');
+    const mark = { creatorId: s.creatorId, topicId: t.id, userId: s.fan.id };
+    await followWhenWriting(s.tenant, { ...mark, at });
+    const row = () =>
+      s.tenant.forumTopicFollow.findUniqueOrThrow({
+        where: { topicId_userId: { topicId: t.id, userId: s.fan.id } },
+      });
+    expect(await row()).toMatchObject({ following: true, seenAt: at, createdAt: at });
+
+    // Opening it later counts; an older open does not go back.
+    const later = new Date(at.getTime() + DAY);
+    await markTopicSeen(s.tenant, { topicId: t.id, userId: s.fan.id, at: later });
+    await markTopicSeen(s.tenant, { topicId: t.id, userId: s.fan.id, at });
+    expect((await row()).seenAt).toEqual(later);
+
+    // «Nicht mehr folgen» holds through a later answer of theirs.
+    await setFollowing(s.tenant, { ...mark, at: later, following: false });
+    const after = new Date(later.getTime() + DAY);
+    await followWhenWriting(s.tenant, { ...mark, at: after });
+    expect(await row()).toMatchObject({ following: false, seenAt: after });
+    await setFollowing(s.tenant, { ...mark, at: after, following: true });
+    expect(await row()).toMatchObject({ following: true, seenAt: after });
+
+    // Seeing a topic one does not follow writes nothing.
+    const other = await createUser(ctx.client);
+    await markTopicSeen(s.tenant, { topicId: t.id, userId: other.id, at: after });
+    expect(await s.tenant.forumTopicFollow.count({ where: { userId: other.id } })).toBe(0);
+
+    // A follow stays with its topic and person, and on its page.
+    expect(
+      await ruleOf(
+        s.tenant.forumTopicFollow.update({
+          where: { topicId_userId: { topicId: t.id, userId: s.fan.id } },
+          data: { userId: other.id },
+        }),
+      ),
+    ).toBe('forumChange');
+    expect(
+      await checkOf(
+        s.tenant.forumTopicFollow.update({
+          where: { topicId_userId: { topicId: t.id, userId: s.fan.id } },
+          data: { seenAt: new Date(after.getTime() - 3 * DAY) },
+        }),
+      ),
+    ).toContain('forum_topic_follows_seen_valid');
+    const elsewhere = await scene();
+    expect(await elsewhere.tenant.forumTopicFollow.count()).toBe(0);
+  });
+
+  it('saves a topic once, in its first place, and takes it off', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const at = new Date('2026-12-19T10:00:00Z');
+    const mark = { creatorId: s.creatorId, topicId: t.id, userId: s.fan.id };
+    await setSaved(s.tenant, { ...mark, at, saved: true });
+    await setSaved(s.tenant, { ...mark, at: new Date(at.getTime() + DAY), saved: true });
+    const rows = await s.tenant.forumTopicSave.findMany({ where: { userId: s.fan.id } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.savedAt).toEqual(at);
+    expect(
+      await ruleOf(
+        s.tenant.forumTopicSave.update({
+          where: { topicId_userId: { topicId: t.id, userId: s.fan.id } },
+          data: { userId: s.owner.id },
+        }),
+      ),
+    ).toBe('forumChange');
+    await setSaved(s.tenant, { ...mark, at, saved: false });
+    await setSaved(s.tenant, { ...mark, at, saved: false });
+    expect(await s.tenant.forumTopicSave.count()).toBe(0);
+    // A topic of another page is not this page's to save (the topic's key holds its page).
+    const elsewhere = await scene();
+    await expect(
+      setSaved(elsewhere.tenant, { ...mark, creatorId: elsewhere.creatorId, at, saved: true }),
+    ).rejects.toThrow();
+  });
+
+  it('goes with a deleted account', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const at = new Date();
+    const mark = { creatorId: s.creatorId, topicId: t.id, userId: s.fan.id, at };
+    await followWhenWriting(s.tenant, mark);
+    await setSaved(s.tenant, { ...mark, saved: true });
+    const result = await ctx.db.deletion.deleteAccount({
+      userId: s.fan.id,
+      at: new Date(at.getTime() + 1000),
+    });
+    expect(result.status).toBe('deleted');
+    const audit = await ctx.client.auditLog.findFirstOrThrow({
+      where: { action: 'account.deleted', targetId: s.fan.id },
+      select: { metadata: true },
+    });
+    expect(audit.metadata).toMatchObject({ forumTopicFollows: 1, forumTopicSaves: 1 });
+    expect(await s.tenant.forumTopicFollow.count()).toBe(0);
+    expect(await s.tenant.forumTopicSave.count()).toBe(0);
   });
 });

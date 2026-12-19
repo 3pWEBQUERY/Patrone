@@ -340,7 +340,8 @@ export const broadcastRoutes: FastifyPluginAsyncZod<BroadcastRouteDeps> = async 
           audience,
           mediaId,
         },
-        { dayStart: broadcastDayStart(at), perDay },
+        // Stamped by the same clock as the day it counts in.
+        { dayStart: broadcastDayStart(at), perDay, at },
       );
       if (written.kind === 'limit') {
         throw new ApiError(

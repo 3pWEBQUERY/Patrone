@@ -4646,7 +4646,16 @@
       "unannouncedDone": "Topic is no longer an announcement.",
       "labelDone": "Label saved.",
       "closedNote": "This topic is closed. Answers, votes and poll votes are no longer possible.",
-      "heldNote": "This topic is in review. Everyone sees it once the team releases it. Until then, answers, votes and reports are not possible."
+      "heldNote": "This topic is in review. Everyone sees it once the team releases it. Until then, answers, votes and reports are not possible.",
+      "follow": "Follow",
+      "unfollow": "Unfollow",
+      "save": "Save",
+      "unsave": "Remove from saved",
+      "followedDone": "You follow this topic. New answers show under «Following».",
+      "unfollowedDone": "You no longer follow this topic.",
+      "savedDone": "Added to «Saved».",
+      "unsavedDone": "Removed from «Saved».",
+      "own": "Follow and save"
     },
     "poll": {
       "legend": "Poll",
@@ -4984,6 +4993,14 @@
       "muted": "You are muted until {date}. You can still read.",
       "action": "Mute",
       "actionLabel": "Mute or block {name}"
+    },
+    "lists": {
+      "title": "Your topics",
+      "followed": "Following",
+      "saved": "Saved",
+      "emptyFollowed": "You don't follow any topic yet. Starting a topic or answering in one follows it. Otherwise choose «Follow» in the topic.",
+      "emptySaved": "Nothing saved yet. Choose «Save» in a topic to find it here again.",
+      "newReplies": "{count, plural, one {# new answer} other {# new answers}}"
     }
   },
   "follow": {

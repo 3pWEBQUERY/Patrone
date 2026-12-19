@@ -162,6 +162,32 @@
   width: 17px;
   height: 17px;
 }
+/* «Deine Themen»: the viewer's own lists below the areas (F-96). */
+.ownTitle {
+  margin: 18px 8px 4px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+.ownName {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ownName svg {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+}
+.listTitle {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+}
+.fresh {
+  color: var(--ink);
+  font-weight: 600;
+}
 .areaTools {
   display: inline-flex;
   flex: none;
@@ -525,6 +551,12 @@
 }
 .detailActions {
   margin: 0;
+}
+/* «Folgen» and «Speichern» under the topic's head (F-96). */
+.ownActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .topicTools {
   display: flex;

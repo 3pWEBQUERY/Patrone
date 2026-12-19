@@ -114,6 +114,8 @@ model User {
   inboxBlocksSet        InboxBlock[]           @relation("InboxBlockBy")
   forumMutes            ForumMute[]            @relation("ForumMuteOf")
   forumMutesSet         ForumMute[]            @relation("ForumMuteBy")
+  forumTopicFollows     ForumTopicFollow[]
+  forumTopicSaves       ForumTopicSave[]
   payoutReviews         PayoutReview[]         @relation("PayoutReviewBy")
   payoutHolds           PayoutHold[]           @relation("PayoutHoldBy")
   payoutReleases        PayoutHold[]           @relation("PayoutHoldReleasedBy")
@@ -312,6 +314,8 @@ model Creator {
   forums               Forum[]
   forumSettings        ForumSettings?
   forumMutes           ForumMute[]
+  forumTopicFollows    ForumTopicFollow[]
+  forumTopicSaves      ForumTopicSave[]
   forumLabels          ForumLabel[]
   forumReports         ForumReport[]
   forumTopics          ForumTopic[]
@@ -1998,17 +2002,19 @@ model ForumTopic {
   heldAt        DateTime?        @map("held_at") @db.Timestamptz(3)
   heldReason    ForumHoldReason? @map("held_reason")
 
-  creator   Creator           @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  forum     Forum             @relation(fields: [forumId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  author    User              @relation("ForumTopicAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  label     ForumLabel?       @relation(fields: [labelId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  answer    ForumReply?       @relation("ForumTopicAnswer", fields: [answerReplyId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  creator   Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  forum     Forum              @relation(fields: [forumId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  author    User               @relation("ForumTopicAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  label     ForumLabel?        @relation(fields: [labelId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  answer    ForumReply?        @relation("ForumTopicAnswer", fields: [answerReplyId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
   media     ForumTopicMedia[]
   options   ForumPollOption[]
   pollVotes ForumPollVote[]
   replies   ForumReply[]
   votes     ForumTopicVote[]
   reports   ForumReport[]
+  follows   ForumTopicFollow[]
+  saves     ForumTopicSave[]
 
   @@unique([creatorId, id])
   @@unique([answerReplyId, creatorId])
@@ -2060,6 +2066,47 @@ model ForumMute {
   @@index([userId])
   @@index([mutedBy])
   @@map("forum_mutes")
+}
+
+/// Following a topic (FO-12, F-96 point 1). Who starts a topic or answers
+/// in it follows it by itself; «Nicht mehr folgen» keeps the row with
+/// `following` off, so that a later answer does not follow again. `seenAt`
+/// is when the person last opened the topic: answers after it are new to
+/// them. Whether they may still read it is asked when it is shown.
+model ForumTopicFollow {
+  creatorId String   @map("creator_id") @db.Uuid
+  topicId   String   @map("topic_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  following Boolean
+  seenAt    DateTime @map("seen_at") @db.Timestamptz(3)
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+
+  creator Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic   ForumTopic @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  user    User       @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([topicId, userId])
+  @@index([creatorId, userId])
+  @@index([userId])
+  @@map("forum_topic_follows")
+}
+
+/// «Speichern» (FO-12, F-96 point 1): a topic on the person's list
+/// «Gespeichert» in the forum of the page, without any message.
+model ForumTopicSave {
+  creatorId String   @map("creator_id") @db.Uuid
+  topicId   String   @map("topic_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  savedAt   DateTime @map("saved_at") @db.Timestamptz(3)
+
+  creator Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic   ForumTopic @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  user    User       @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([topicId, userId])
+  @@index([creatorId, userId, savedAt])
+  @@index([userId])
+  @@map("forum_topic_saves")
 }
 
 /// A label the team made for the topics of its forum, such as «Frage» or

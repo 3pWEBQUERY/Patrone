@@ -746,5 +746,25 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     fullPage: true,
     caret: 'initial',
   });
+  // Part 6c-1: the team answers once more; «Gefolgt» counts it for the asker.
+  const later = await page.request.post(
+    `/v1/creators/${creator.creatorId}/forum/topics/${question}/replies`,
+    {
+      headers: team,
+      data: { body: 'Für die Abendstreams nehme ich zusätzlich ein kleines Ringlicht.' },
+    },
+  );
+  expect(later.status(), 'later answer').toBe(201);
+  await asker.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+  await asker.page.locator('[data-forum-list="followed"]').click();
+  await expect(asker.page.locator('[data-forum-new]')).toHaveText('1 neue Antwort');
+  await asker.page.waitForTimeout(400);
+  await asker.page.screenshot({
+    path: `${out}forum-gefolgt-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
   await asker.page.context().close();
 });

@@ -1241,3 +1241,57 @@ Die übrigen Fotos von Abschnitt 31 sind unverändert. Der Fotolauf hat sie neu 
   - Alle Tests grün: `db` 717 Tests (Zweige 90.9 %), `api` 1282 Tests (Zweige 92.14 %), `web` 562 Tests.
   - Eine Aufgabe schlug fehl: eslint meldete in `e2e/forum.spec.ts` ein `let`, das `const` sein muss. Behoben; danach sind eslint, tsc und prettier grün.
 - Schönheitsfehler, offen: Im Dialog steht «Wie lange?» ohne Abstand direkt unter der Einleitung.
+
+## Teil 6c-1: Forum, Folgen und Speichern (19.12.2026)
+
+Gebaut nach F-96 Punkt 1 («Automatisch + Liste»), PRD FO-12.
+
+### Gebaut
+
+- **domain:** `FORUM_TOPIC_LISTS` (`followed`, `saved`).
+- **Datenbank** (Migration `20261219130000_forum_folgen`):
+  - `forum_topic_follows`: je Person und Thema eine Zeile mit `following` und `seen_at` (wann die Person das Thema zuletzt geöffnet hat). Ein CHECK hält `seen_at` nicht vor dem Anlegen.
+  - `forum_topic_saves`: je Person und Thema eine Zeile mit `saved_at`.
+  - Ein Trigger lehnt den Wechsel von Seite, Thema oder Person ab (AE039).
+  - Beide Tabellen gehören zur Seite (`creator_id`, Mandantenfilter) und verschwinden mit dem Konto; das Löschprotokoll zählt sie.
+  - `packages/db/src/forum-follows.ts`: `followWhenWriting`, `setFollowing`, `markTopicSeen`, `setSaved`.
+- **API (`routes/forum.ts`):**
+  - Wer ein Thema erstellt oder antwortet, folgt ihm, in derselben Transaktion wie der Beitrag. Gab es schon eine Zeile, wird nur «gesehen» nachgeführt.
+  - `PUT …/topics/:topicId/follow` mit `{ following }`, `PUT …/save` mit `{ saved }`, `POST …/seen` (204). Alle drei verlangen die Anmeldung und das Recht zu lesen; wer nicht lesen darf, bekommt wie bisher keinen Inhalt.
+  - `GET …/forum/topics?list=followed|saved`: nur Themen in Bereichen, die die Person lesen darf. Ohne Anmeldung eine leere Liste. «Gefolgt» nach der neuesten Antwort, «Gespeichert» nach dem Zeitpunkt des Speicherns.
+  - Jede Themenliste trägt `newReplies`: Antworten anderer Personen seit dem letzten Öffnen, nur in gefolgten und lesbaren Themen. Entfernte, gesperrte und zurückgehaltene Antworten zählen nicht.
+  - Ein Thema trägt `canFollow`, `following` und `saved`.
+- **Seite, Reiter «Forum»:**
+  - Unter den Bereichen steht für Angemeldete «Deine Themen» mit «Gefolgt» und «Gespeichert». In diesen Listen fallen Sortierung und Kennzeichen-Filter weg; der Titel der Liste steht an ihrer Stelle.
+  - Leer: «Du folgst noch keinem Thema. …» und «Noch nichts gespeichert. …».
+  - Auf der Karte steht «1 neue Antwort» oder «N neue Antworten». Wer das Thema öffnet, hat sie gelesen; die Zahl verschwindet sofort.
+  - Im Thema unter dem Titel «Folgen» / «Nicht mehr folgen» und «Speichern» / «Nicht mehr speichern», mit Bestätigung für Screenreader. Wer in einem Thema antwortet, sieht danach «Nicht mehr folgen».
+  - «Nicht mehr folgen» in «Gefolgt» und «Nicht mehr speichern» in «Gespeichert» nehmen das Thema gleich aus der Liste.
+
+### Entscheide in diesem Teil
+
+- **«Nicht mehr folgen» hält.** Wer einem Thema nicht mehr folgt und später darin antwortet, folgt ihm nicht wieder. Sonst wäre das Abbestellen nach jeder Antwort weg.
+- **Speichern ohne Mitteilungen.** So steht es in F-96; «Gespeichert» und «Gefolgt» sind unabhängig.
+- **Zweimal speichern ändert den Platz nicht.** Die Liste zeigt, wann ein Thema zuerst gespeichert wurde.
+- **«Deine Themen» nur auf der Seite.** Im Studio bleibt die Spalte wie in Bild 7. «Folgen» und «Speichern» stehen auch dort im Thema; das Team folgt seinen eigenen Themen automatisch.
+- **Die Schaltflächen beginnen mit einem Verb:** «Nicht mehr speichern» statt «Gespeichert».
+- **Schreibweise:** Die Zahl auf der Karte heisst «Kommentare», wie bisher; die neue Zahl heisst «neue Antworten», wie in F-96 und im Thema («Antworten»). Beide stehen nebeneinander; ob die Karte auch «Antworten» sagen soll, entscheidet Alexander bei Gelegenheit.
+
+### Fotos
+
+- `bilder/31-studio/forum-gefolgt-1440-aera.jpg` und `-390-aera.jpg` (neu): «Gefolgt» mit «1 neue Antwort», nachdem das Team noch einmal geantwortet hat.
+- `forum-fan-…` und `forum-thema-…` neu aufgenommen: «Deine Themen» in der Spalte, «Nicht mehr folgen» und «Speichern» im Thema.
+
+### Tests
+
+- `db`: Block «following and saving topics (FO-12, F-96 point 1)» mit 3 Tests: Folgen beim Schreiben, «gesehen» geht nicht zurück, «Nicht mehr folgen» hält, AE039 und CHECK; einmal speichern mit erstem Platz, Entfernen, keine fremde Seite; Löschen des Kontos mit Protokoll.
+- `api`: `forum.test.ts`, Block mit 2 Tests: Folgen, Speichern und Gesehen nur angemeldet und nur lesbar; automatisches Folgen; die Zahl neuer Antworten (ohne eigene, zurückgehaltene und entfernte); beide Listen in ihrer Reihenfolge; ein Thema, das nicht mehr lesbar ist, fällt aus den Listen. Mandantenmatrix: drei neue Routen und die beiden Listen; A's Fan folgt und speichert A's gesperrtes Thema. forum und tenancy zusammen 478 von 478.
+- `web`: `forum/model.test.ts` mit den Pfaden und `afterOwnMark` (24 Tests).
+- Browser `e2e/forum.spec.ts`, neuer Test «fans follow and save topics and see the new answers», bei 390 und 1440 px mit axe: leere Liste, Speichern, Antworten folgt, «1 neue Antwort» nach der Antwort des Teams, nach dem Öffnen gelesen (auch nach dem Neuladen), «Nicht mehr folgen» und «Nicht mehr speichern» leeren die Listen. Erster Lauf grün; danach alle sechs Forum-Tests zusammen: 12 von 12.
+- `e2e/abnahme/seiten.ts`: ein neuer geprüfter Zustand, abnahme.test 4 von 4.
+- Fotolauf `report/studio-31`: 2 von 2.
+- Nicht neu geprüft: Firefox und WebKit (laufen in der CI).
+- Voller Lauf `turbo run lint typecheck test`, 42 Aufgaben:
+  - Erster Lauf: 41 von 42 grün. Rot war `api` `broadcasts.test.ts` «sends three a day in Zurich, and again the next day» (429 statt 201). Das hat nichts mit 6c-1 zu tun, sondern mit dem Datum. Der Test stellt die Uhr der API auf den 18.12.2026, die Datenbank stempelte `created_at` aber mit der echten Zeit. Seit dem 19.12. lagen die drei Rundnachrichten deshalb im «nächsten Tag».
+  - Behoben an der Wurzel: `broadcasts.write` nimmt den Zeitpunkt der API (`at`) und stempelt damit; Tag und Stempel kommen so von derselben Uhr. Neuer `db`-Test «stamps a broadcast by the caller’s clock when it gives one». Im Betrieb ändert sich nichts, dort gehen beide Uhren gleich.
+  - Zweiter Lauf: 42 von 42 grün. `db` 721 Tests (Zweige 90.85 %), `api` 1287 Tests (Zweige 92.18 %), `web` 566 Tests. eslint, tsc und prettier grün.

@@ -11,6 +11,7 @@ import type {
   BestPeriod,
   ForumAccess,
   ForumAudience,
+  ForumTopicList,
   ReplyOrder,
   TopicKind,
   TopicOrder,
@@ -141,6 +142,8 @@ export interface TopicSummary {
   readonly reported: boolean;
   /** «Wird geprüft»: waits for the team; seen by its author and the team alone. */
   readonly held: boolean;
+  /** Answers by others since the viewer last opened a topic they follow (F-96). */
+  readonly newReplies: number;
 }
 
 export interface TopicsView {
@@ -180,6 +183,10 @@ export interface TopicView extends TopicSummary {
   readonly canReport: boolean;
   readonly answerReplyId: string | null;
   readonly forum: { readonly id: string; readonly name: string };
+  /** Signed in and may read it: «Folgen» and «Speichern» (F-96). */
+  readonly canFollow: boolean;
+  readonly following: boolean;
+  readonly saved: boolean;
 }
 
 /** An answer; the API sends the tree flat, each answer after the one it answers. */
@@ -330,10 +337,17 @@ export const forumPaths = {
       label?: string | null;
       order: TopicOrder;
       period: BestPeriod;
+      /** The viewer's own list, «Gefolgt» or «Gespeichert»: no area, label or order. */
+      list?: ForumTopicList | null;
       cursor?: string | null;
     },
   ) => {
     const params = new URLSearchParams();
+    if (query.list !== undefined && query.list !== null) {
+      params.set('list', query.list);
+      if (query.cursor !== undefined && query.cursor !== null) params.set('cursor', query.cursor);
+      return `/v1/creators/${creatorId}/forum/topics?${params.toString()}`;
+    }
     if (query.forum !== null) params.set('forum', query.forum);
     if (query.label !== undefined && query.label !== null) params.set('label', query.label);
     params.set('order', query.order);
@@ -346,6 +360,12 @@ export const forumPaths = {
     `/v1/creators/${creatorId}/forum/topics/${topicId}`,
   marks: (creatorId: string, topicId: string) =>
     `/v1/creators/${creatorId}/forum/topics/${topicId}/marks`,
+  follow: (creatorId: string, topicId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/follow`,
+  save: (creatorId: string, topicId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/save`,
+  seen: (creatorId: string, topicId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/seen`,
   answer: (creatorId: string, topicId: string) =>
     `/v1/creators/${creatorId}/forum/topics/${topicId}/answer`,
   labels: (creatorId: string) => `/v1/creators/${creatorId}/studio/forum/labels`,
@@ -442,6 +462,29 @@ export function summaryPart(
     myVote: topic.myVote,
     replyCount: topic.replyCount,
     lastReplyAt: topic.lastReplyAt,
+  };
+}
+
+/**
+ * A topic's entry once the viewer opened, followed or saved it: its new
+ * answers are read, and what left the viewer's own list shown leaves it.
+ */
+export function afterOwnMark(
+  view: TopicsView,
+  list: ForumTopicList | null,
+  topicId: string,
+  change: { readonly following?: boolean; readonly saved?: boolean; readonly seen?: boolean },
+): TopicsView {
+  const leaves =
+    (list === 'followed' && change.following === false) ||
+    (list === 'saved' && change.saved === false);
+  return {
+    ...view,
+    topics: leaves
+      ? view.topics.filter((topic) => topic.id !== topicId)
+      : view.topics.map((topic) =>
+          topic.id === topicId && change.seen === true ? { ...topic, newReplies: 0 } : topic,
+        ),
   };
 }
 

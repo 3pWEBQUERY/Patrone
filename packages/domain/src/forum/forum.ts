@@ -262,6 +262,13 @@ export function voteScore({ up, down }: VoteCount): number {
 export const TOPIC_ORDERS = ['popular', 'new', 'unanswered', 'best', 'controversial'] as const;
 export type TopicOrder = (typeof TOPIC_ORDERS)[number];
 
+/**
+ * A person's own lists of topics in a forum (FO-12, F-96 point 1):
+ * «Gefolgt», the topics they follow, and «Gespeichert».
+ */
+export const FORUM_TOPIC_LISTS = ['followed', 'saved'] as const;
+export type ForumTopicList = (typeof FORUM_TOPIC_LISTS)[number];
+
 export function isTopicOrder(value: string): value is TopicOrder {
   return (TOPIC_ORDERS as readonly string[]).includes(value);
 }

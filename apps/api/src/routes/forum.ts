@@ -6,10 +6,14 @@ import {
   blockFan,
   conversationOfFan,
   DbRuleViolation,
+  followWhenWriting,
   isUniqueViolation,
   isUuid,
   liftForumMute,
+  markTopicSeen,
   muteInForum,
+  setFollowing,
+  setSaved,
   translateDbError,
   unblockFan,
   type Database,
@@ -74,6 +78,7 @@ import {
   TOPIC_IMAGES_MAX,
   TOPIC_KINDS,
   TOPIC_ORDERS,
+  FORUM_TOPIC_LISTS,
   TOPIC_TITLE_MAX_LENGTH,
   topicBodyProblem,
   topicImagesProblem,
@@ -341,6 +346,8 @@ const topicSummary = z.object({
   reported: z.boolean(),
   /** «Wird geprüft»: waits for the team; seen by its author and the team alone (F-95). */
   held: z.boolean(),
+  /** Answers since the reader last opened a topic they follow (FO-12); 0 otherwise. */
+  newReplies: z.number().int(),
 });
 
 const topicsView = z.object({
@@ -380,6 +387,10 @@ const topicView = topicSummary.extend({
   /** The answer chosen; null without one. */
   answerReplyId: z.string().nullable(),
   forum: z.object({ id: z.string(), name: z.string() }),
+  /** Signed in and able to read it: «Folgen» and «Speichern» (FO-12). */
+  canFollow: z.boolean(),
+  following: z.boolean(),
+  saved: z.boolean(),
 });
 
 /**
@@ -428,8 +439,18 @@ const topicsQuery = z.object({
   order: z.enum(TOPIC_ORDERS).default('popular'),
   /** For «Beste» (FO-6). */
   period: z.enum(BEST_PERIODS).default('all'),
+  /**
+   * The reader's own lists (FO-12): «Gefolgt», latest answer first, or
+   * «Gespeichert», last saved first. The order and period do not apply.
+   */
+  list: z.enum(FORUM_TOPIC_LISTS).optional(),
   cursor: offsetCursor,
 });
+
+const followBody = z.object({ following: z.boolean() });
+const followView = z.object({ following: z.boolean() });
+const saveBody = z.object({ saved: z.boolean() });
+const saveView = z.object({ saved: z.boolean() });
 
 const repliesQuery = z.object({
   order: z.enum(REPLY_ORDERS).default('best'),
@@ -939,6 +960,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     myVote: 1 | -1 | null,
     badges: ReadonlyMap<string, string>,
     reported: ReadonlySet<string>,
+    fresh: ReadonlyMap<string, number> = new Map(),
   ): z.infer<typeof topicSummary> {
     const picture = row.media.find(
       ({ media }) => media.status === 'ready' && media.deletedAt === null,
@@ -966,7 +988,40 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       answered: row.answerReplyId !== null,
       reported: reported.has(row.id),
       held: row.heldAt !== null,
+      newReplies: readable ? (fresh.get(row.id) ?? 0) : 0,
     };
+  }
+
+  /**
+   * How many answers came into each of these topics since the reader last
+   * opened it, for the topics they follow (FO-12): answers of others that
+   * are shown, not their own.
+   */
+  async function newRepliesOf(
+    reader: Reader,
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, number>> {
+    if (reader.userId === null || ids.length === 0) return new Map();
+    const follows = await reader.tenant.forumTopicFollow.findMany({
+      where: { userId: reader.userId, following: true, topicId: { in: [...ids] } },
+      select: { topicId: true, seenAt: true },
+    });
+    if (follows.length === 0) return new Map();
+    const counts = await reader.tenant.forumReply.groupBy({
+      by: ['topicId'],
+      where: {
+        removedAt: null,
+        lockedAt: null,
+        heldAt: null,
+        authorId: { not: reader.userId },
+        OR: follows.map((follow) => ({
+          topicId: follow.topicId,
+          createdAt: { gt: follow.seenAt },
+        })),
+      },
+      _count: { _all: true },
+    });
+    return new Map(counts.map((count) => [count.topicId, count._count._all]));
   }
 
   /**
@@ -1659,7 +1714,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     async (request, reply) => {
       reply.header('cache-control', 'private, no-store');
       const { creatorId } = request.params;
-      const { forum, label, order, period, cursor } = request.query;
+      const { forum, label, order, period, list, cursor } = request.query;
       if (forum !== undefined && !isUuid(forum)) throw notFound();
       if (label !== undefined && !isUuid(label)) throw notFound();
       const reader = await readerOf(request, creatorId);
@@ -1670,35 +1725,64 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const rights = await rightsIn(reader, creatorId, ids);
       if (forum !== undefined && !rights.has(forum)) throw notFound();
       const offset = cursor === undefined ? 0 : Number(cursor);
-      const since = order === 'best' ? bestSince(now(), period) : null;
-      const rows = await reader.tenant.forumTopic.findMany({
-        where: {
-          forumId: { in: [...rights.keys()] },
-          removedAt: null,
-          lockedAt: null,
-          ...listedFor(reader),
-          ...(order === 'unanswered' ? { replyCount: 0 } : {}),
-          ...(label === undefined ? {} : { labelId: label }),
-          ...(since === null ? {} : { createdAt: { gte: since } }),
-        },
-        orderBy: topicOrderBy(order),
-        skip: offset,
-        take: TOPICS_PAGE_SIZE + 1,
-        select: TOPIC_SELECT,
-      });
+      // The reader's own lists hold only what they may read.
+      const readable = [...rights].filter(([, right]) => right.read.allowed).map(([id]) => id);
+      const shown = {
+        removedAt: null,
+        lockedAt: null,
+        ...listedFor(reader),
+        ...(label === undefined ? {} : { labelId: label }),
+      };
+      let rows: TopicRow[];
+      if (list !== undefined) {
+        const userId = reader.userId;
+        if (userId === null) return { topics: [], next: null };
+        const where = { ...shown, forumId: { in: readable } };
+        rows =
+          list === 'followed'
+            ? await reader.tenant.forumTopic.findMany({
+                where: { ...where, follows: { some: { userId, following: true } } },
+                orderBy: [
+                  { lastReplyAt: { sort: 'desc', nulls: 'last' } },
+                  { createdAt: 'desc' },
+                  { id: 'desc' },
+                ],
+                skip: offset,
+                take: TOPICS_PAGE_SIZE + 1,
+                select: TOPIC_SELECT,
+              })
+            : (
+                await reader.tenant.forumTopicSave.findMany({
+                  where: { userId, topic: where },
+                  orderBy: [{ savedAt: 'desc' }, { topicId: 'desc' }],
+                  skip: offset,
+                  take: TOPICS_PAGE_SIZE + 1,
+                  select: { topic: { select: TOPIC_SELECT } },
+                })
+              ).map((save) => save.topic);
+      } else {
+        const since = order === 'best' ? bestSince(now(), period) : null;
+        rows = await reader.tenant.forumTopic.findMany({
+          where: {
+            ...shown,
+            forumId: { in: [...rights.keys()] },
+            ...(order === 'unanswered' ? { replyCount: 0 } : {}),
+            ...(since === null ? {} : { createdAt: { gte: since } }),
+          },
+          orderBy: topicOrderBy(order),
+          skip: offset,
+          take: TOPICS_PAGE_SIZE + 1,
+          select: TOPIC_SELECT,
+        });
+      }
       const page = rows.slice(0, TOPICS_PAGE_SIZE);
-      const [name, votes, badges, reported] = await Promise.all([
+      const pageIds = page.map((row) => row.id);
+      const [name, votes, badges, reported, fresh] = await Promise.all([
         pageName(reader.tenant, creatorId),
-        myTopicVotes(
-          reader.tenant,
-          reader.userId,
-          page.map((row) => row.id),
-        ),
+        myTopicVotes(reader.tenant, reader.userId, pageIds),
         badgesOf(reader.tenant, creatorId, page),
-        reportedAmong(
-          reader,
-          page.map((row) => row.id),
-        ),
+        reportedAmong(reader, pageIds),
+        newRepliesOf(reader, pageIds),
       ]);
       return {
         topics: page.map((row) =>
@@ -1710,6 +1794,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
             votes.get(row.id) ?? null,
             badges,
             reported,
+            fresh,
           ),
         ),
         next: rows.length > TOPICS_PAGE_SIZE ? String(offset + TOPICS_PAGE_SIZE) : null,
@@ -1723,36 +1808,49 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     topic: TopicRow,
     rights: ForumRights,
   ): Promise<z.infer<typeof topicView>> {
-    const [name, votes, area, options, counts, mine, badges, reported] = await Promise.all([
-      pageName(reader.tenant, creatorId),
-      myTopicVotes(reader.tenant, reader.userId, [topic.id]),
-      reader.tenant.forum.findUniqueOrThrow({
-        where: { id: topic.forumId },
-        select: { id: true, name: true },
-      }),
-      topic.kind === 'poll'
-        ? reader.tenant.forumPollOption.findMany({
-            where: { topicId: topic.id },
-            orderBy: { position: 'asc' },
-            select: { id: true, label: true },
-          })
-        : Promise.resolve([]),
-      topic.kind === 'poll'
-        ? reader.tenant.forumPollVote.groupBy({
-            by: ['optionId'],
-            where: { topicId: topic.id },
-            _count: { _all: true },
-          })
-        : Promise.resolve([]),
-      topic.kind === 'poll' && reader.userId !== null
-        ? reader.tenant.forumPollVote.findUnique({
-            where: { topicId_userId: { topicId: topic.id, userId: reader.userId } },
-            select: { optionId: true },
-          })
-        : Promise.resolve(null),
-      badgesOf(reader.tenant, creatorId, [topic]),
-      reportedAmong(reader, [topic.id]),
-    ]);
+    const [name, votes, area, options, counts, mine, badges, reported, follow, save] =
+      await Promise.all([
+        pageName(reader.tenant, creatorId),
+        myTopicVotes(reader.tenant, reader.userId, [topic.id]),
+        reader.tenant.forum.findUniqueOrThrow({
+          where: { id: topic.forumId },
+          select: { id: true, name: true },
+        }),
+        topic.kind === 'poll'
+          ? reader.tenant.forumPollOption.findMany({
+              where: { topicId: topic.id },
+              orderBy: { position: 'asc' },
+              select: { id: true, label: true },
+            })
+          : Promise.resolve([]),
+        topic.kind === 'poll'
+          ? reader.tenant.forumPollVote.groupBy({
+              by: ['optionId'],
+              where: { topicId: topic.id },
+              _count: { _all: true },
+            })
+          : Promise.resolve([]),
+        topic.kind === 'poll' && reader.userId !== null
+          ? reader.tenant.forumPollVote.findUnique({
+              where: { topicId_userId: { topicId: topic.id, userId: reader.userId } },
+              select: { optionId: true },
+            })
+          : Promise.resolve(null),
+        badgesOf(reader.tenant, creatorId, [topic]),
+        reportedAmong(reader, [topic.id]),
+        reader.userId === null
+          ? Promise.resolve(null)
+          : reader.tenant.forumTopicFollow.findUnique({
+              where: { topicId_userId: { topicId: topic.id, userId: reader.userId } },
+              select: { following: true },
+            }),
+        reader.userId === null
+          ? Promise.resolve(null)
+          : reader.tenant.forumTopicSave.findUnique({
+              where: { topicId_userId: { topicId: topic.id, userId: reader.userId } },
+              select: { savedAt: true },
+            }),
+      ]);
     const tally = new Map(counts.map((count) => [count.optionId, count._count._all]));
     const own = reader.userId !== null && topic.authorId === reader.userId;
     // What waits for the team takes nothing until released.
@@ -1789,6 +1887,9 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       canReport: shown && !own && !reader.team,
       answerReplyId: topic.answerReplyId,
       forum: area,
+      canFollow: reader.userId !== null && rights.read.allowed,
+      following: follow?.following === true,
+      saved: save !== null,
     };
   }
 
@@ -1810,6 +1911,79 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const { topic, rights } = await topicOf(reader, creatorId, topicId);
       require(rights.read);
       return topicViewOf(reader, creatorId, topic, rights);
+    },
+  );
+
+  /**
+   * A topic the reader may follow or save (FO-12): signed in and able to
+   * read it. One that waits for the team is its author's alone.
+   */
+  async function markable(request: FastifyRequest, creatorId: string, topicId: string) {
+    const reader = await readerOf(request, creatorId);
+    const userId = signedIn(reader);
+    const { rights } = await topicOf(reader, creatorId, topicId);
+    require(rights.read);
+    return { reader, userId };
+  }
+
+  app.put(
+    '/v1/creators/:creatorId/forum/topics/:topicId/follow',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: '«Folgen» or «Nicht mehr folgen» (FO-12, F-96 point 1)',
+        params: topicParams,
+        body: followBody,
+        response: { 200: followView },
+      },
+    },
+    async (request) => {
+      const { creatorId, topicId } = request.params;
+      const { reader, userId } = await markable(request, creatorId, topicId);
+      const { following } = request.body;
+      await setFollowing(reader.tenant, { creatorId, topicId, userId, at: now(), following });
+      return { following };
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/forum/topics/:topicId/save',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: '«Speichern» or taking it off the list «Gespeichert» (FO-12, F-96 point 1)',
+        params: topicParams,
+        body: saveBody,
+        response: { 200: saveView },
+      },
+    },
+    async (request) => {
+      const { creatorId, topicId } = request.params;
+      const { reader, userId } = await markable(request, creatorId, topicId);
+      const { saved } = request.body;
+      await setSaved(reader.tenant, { creatorId, topicId, userId, at: now(), saved });
+      return { saved };
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/forum/topics/:topicId/seen',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'The reader opened the topic: its answers are no longer new to them (FO-12)',
+        params: topicParams,
+        response: { 204: z.null().describe('No content') },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, topicId } = request.params;
+      const { reader, userId } = await markable(request, creatorId, topicId);
+      await markTopicSeen(reader.tenant, { topicId, userId, at: now() });
+      return reply.code(204).send(null);
     },
   );
 
@@ -1929,6 +2103,8 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
             });
           }
         }
+        // Who starts a topic follows it (FO-12, F-96 point 1).
+        await followWhenWriting(tx, { creatorId, topicId: topic.id, userId, at });
         return topic;
       });
       const topic = await reader.tenant.forumTopic.findUniqueOrThrow({
@@ -2356,20 +2532,25 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const text = normalizeReply(request.body.body);
       const at = now();
       const hold = await holdFor(reader, creatorId, userId, [text]);
-      const row = await tenant.forumReply.create({
-        data: {
-          creatorId,
-          topicId,
-          authorId: userId,
-          asCreator: reader.team,
-          depth,
-          body: text,
-          createdAt: at,
-          heldAt: hold === null ? null : at,
-          heldReason: hold,
-          ...(parentId === undefined ? {} : { parentId }),
-        },
-        select: REPLY_SELECT,
+      const row = await tenant.transaction(async (tx) => {
+        const created = await tx.forumReply.create({
+          data: {
+            creatorId,
+            topicId,
+            authorId: userId,
+            asCreator: reader.team,
+            depth,
+            body: text,
+            createdAt: at,
+            heldAt: hold === null ? null : at,
+            heldReason: hold,
+            ...(parentId === undefined ? {} : { parentId }),
+          },
+          select: REPLY_SELECT,
+        });
+        // Who answers follows the topic, unless they once chose not to (F-96 point 1).
+        await followWhenWriting(tx, { creatorId, topicId, userId, at });
+        return created;
       });
       const [name, badges] = await Promise.all([
         pageName(tenant, creatorId),

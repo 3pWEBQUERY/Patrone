@@ -782,6 +782,20 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
       mutedUntil: new Date(mutedAt.getTime() + 7 * 24 * 60 * 60 * 1000),
     },
   });
+  // A's fan follows and saved A's locked topic (FO-12): their lists are theirs alone.
+  await tenantA.forumTopicFollow.create({
+    data: {
+      creatorId: creatorA.id,
+      topicId: forumTopic.id,
+      userId: fanA.id,
+      following: true,
+      seenAt: mutedAt,
+      createdAt: mutedAt,
+    },
+  });
+  await tenantA.forumTopicSave.create({
+    data: { creatorId: creatorA.id, topicId: forumTopic.id, userId: fanA.id, savedAt: mutedAt },
+  });
   const forumPoll = await tenantA.forumTopic.create({
     data: {
       creatorId: creatorA.id,

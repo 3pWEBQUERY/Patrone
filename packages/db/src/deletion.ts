@@ -122,6 +122,8 @@ interface Removed {
   readonly inboxBlocks: number;
   /** Mutes in the forums of pages (F-95): kept out of nothing any more. */
   readonly forumMutes: number;
+  readonly forumTopicFollows: number;
+  readonly forumTopicSaves: number;
   readonly guestAddresses: number;
   readonly exportsExpired: number;
   readonly trashed: Record<'posts' | 'tiers' | 'products' | 'collections' | 'media', number>;
@@ -323,6 +325,8 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
           });
           const inboxBlocks = await tx.inboxBlock.deleteMany({ where: { userId } });
           const forumMutes = await tx.forumMute.deleteMany({ where: { userId } });
+          const forumTopicFollows = await tx.forumTopicFollow.deleteMany({ where: { userId } });
+          const forumTopicSaves = await tx.forumTopicSave.deleteMany({ where: { userId } });
           const guestOrders = await tx.order.updateMany({
             where: { guestEmail: user.email },
             data: { guestEmail: null },
@@ -360,6 +364,8 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             forumPictures: forumPictures.count,
             inboxBlocks: inboxBlocks.count,
             forumMutes: forumMutes.count,
+            forumTopicFollows: forumTopicFollows.count,
+            forumTopicSaves: forumTopicSaves.count,
             guestAddresses: guestOrders.count + guestMemberships.count,
             exportsExpired: exportsExpired.count,
             trashed,

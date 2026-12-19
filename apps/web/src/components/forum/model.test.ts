@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   accessBody,
+  afterOwnMark,
   afterVote,
   forumPaths,
   isForumError,
@@ -72,6 +73,7 @@ function topic(id: string): TopicSummary {
     answered: false,
     reported: false,
     held: false,
+    newReplies: 0,
   };
 }
 
@@ -116,6 +118,31 @@ describe('the paths of the forum', () => {
       '/v1/creators/c/forum/topics/t/replies?order=new&parent=r',
     );
     expect(forumPaths.picture('c', 'm', 'w480')).toBe('/v1/creators/c/media/m/files/w480');
+  });
+
+  it('asks for the own lists without area, label or order, and follows, saves and reads', () => {
+    expect(
+      forumPaths.topics('c', {
+        forum: 'f',
+        label: 'l',
+        order: 'best',
+        period: 'week',
+        list: 'followed',
+        cursor: null,
+      }),
+    ).toBe('/v1/creators/c/forum/topics?list=followed');
+    expect(
+      forumPaths.topics('c', {
+        forum: null,
+        order: 'popular',
+        period: 'all',
+        list: 'saved',
+        cursor: '20',
+      }),
+    ).toBe('/v1/creators/c/forum/topics?list=saved&cursor=20');
+    expect(forumPaths.follow('c', 't')).toBe('/v1/creators/c/forum/topics/t/follow');
+    expect(forumPaths.save('c', 't')).toBe('/v1/creators/c/forum/topics/t/save');
+    expect(forumPaths.seen('c', 't')).toBe('/v1/creators/c/forum/topics/t/seen');
   });
 
   it('opens a topic from its anchor and from no other', () => {
@@ -249,6 +276,34 @@ describe('lists', () => {
   });
 });
 
+describe('the own lists (F-96 point 1)', () => {
+  const fresh = { ...topic('a'), newReplies: 3 };
+  const view = { topics: [fresh, topic('b')], next: null };
+
+  it('reads the new answers of an opened topic, wherever it is listed', () => {
+    for (const list of [null, 'followed', 'saved'] as const) {
+      const after = afterOwnMark(view, list, 'a', { seen: true });
+      expect(after.topics.map((t) => [t.id, t.newReplies])).toEqual([
+        ['a', 0],
+        ['b', 0],
+      ]);
+    }
+  });
+
+  it('lets a topic leave «Gefolgt» once unfollowed and «Gespeichert» once unsaved', () => {
+    expect(ids2(afterOwnMark(view, 'followed', 'a', { following: false }))).toEqual(['b']);
+    expect(ids2(afterOwnMark(view, 'saved', 'a', { saved: false }))).toEqual(['b']);
+  });
+
+  it('keeps it in any other list, and keeps what was not opened', () => {
+    expect(ids2(afterOwnMark(view, 'saved', 'a', { following: false }))).toEqual(['a', 'b']);
+    expect(ids2(afterOwnMark(view, null, 'a', { saved: false }))).toEqual(['a', 'b']);
+    expect(afterOwnMark(view, 'followed', 'a', { following: true }).topics[0]?.newReplies).toBe(3);
+  });
+});
+
+const ids2 = (view: { topics: readonly TopicSummary[] }) => view.topics.map((t) => t.id);
+
 describe('summaryPart', () => {
   it('takes the marks, the answer and the numbers of a changed topic into its list entry', () => {
     const detail: TopicView = {
@@ -274,6 +329,9 @@ describe('summaryPart', () => {
       canChooseAnswer: true,
       answerReplyId: 'r',
       forum: { id: 'f', name: 'Fragen' },
+      canFollow: true,
+      following: true,
+      saved: false,
     };
     const entry = { ...topic('t'), ...summaryPart(detail) };
     expect(entry).toMatchObject({

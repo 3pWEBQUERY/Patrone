@@ -266,6 +266,37 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
           },
         ]),
     },
+    // Following, saving or opening A's topic, also from B's address: what the
+    // outsider may read they may keep, and the answer names nothing of A.
+    'PUT /v1/creators/:creatorId/forum/topics/:topicId/follow': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${topic(world, creatorId)}/follow`,
+          payload: { following: true },
+        })),
+    },
+    'PUT /v1/creators/:creatorId/forum/topics/:topicId/save': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${topic(world, creatorId)}/save`,
+          payload: { saved: true },
+        })),
+    },
+    'POST /v1/creators/:creatorId/forum/topics/:topicId/seen': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${topic(world, creatorId)}/seen`,
+        })),
+    },
     'PUT /v1/creators/:creatorId/forum/topics/:topicId/answer': {
       tenancy: 'creator',
       auth: 'signed_in',
@@ -510,6 +541,9 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
             method,
             url: `${base(world, creatorId)}/forum/topics?forum=${world.a.forumId}&order=new`,
           },
+          // The lists of A's fan, who follows and saved A's topic, are theirs alone.
+          { method, url: `${base(world, creatorId)}/forum/topics?list=followed` },
+          { method, url: `${base(world, creatorId)}/forum/topics?list=saved` },
         ]),
     };
     entries[`${method} /v1/creators/:creatorId/forum/topics/:topicId`] = {

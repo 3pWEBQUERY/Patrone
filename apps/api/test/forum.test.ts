@@ -2544,3 +2544,153 @@ describe('kept out of the forum (F-95 point 4)', () => {
     );
   });
 });
+
+const followUrl = (page: Page, topicId: string) => `${topicUrl(page, topicId)}/follow`;
+const saveUrl = (page: Page, topicId: string) => `${topicUrl(page, topicId)}/save`;
+const seenUrl = (page: Page, topicId: string) => `${topicUrl(page, topicId)}/seen`;
+
+interface Listed extends Topic {
+  newReplies: number;
+}
+interface Marks {
+  canFollow: boolean;
+  following: boolean;
+  saved: boolean;
+}
+
+async function listOf(who: Identity, page: Page, list: 'followed' | 'saved') {
+  return (await ok<{ topics: Listed[] }>(who, 'GET', `${topicsUrl(page)}?list=${list}`)).topics;
+}
+
+describe('following and saving topics (FO-12, F-96 point 1)', () => {
+  it('follows what one writes and counts the answers of others until one opens it', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const writer = await follower(page);
+    const other = await follower(page);
+    const topic = await startTopic(writer.who, page, forumId);
+    expect(topic).toMatchObject({ canFollow: true, following: true, saved: false, newReplies: 0 });
+
+    // Who answers follows too; their own answers are not new to them.
+    await answer(other.who, page, topic.id, 'Mit Aquarell.');
+    await answer(other.who, page, topic.id, 'Und mit Gouache.');
+    expect((await listOf(writer.who, page, 'followed')).map((t) => [t.id, t.newReplies])).toEqual([
+      [topic.id, 2],
+    ]);
+    expect((await listOf(other.who, page, 'followed')).map((t) => t.newReplies)).toEqual([0]);
+    expect((await topics(writer.who, page)).find((t) => t.id === topic.id)).toMatchObject({
+      newReplies: 2,
+    });
+
+    // Opening the topic: nothing new any more.
+    tick();
+    await ok(writer.who, 'POST', seenUrl(page, topic.id));
+    expect((await listOf(writer.who, page, 'followed'))[0]?.newReplies).toBe(0);
+
+    // «Nicht mehr folgen» holds, also when they answer again.
+    expect(await ok(writer.who, 'PUT', followUrl(page, topic.id), { following: false })).toEqual({
+      following: false,
+    });
+    await answer(writer.who, page, topic.id, 'Danke euch.');
+    expect(await listOf(writer.who, page, 'followed')).toEqual([]);
+    expect(await ok<Marks>(writer.who, 'GET', topicUrl(page, topic.id))).toMatchObject({
+      following: false,
+    });
+    await answer(other.who, page, topic.id, 'Gern.');
+    // Following again starts from now.
+    await ok(writer.who, 'PUT', followUrl(page, topic.id), { following: true });
+    expect((await listOf(writer.who, page, 'followed'))[0]?.newReplies).toBe(0);
+    await answer(other.who, page, topic.id, 'Noch etwas.');
+    expect((await listOf(writer.who, page, 'followed'))[0]?.newReplies).toBe(1);
+    // What waits for the team, and what was deleted, is not new.
+    await ok(page.who, 'PUT', moderationUrl(page), { filter: true, words: ['Werbung'] });
+    const held = await answer(other.who, page, topic.id, 'Hier steht Werbung.');
+    expect(held.held).toBe(true);
+    expect((await listOf(writer.who, page, 'followed'))[0]?.newReplies).toBe(1);
+    const gone = await answer(other.who, page, topic.id, 'Gleich wieder weg.');
+    expect((await listOf(writer.who, page, 'followed'))[0]?.newReplies).toBe(2);
+    await ok(other.who, 'DELETE', `${repliesUrl(page, topic.id)}/${gone.id}`);
+    expect((await listOf(writer.who, page, 'followed'))[0]?.newReplies).toBe(1);
+
+    // Anyone may follow what they read; nobody signed out.
+    const reader = await fan();
+    expect(await ok<Marks>(reader.who, 'GET', topicUrl(page, topic.id))).toMatchObject({
+      canFollow: true,
+      following: false,
+    });
+    await ok(reader.who, 'PUT', followUrl(page, topic.id), { following: true });
+    expect((await listOf(reader.who, page, 'followed')).map((t) => t.id)).toEqual([topic.id]);
+    expect(await listOf(ANONYMOUS, page, 'followed')).toEqual([]);
+    expect(await ok<Marks>(ANONYMOUS, 'GET', topicUrl(page, topic.id))).toMatchObject({
+      canFollow: false,
+      following: false,
+    });
+    expect(
+      (await send(ANONYMOUS, 'PUT', followUrl(page, topic.id), { following: true })).statusCode,
+    ).toBe(401);
+    await refused(writer.who, 'PUT', followUrl(page, topic.id), {}, 400, 'validation_failed');
+  });
+
+  it('saves topics, last saved first, and lists only what one may still read', async () => {
+    const page = await creator();
+    const forumId = await area(page, 'public', 'followers');
+    const reader = await follower(page);
+    const first = await startTopic(page.who, page, forumId);
+    const second = await startTopic(page.who, page, forumId);
+    expect(await ok(reader.who, 'PUT', saveUrl(page, first.id), { saved: true })).toEqual({
+      saved: true,
+    });
+    tick();
+    await ok(reader.who, 'PUT', saveUrl(page, second.id), { saved: true });
+    tick();
+    await ok(reader.who, 'PUT', saveUrl(page, first.id), { saved: true });
+    expect((await listOf(reader.who, page, 'saved')).map((t) => t.id)).toEqual([
+      second.id,
+      first.id,
+    ]);
+    expect(await ok<Marks>(reader.who, 'GET', topicUrl(page, first.id))).toMatchObject({
+      saved: true,
+      following: false,
+    });
+    // Saving sends nothing: the topic is not followed.
+    expect(await listOf(reader.who, page, 'followed')).toEqual([]);
+    await ok(reader.who, 'PUT', saveUrl(page, second.id), { saved: false });
+    expect((await listOf(reader.who, page, 'saved')).map((t) => t.id)).toEqual([first.id]);
+
+    // The area closes to members: the saved topic leaves the list, and
+    // what one may not read cannot be saved or followed.
+    await ok(page.who, 'PUT', `${studio(page)}/${forumId}`, {
+      name: 'Nur Mitglieder',
+      description: '',
+      access: { read: gate('members'), start: gate('members'), reply: gate('members') },
+    });
+    expect(await listOf(reader.who, page, 'saved')).toEqual([]);
+    await refused(reader.who, 'PUT', saveUrl(page, second.id), { saved: true }, 403, 'no_access');
+    await refused(
+      reader.who,
+      'PUT',
+      followUrl(page, second.id),
+      { following: true },
+      403,
+      'no_access',
+    );
+    await refused(reader.who, 'POST', seenUrl(page, second.id), undefined, 403, 'no_access');
+    // Back open, it is there again: the choice was kept.
+    const member_ = await member(page);
+    await ok(member_.who, 'PUT', saveUrl(page, first.id), { saved: true });
+    expect((await listOf(member_.who, page, 'saved')).map((t) => t.id)).toEqual([first.id]);
+
+    // A deleted topic leaves the lists; one of another page is not there.
+    await ok(page.who, 'DELETE', topicUrl(page, first.id));
+    expect(await listOf(member_.who, page, 'saved')).toEqual([]);
+    const elsewhere = await creator();
+    await refused(
+      reader.who,
+      'PUT',
+      saveUrl(elsewhere, second.id),
+      { saved: true },
+      404,
+      'not_found',
+    );
+  });
+});

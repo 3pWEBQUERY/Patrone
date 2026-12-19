@@ -4646,7 +4646,16 @@
       "unannouncedDone": "Thema ist keine Ankündigung mehr.",
       "labelDone": "Kennzeichen gespeichert.",
       "closedNote": "Dieses Thema ist gesperrt. Antworten, Wertungen und Stimmen sind nicht mehr möglich.",
-      "heldNote": "Dieses Thema wird geprüft. Sobald das Team es freigibt, sehen es alle. Bis dahin sind Antworten, Wertungen und Meldungen nicht möglich."
+      "heldNote": "Dieses Thema wird geprüft. Sobald das Team es freigibt, sehen es alle. Bis dahin sind Antworten, Wertungen und Meldungen nicht möglich.",
+      "follow": "Folgen",
+      "unfollow": "Nicht mehr folgen",
+      "save": "Speichern",
+      "unsave": "Nicht mehr speichern",
+      "followedDone": "Du folgst diesem Thema. Neue Antworten siehst du unter «Gefolgt».",
+      "unfollowedDone": "Du folgst diesem Thema nicht mehr.",
+      "savedDone": "Unter «Gespeichert» abgelegt.",
+      "unsavedDone": "Aus «Gespeichert» entfernt.",
+      "own": "Folgen und speichern"
     },
     "poll": {
       "legend": "Umfrage",
@@ -4984,6 +4993,14 @@
       "muted": "Du bist bis {date} stummgeschaltet. Lesen kannst du weiter.",
       "action": "Stummschalten",
       "actionLabel": "{name} stummschalten oder sperren"
+    },
+    "lists": {
+      "title": "Deine Themen",
+      "followed": "Gefolgt",
+      "saved": "Gespeichert",
+      "emptyFollowed": "Du folgst noch keinem Thema. Wer ein Thema erstellt oder darin antwortet, folgt ihm. Sonst wähle «Folgen» im Thema.",
+      "emptySaved": "Noch nichts gespeichert. Wähle «Speichern» in einem Thema, um es hier wiederzufinden.",
+      "newReplies": "{count, plural, one {# neue Antwort} other {# neue Antworten}}"
     }
   },
   "follow": {
