@@ -367,3 +367,77 @@
   border-bottom: 1px solid var(--line);
   border-radius: 10px 10px 0 0;
 }
+
+/* ── Reactions (F-98 point 3) ──────────────────────────────────────── */
+
+.reactions {
+  display: grid;
+  gap: 6px;
+}
+.reactionList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+button.reaction {
+  cursor: pointer;
+}
+button.reaction:hover {
+  border-color: var(--ink);
+}
+.reaction[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: fit-content;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-s);
+  background: var(--surface);
+}
+.pick {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 20px;
+  cursor: pointer;
+}
+.pick:hover,
+.pick[aria-pressed='true'] {
+  background: var(--paper);
+}
+.pick[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.reaction:disabled,
+.pick:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}

@@ -362,6 +362,110 @@ describe('what a person read (F-98)', () => {
   });
 });
 
+function react(
+  s: Scene,
+  messageId: string,
+  reaction: 'thumbs_up' | 'heart' | 'fire',
+  userId?: string,
+) {
+  return s.tenant.chatReaction.create({
+    data: {
+      messageId,
+      userId: userId ?? s.fan.id,
+      reaction,
+      channelId: s.channel.id,
+      creatorId: s.creatorId,
+    },
+  });
+}
+
+describe('reactions (C-2, F-98 point 3)', () => {
+  it('takes each of the six once per message and person', async () => {
+    const s = await scene();
+    const own = await message(s);
+    await react(s, own.id, 'thumbs_up');
+    await react(s, own.id, 'fire');
+    await react(s, own.id, 'thumbs_up', s.owner.id);
+    const twice = await react(s, own.id, 'thumbs_up').then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect((twice as { code?: string } | null)?.code).toBe('P2002');
+    const counted = await s.tenant.chatReaction.groupBy({
+      by: ['reaction'],
+      where: { messageId: own.id },
+      _count: { _all: true },
+      orderBy: { reaction: 'asc' },
+    });
+    expect(counted.map((row) => [row.reaction, row._count._all])).toEqual([
+      ['thumbs_up', 2],
+      ['fire', 1],
+    ]);
+  });
+
+  it('is given or taken back, never changed, and never to a deleted message', async () => {
+    const s = await scene();
+    const own = await message(s);
+    await react(s, own.id, 'heart');
+    expect(
+      await ruleOf(
+        s.tenant.chatReaction.update({
+          where: {
+            messageId_userId_reaction: { messageId: own.id, userId: s.fan.id, reaction: 'heart' },
+          },
+          data: { reaction: 'fire' },
+        }),
+      ),
+    ).toBe('chatChange');
+    await s.tenant.chatReaction.delete({
+      where: {
+        messageId_userId_reaction: { messageId: own.id, userId: s.fan.id, reaction: 'heart' },
+      },
+    });
+    await s.tenant.chatMessage.update({
+      where: { id: own.id },
+      data: { removedAt: new Date(), body: null },
+    });
+    expect(await ruleOf(react(s, own.id, 'fire'))).toBe('chatChange');
+  });
+
+  it('belongs to the message’s own channel and page', async () => {
+    const s = await scene();
+    const own = await message(s);
+    const other = await scene();
+    const elsewhere = other.tenant.chatReaction.create({
+      data: {
+        messageId: own.id,
+        userId: s.fan.id,
+        reaction: 'heart',
+        channelId: other.channel.id,
+        creatorId: other.creatorId,
+      },
+    });
+    const error = await elsewhere.then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(error).not.toBeNull();
+    expect(await other.tenant.chatReaction.count()).toBe(0);
+  });
+
+  it('goes into the person’s data', async () => {
+    const s = await scene();
+    const own = await message(s, { authorId: s.owner.id });
+    await react(s, own.id, 'fire');
+    const data = await ctx.db.privacy.personalDataOf(s.fan.id);
+    expect(data?.channels.reactions).toEqual([
+      expect.objectContaining({
+        creatorId: s.creatorId,
+        channelId: s.channel.id,
+        messageId: own.id,
+        reaction: 'fire',
+      }),
+    ]);
+  });
+});
+
 describe('a deleted account (C-2)', () => {
   it('takes the words of a fan with it and keeps what the team wrote', async () => {
     const s = await scene();
@@ -380,6 +484,8 @@ describe('a deleted account (C-2)', () => {
     await s.tenant.chatRead.create({
       data: { channelId: s.channel.id, userId: s.fan.id, creatorId: s.creatorId, readAt: at },
     });
+    await react(s, team.id, 'heart');
+    await react(s, team.id, 'heart', s.owner.id);
     const result = await ctx.db.deletion.deleteAccount({
       userId: s.fan.id,
       at: new Date(at.getTime() + 1000),
@@ -389,7 +495,7 @@ describe('a deleted account (C-2)', () => {
       where: { action: 'account.deleted', targetId: s.fan.id },
       select: { metadata: true },
     });
-    expect(audit.metadata).toMatchObject({ chatMessages: 2, chatReads: 1 });
+    expect(audit.metadata).toMatchObject({ chatMessages: 2, chatReads: 1, chatReactions: 1 });
     const left = await s.tenant.chatMessage.findMany({
       where: { id: { in: [own.id, answer.id] } },
       select: { body: true, removedAt: true },
@@ -406,5 +512,9 @@ describe('a deleted account (C-2)', () => {
     const head = await s.tenant.chatMessage.findUniqueOrThrow({ where: { id: own.id } });
     expect(head.replyCount).toBe(0);
     expect(await s.tenant.chatRead.count()).toBe(0);
+    // Their reaction went; the team's stays.
+    expect(await s.tenant.chatReaction.findMany({ select: { userId: true } })).toEqual([
+      { userId: s.owner.id },
+    ]);
   });
 });

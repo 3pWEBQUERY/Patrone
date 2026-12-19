@@ -5197,6 +5197,8 @@
       "reply": "Antworten",
       "replyLabel": "Im Thread der Nachricht von {name} antworten",
       "replies": "{count, plural, one {# Antwort} other {# Antworten}}",
+      "react": "Reagieren",
+      "reactLabel": "Auf die Nachricht von {name} reagieren",
       "edit": "Bearbeiten",
       "editLabel": "Deine Nachricht bearbeiten",
       "editField": "Nachricht bearbeiten",
@@ -5209,6 +5211,19 @@
       "deleteConfirm": "Nachricht löschen",
       "deleted": "Nachricht gelöscht.",
       "arrived": "Neue Nachricht von {name}"
+    },
+    "reactions": {
+      "given": "Reaktionen",
+      "choose": "Reaktion wählen",
+      "count": "{name}: {count, plural, one {# Reaktion} other {# Reaktionen}}",
+      "name": {
+        "thumbs_up": "Daumen hoch",
+        "heart": "Herz",
+        "laugh": "Lachen",
+        "wow": "Staunen",
+        "sad": "Traurig",
+        "fire": "Feuer"
+      }
     },
     "thread": {
       "title": "Thread",
@@ -5253,7 +5268,9 @@
       "message_parent_answer": "Auf eine Antwort im Thread lässt sich nicht weiter antworten.",
       "message_parent_deleted": "Diese Nachricht wurde gelöscht. Ihr Thread nimmt keine Antworten mehr.",
       "switched_off": "In den Kanälen kann gerade niemand schreiben. Versuch es später noch einmal.",
-      "no_access": "Hier darfst du nicht schreiben."
+      "no_access": "Hier darfst du nicht schreiben.",
+      "message_deleted": "Diese Nachricht wurde gelöscht. Reagieren geht nicht mehr.",
+      "reaction_unknown": "Wähl eine der sechs Reaktionen."
     },
     "editNote": "Kanäle legst du im Studio unter «Community» an. Auf der Seite stehen sie unter dem Reiter «Kanäle».",
     "editAction": "Kanäle im Studio öffnen"

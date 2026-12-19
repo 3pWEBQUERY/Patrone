@@ -424,13 +424,23 @@ describe('loadApiConfig', () => {
     );
   });
 
-  it('limits messages in chat channels per minute, 30 unless set (F-98)', () => {
-    expect(loadApiConfig(apiEnv).channels).toEqual({ messagesPerUserPerMinute: 30 });
+  it('limits messages and reactions in chat channels per minute, 30 and 60 unless set (F-98)', () => {
+    expect(loadApiConfig(apiEnv).channels).toEqual({
+      messagesPerUserPerMinute: 30,
+      reactionsPerUserPerMinute: 60,
+    });
     expect(
-      loadApiConfig({ ...apiEnv, CHANNEL_MESSAGES_PER_USER_PER_MINUTE: '5' }).channels,
-    ).toEqual({ messagesPerUserPerMinute: 5 });
+      loadApiConfig({
+        ...apiEnv,
+        CHANNEL_MESSAGES_PER_USER_PER_MINUTE: '5',
+        CHANNEL_REACTIONS_PER_USER_PER_MINUTE: '7',
+      }).channels,
+    ).toEqual({ messagesPerUserPerMinute: 5, reactionsPerUserPerMinute: 7 });
     expect(() => loadApiConfig({ ...apiEnv, CHANNEL_MESSAGES_PER_USER_PER_MINUTE: '0' })).toThrow(
       /CHANNEL_MESSAGES_PER_USER_PER_MINUTE/,
+    );
+    expect(() => loadApiConfig({ ...apiEnv, CHANNEL_REACTIONS_PER_USER_PER_MINUTE: '0' })).toThrow(
+      /CHANNEL_REACTIONS_PER_USER_PER_MINUTE/,
     );
   });
 

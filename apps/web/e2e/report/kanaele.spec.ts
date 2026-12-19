@@ -90,7 +90,11 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
     return ((await response.json()) as { id: string }).id;
   };
   const fanHeaders = { 'x-csrf-token': fan.csrfToken, origin: WEB_ORIGIN };
-  await write(page, team, 'Willkommen in den Kanälen! Hier geht es schneller als im Forum.');
+  const welcome = await write(
+    page,
+    team,
+    'Willkommen in den Kanälen! Hier geht es schneller als im Forum.',
+  );
   const question = await write(
     fan.page,
     fanHeaders,
@@ -99,6 +103,23 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
   await write(page, team, 'Wir sind dran. Mehr dazu Ende Januar.', question);
   await write(fan.page, fanHeaders, 'Super, danke!', question);
   await write(fan.page, fanHeaders, 'Ich bringe dann meine Schwester mit.');
+  // Reactions (part 7b): the fan's on the welcome, the team's on the question.
+  const react = async (
+    who: typeof page,
+    headers: Record<string, string>,
+    messageId: string,
+    reaction: string,
+  ) => {
+    const response = await who.request.put(
+      `/v1/creators/${id}/channels/${channels.Allgemein}/messages/${messageId}/reactions/${reaction}`,
+      { headers },
+    );
+    expect(response.status(), `reaction ${reaction}`).toBe(200);
+  };
+  await react(fan.page, fanHeaders, welcome, 'heart');
+  await react(fan.page, fanHeaders, welcome, 'fire');
+  await react(page, team, welcome, 'heart');
+  await react(page, team, question, 'thumbs_up');
 
   // The studio: «Community › Kanäle» with the thread open.
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -125,6 +146,12 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
   await fan.page.goto(`${pageOrigin(creator.address)}/kanaele`);
   await fan.page.locator('[data-channel="Allgemein"]').click();
   await expect(fan.page.getByText('Ich bringe dann meine Schwester mit.')).toBeVisible();
+  // The six to choose from, open on the fan's last message.
+  await fan.page
+    .locator('[data-channel-log] li', { hasText: 'Schwester' })
+    .getByRole('button', { name: 'Auf die Nachricht von Ruth reagieren' })
+    .click();
+  await expect(fan.page.getByRole('group', { name: 'Reaktion wählen' })).toBeVisible();
   await fan.page.waitForTimeout(400);
   await fan.page.screenshot({
     path: `${out}kanaele-fan-${width}-aera.jpg`,

@@ -10,6 +10,7 @@ import { newPerson } from './support/staff';
 // up in the studio under «Community › Kanäle», the tab «Kanäle» on the
 // page, messages that arrive at once, threads in a column beside the
 // channel, editing and deleting one's own messages, and the dot of news.
+// Part 7b: the six reactions.
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 const headersOf = (creator: Creator) => ({ 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN });
@@ -205,6 +206,40 @@ test.describe('Kanäle (F-98)', () => {
     }
     await expectNoBlockingFindings(fan.page);
     await fanThread.getByRole('button', { name: 'Thread schliessen' }).click();
+
+    // ── Reactions (F-98 point 3, part 7b) ────────────────────────────────
+    const greeting = message(fan.page, 'Willkommen im Kanal!');
+    await greeting.getByRole('button', { name: 'Auf die Nachricht von' }).click();
+    const picker = greeting.getByRole('group', { name: 'Reaktion wählen' });
+    await expect(picker.getByRole('button')).toHaveCount(6);
+    await expect(picker.getByRole('button', { name: 'Daumen hoch' })).toBeFocused();
+    await picker.getByRole('button', { name: 'Herz' }).click();
+    await expect(picker).toBeHidden();
+    const fanHeart = greeting.getByRole('button', { name: 'Herz: 1 Reaktion' });
+    await expect(fanHeart).toHaveAttribute('aria-pressed', 'true');
+    // The team sees it at once, without who gave it, and adds its own.
+    const teamHeart = message(page, 'Willkommen im Kanal!').getByRole('button', {
+      name: 'Herz: 1 Reaktion',
+    });
+    await expect(teamHeart).toHaveAttribute('aria-pressed', 'false');
+    await expect(message(page, 'Willkommen im Kanal!')).not.toContainText('Ruth');
+    await teamHeart.click();
+    await expect(
+      message(page, 'Willkommen im Kanal!').getByRole('button', { name: 'Herz: 2 Reaktionen' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(greeting.getByRole('button', { name: 'Herz: 2 Reaktionen' })).toBeVisible();
+    await expectNoBlockingFindings(fan.page);
+    // A press on one's own takes it back.
+    await greeting.getByRole('button', { name: 'Herz: 2 Reaktionen' }).click();
+    await expect(greeting.getByRole('button', { name: 'Herz: 1 Reaktion' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    // Escape closes the six without choosing.
+    await greeting.getByRole('button', { name: 'Auf die Nachricht von' }).click();
+    await fan.page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+    await expect(greeting.getByRole('button', { name: 'Auf die Nachricht von' })).toBeFocused();
 
     // ── Editing and deleting one's own message ───────────────────────────
     const own = message(fan.page, 'Hallo zusammen');

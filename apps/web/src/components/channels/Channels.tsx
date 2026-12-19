@@ -6,6 +6,9 @@ import {
   CHANNELS_MAX,
   messageProblem,
   normalizeMessage,
+  CHANNEL_REACTIONS,
+  REACTION_EMOJI,
+  type ChannelReaction,
 } from '@aera/domain';
 import { Badge, Button, ButtonLink, Dialog, Icon, TextButton } from '@aera/ui';
 import { useFormatter, useTranslations } from 'next-intl';
@@ -700,6 +703,8 @@ function MessageItem({
   const error = useChannelError();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const reactRef = useRef<HTMLButtonElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const name = message.author.name ?? t('gone');
   const csrfToken = place.csrfToken;
@@ -757,6 +762,20 @@ function MessageItem({
           {problem}
         </p>
       )}
+      {!editing && !message.removed && (
+        <Reactions
+          message={message}
+          place={place}
+          channelId={channelId}
+          picking={picking}
+          onPicked={() => {
+            setPicking(false);
+            reactRef.current?.focus();
+          }}
+          onChanged={onChanged}
+          onProblem={setProblem}
+        />
+      )}
       {!editing && (
         <div className={styles.actions}>
           {!inThread && message.replyCount > 0 && (
@@ -780,6 +799,19 @@ function MessageItem({
               onClick={onThread}
             >
               {t('reply')}
+            </button>
+          )}
+          {message.canReact && csrfToken !== null && !message.removed && (
+            <button
+              ref={reactRef}
+              type="button"
+              className={styles.action}
+              aria-expanded={picking}
+              aria-label={t('reactLabel', { name })}
+              data-message-react=""
+              onClick={() => setPicking((open) => !open)}
+            >
+              {t('react')}
             </button>
           )}
           {message.canEdit && (
@@ -810,6 +842,121 @@ function MessageItem({
         <DeleteDialog onCancel={() => setDeleting(false)} onConfirm={() => void remove()} />
       )}
     </li>
+  );
+}
+
+/**
+ * The reactions of a message (F-98 point 3): those given, each with its
+ * count and pressed where it is the viewer's own, and while picking, the six
+ * to choose from. Who reacted is never shown; the API does not say.
+ */
+function Reactions({
+  message,
+  place,
+  channelId,
+  picking,
+  onPicked,
+  onChanged,
+  onProblem,
+}: {
+  message: ChatMessageView;
+  place: ChannelPlace;
+  channelId: string;
+  picking: boolean;
+  onPicked: () => void;
+  onChanged: (message: ChatMessageView) => void;
+  onProblem: (text: string | null) => void;
+}) {
+  const t = useTranslations('channels.reactions');
+  const error = useChannelError();
+  const [busy, setBusy] = useState(false);
+  const csrfToken = place.csrfToken;
+  const can = message.canReact && csrfToken !== null;
+  const mine = new Set(message.reactions.filter((entry) => entry.mine).map((e) => e.reaction));
+
+  async function toggle(reaction: ChannelReaction, give: boolean) {
+    if (!can || csrfToken === null || busy) return;
+    setBusy(true);
+    onProblem(null);
+    const result = await callApi<ChatMessageView>(
+      channelPaths.reaction(place.creatorId, channelId, message.id, reaction),
+      { method: give ? 'PUT' : 'DELETE', csrfToken },
+    );
+    setBusy(false);
+    if (!result.ok) {
+      onProblem(error(result.code));
+      return;
+    }
+    onChanged(result.data);
+  }
+
+  if (message.reactions.length === 0 && !picking) return null;
+  return (
+    <div className={styles.reactions}>
+      {message.reactions.length > 0 && (
+        <ul className={styles.reactionList} aria-label={t('given')} data-message-reactions="">
+          {message.reactions.map((entry) => {
+            const label = t('count', { name: t(`name.${entry.reaction}`), count: entry.count });
+            return (
+              <li key={entry.reaction}>
+                {can ? (
+                  <button
+                    type="button"
+                    className={styles.reaction}
+                    aria-pressed={entry.mine}
+                    aria-label={label}
+                    disabled={busy}
+                    data-reaction={entry.reaction}
+                    onClick={() => void toggle(entry.reaction, !entry.mine)}
+                  >
+                    <span aria-hidden="true">{REACTION_EMOJI[entry.reaction]}</span>
+                    <span aria-hidden="true">{entry.count}</span>
+                  </button>
+                ) : (
+                  <span className={styles.reaction} data-reaction={entry.reaction}>
+                    <span aria-hidden="true">{REACTION_EMOJI[entry.reaction]}</span>
+                    <span aria-hidden="true">{entry.count}</span>
+                    <span className="sr-only">{label}</span>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {picking && can && (
+        <div
+          className={styles.picker}
+          role="group"
+          aria-label={t('choose')}
+          data-reaction-picker=""
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              onPicked();
+            }
+          }}
+        >
+          {CHANNEL_REACTIONS.map((reaction, index) => (
+            <button
+              key={reaction}
+              type="button"
+              className={styles.pick}
+              aria-pressed={mine.has(reaction)}
+              aria-label={t(`name.${reaction}`)}
+              autoFocus={index === 0}
+              disabled={busy}
+              data-pick={reaction}
+              onClick={() => {
+                void toggle(reaction, !mine.has(reaction)).then(onPicked);
+              }}
+            >
+              <span aria-hidden="true">{REACTION_EMOJI[reaction]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

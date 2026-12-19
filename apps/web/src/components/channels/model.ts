@@ -1,4 +1,4 @@
-import type { ChannelAccess, ForumAudience } from '@aera/domain';
+import type { ChannelAccess, ChannelReaction, ForumAudience } from '@aera/domain';
 
 // ── What the API answers ─────────────────────────────────────────────────
 
@@ -50,6 +50,16 @@ export interface ChatMessageView {
   readonly canEdit: boolean;
   readonly canDelete: boolean;
   readonly canReply: boolean;
+  /** The reactions given, in a fixed order, with their count; never who gave them. */
+  readonly reactions: readonly ReactionView[];
+  readonly canReact: boolean;
+}
+
+export interface ReactionView {
+  readonly reaction: ChannelReaction;
+  readonly count: number;
+  /** The viewer gave it. */
+  readonly mine: boolean;
 }
 
 /** A channel's messages, oldest first; `more` where older ones are left. */
@@ -100,6 +110,8 @@ export const channelPaths = {
     withQuery(`${one(creatorId, channelId)}/messages/${encodeURIComponent(messageId)}/thread`, {
       after,
     }),
+  reaction: (creatorId: string, channelId: string, messageId: string, reaction: ChannelReaction) =>
+    `${one(creatorId, channelId)}/messages/${encodeURIComponent(messageId)}/reactions/${reaction}`,
   read: (creatorId: string, channelId: string) => `${one(creatorId, channelId)}/read`,
   live: (creatorId: string) => `${page(creatorId)}/channels/live`,
   studio: (creatorId: string) => `${page(creatorId)}/studio/channels`,
@@ -265,6 +277,8 @@ export const CHANNEL_ERRORS = [
   'message_too_long',
   'message_parent_answer',
   'message_parent_deleted',
+  'message_deleted',
+  'reaction_unknown',
   'switched_off',
   'no_access',
 ] as const;

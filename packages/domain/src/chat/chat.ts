@@ -132,3 +132,49 @@ export function hasNews(lastMessageAt: Date | null, readAt: Date | null): boolea
   if (lastMessageAt === null) return false;
   return readAt === null || lastMessageAt.getTime() > readAt.getTime();
 }
+
+// ── Reactions (C-2, F-98 point 3) ─────────────────────────────────────
+
+/**
+ * The six reactions a message can get, in the order they show (F-98 point
+ * 3). Stored by name; the emoji is only how they look. Each person gives
+ * each of them at most once to a message, and a message shows how many it
+ * got and which are one's own, never who gave them.
+ */
+export const CHANNEL_REACTIONS = ['thumbs_up', 'heart', 'laugh', 'wow', 'sad', 'fire'] as const;
+
+export type ChannelReaction = (typeof CHANNEL_REACTIONS)[number];
+
+export const REACTION_EMOJI: Readonly<Record<ChannelReaction, string>> = {
+  thumbs_up: '👍',
+  heart: '❤️',
+  laugh: '😂',
+  wow: '😮',
+  sad: '😢',
+  fire: '🔥',
+};
+
+export function isChannelReaction(value: string): value is ChannelReaction {
+  return (CHANNEL_REACTIONS as readonly string[]).includes(value);
+}
+
+export interface ReactionCount {
+  readonly reaction: ChannelReaction;
+  readonly count: number;
+  readonly mine: boolean;
+}
+
+/**
+ * The reactions of a message as it shows them: those it got, in the fixed
+ * order, each with its count and whether one gave it. A deleted message
+ * shows none.
+ */
+export function reactionCounts(
+  counts: ReadonlyMap<ChannelReaction, number>,
+  mine: ReadonlySet<ChannelReaction>,
+): ReactionCount[] {
+  return CHANNEL_REACTIONS.flatMap((reaction) => {
+    const count = counts.get(reaction) ?? 0;
+    return count > 0 ? [{ reaction, count, mine: mine.has(reaction) }] : [];
+  });
+}

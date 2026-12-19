@@ -7,6 +7,7 @@ import { isUuid, type Database, type TenantDb } from '@aera/db';
 import {
   CHANNEL_DESCRIPTION_MAX_LENGTH,
   CHANNEL_NAME_MAX_LENGTH,
+  CHANNEL_REACTIONS,
   CHANNELS_MAX,
   FORUM_AUDIENCES,
   MESSAGE_MAX_LENGTH,
@@ -17,12 +18,16 @@ import {
   channelNameProblem,
   hasNews,
   isChannelLocked,
+  isChannelReaction,
   messageProblem,
   normalizeChannelDescription,
   normalizeChannelName,
   normalizeMessage,
+  reactionCounts,
   showsDeleted,
   type ChannelAccess,
+  type ChannelReaction,
+  type ReactionCount,
   type ForumAudience,
   type Viewer,
 } from '@aera/domain';
@@ -51,6 +56,9 @@ import { requireSwitchOn } from '../switches.js';
  *   a mute in its forum hold here too (F-98 point 4).
  * - What a signed-in person read is kept per channel; a channel with news
  *   since shows a dot.
+ * - Whoever may write gives a message any of six reactions, each once
+ *   (part 7b, F-98 point 3). A message shows how many it got and which are
+ *   one's own, never who gave them.
  * - A socket tells an open page which message changed, as it happens; the
  *   page reads it again through the access check. Only ids go over it.
  */
@@ -81,6 +89,7 @@ const MINUTE_SECONDS = 60;
 const creatorParams = z.object({ creatorId: z.string() });
 const channelParams = creatorParams.extend({ channelId: z.string() });
 const messageParams = channelParams.extend({ messageId: z.string() });
+const reactionParams = messageParams.extend({ reaction: z.string() });
 
 const gateView = z.object({
   audience: z.enum(FORUM_AUDIENCES),
@@ -161,6 +170,12 @@ const messageView = z.object({
   canDelete: z.boolean(),
   /** Whoever may write in the channel answers a message that is not deleted. */
   canReply: z.boolean(),
+  /** The reactions it got, in the fixed order; none once deleted (F-98 point 3). */
+  reactions: z.array(
+    z.object({ reaction: z.enum(CHANNEL_REACTIONS), count: z.number().int(), mine: z.boolean() }),
+  ),
+  /** Whoever may write in the channel reacts to a message that is not deleted. */
+  canReact: z.boolean(),
 });
 
 const messagesView = z.object({
@@ -346,11 +361,77 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
     return page?.name ?? null;
   }
 
+  /**
+   * The reactions of these messages: how many each got of each, and which
+   * the reader gave. Never who else gave them.
+   */
+  async function reactionsOf(
+    reader: Reader,
+    messageIds: readonly string[],
+  ): Promise<Map<string, ReactionCount[]>> {
+    if (messageIds.length === 0) return new Map();
+    const ids = [...messageIds];
+    const [counted, own] = await Promise.all([
+      reader.tenant.chatReaction.groupBy({
+        by: ['messageId', 'reaction'],
+        where: { messageId: { in: ids } },
+        _count: { _all: true },
+      }),
+      reader.userId === null
+        ? Promise.resolve([])
+        : reader.tenant.chatReaction.findMany({
+            where: { messageId: { in: ids }, userId: reader.userId },
+            select: { messageId: true, reaction: true },
+          }),
+    ]);
+    const counts = new Map<string, Map<ChannelReaction, number>>();
+    for (const row of counted) {
+      const of = counts.get(row.messageId) ?? new Map<ChannelReaction, number>();
+      of.set(row.reaction, row._count._all);
+      counts.set(row.messageId, of);
+    }
+    const mine = new Map<string, Set<ChannelReaction>>();
+    for (const row of own) {
+      const of = mine.get(row.messageId) ?? new Set<ChannelReaction>();
+      of.add(row.reaction);
+      mine.set(row.messageId, of);
+    }
+    return new Map(
+      ids.map((id) => [id, reactionCounts(counts.get(id) ?? new Map(), mine.get(id) ?? new Set())]),
+    );
+  }
+
+  /** The views of these messages, with their reactions. */
+  async function viewsOf(
+    reader: Reader,
+    rows: readonly MessageRow[],
+    rights: ChannelRights,
+    page: string | null,
+  ): Promise<z.infer<typeof messageView>[]> {
+    const reactions = await reactionsOf(
+      reader,
+      rows.filter((row) => row.removedAt === null).map((row) => row.id),
+    );
+    return rows.map((row) => viewOf(reader, row, rights, page, reactions.get(row.id) ?? []));
+  }
+
+  async function oneViewOf(
+    reader: Reader,
+    row: MessageRow,
+    rights: ChannelRights,
+    creatorId: string,
+  ): Promise<z.infer<typeof messageView>> {
+    const [view] = await viewsOf(reader, [row], rights, await pageName(reader.tenant, creatorId));
+    if (view === undefined) throw notFound();
+    return view;
+  }
+
   function viewOf(
     reader: Reader,
     row: MessageRow,
     rights: ChannelRights,
     page: string | null,
+    reactions: readonly ReactionCount[],
   ): z.infer<typeof messageView> {
     const removed = row.removedAt !== null;
     const mine = reader.userId !== null && row.authorId === reader.userId;
@@ -373,6 +454,8 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       canEdit: mine && !removed && writes,
       canDelete: mine && !removed,
       canReply: row.parentId === null && !removed && writes,
+      reactions: removed ? [] : [...reactions],
+      canReact: !removed && writes,
     };
   }
 
@@ -709,7 +792,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       const page = await pageName(reader.tenant, creatorId);
       const shown = rows.slice(0, MESSAGES_PAGE_SIZE).reverse();
       return {
-        messages: shown.map((row) => viewOf(reader, row, rights, page)),
+        messages: await viewsOf(reader, shown, rights, page),
         more: rows.length > MESSAGES_PAGE_SIZE,
       };
     },
@@ -733,7 +816,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       const rights = await rightsOf(reader, creatorId, channelId);
       require(rights.read);
       const row = await messageOf(reader, channelId, messageId);
-      return viewOf(reader, row, rights, await pageName(reader.tenant, creatorId));
+      return oneViewOf(reader, row, rights, creatorId);
     },
   );
 
@@ -776,11 +859,14 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
         select: MESSAGE_SELECT,
       });
       const page = await pageName(reader.tenant, creatorId);
-      return {
-        head: viewOf(reader, head, rights, page),
-        replies: rows.slice(0, THREAD_PAGE_SIZE).map((row) => viewOf(reader, row, rights, page)),
-        more: rows.length > THREAD_PAGE_SIZE,
-      };
+      const [headView, ...replies] = await viewsOf(
+        reader,
+        [head, ...rows.slice(0, THREAD_PAGE_SIZE)],
+        rights,
+        page,
+      );
+      if (headView === undefined) throw notFound();
+      return { head: headView, replies, more: rows.length > THREAD_PAGE_SIZE };
     },
   );
 
@@ -846,8 +932,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
         return message;
       });
       await tell(request, { creatorId, channelId, messageId: created.id, parentId });
-      const page = await pageName(reader.tenant, creatorId);
-      return reply.code(201).send(viewOf(reader, created, rights, page));
+      return reply.code(201).send(await oneViewOf(reader, created, rights, creatorId));
     },
   );
 
@@ -888,7 +973,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
         messageId: saved.id,
         parentId: saved.parentId,
       });
-      return viewOf(reader, saved, rights, await pageName(reader.tenant, creatorId));
+      return oneViewOf(reader, saved, rights, creatorId);
     },
   );
 
@@ -921,6 +1006,79 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       await tell(request, { creatorId, channelId, messageId: found.id, parentId: found.parentId });
       return reply.code(204).send(null);
     },
+  );
+
+  // ── Reactions (part 7b, F-98 point 3) ──────────────────────────────
+
+  /** Gives or takes back one of the six reactions; the message as it now shows. */
+  async function react(request: FastifyRequest, give: boolean) {
+    const { creatorId, channelId, messageId, reaction } = request.params as z.infer<
+      typeof reactionParams
+    >;
+    const reader = await readerOf(request, creatorId);
+    const userId = signedIn(reader);
+    const rights = await rightsOf(reader, creatorId, channelId);
+    requireWrite(rights);
+    await requireSwitchOn(db, 'channels');
+    const found = await messageOf(reader, channelId, messageId);
+    if (found.removedAt !== null) throw conflict('message_deleted', 'The message was deleted');
+    if (!isChannelReaction(reaction)) {
+      throw unprocessable('reaction_unknown', 'Choose one of the six reactions');
+    }
+    // Against floods of changes: so many per minute, across the page's channels.
+    const counted = await limiter.hit(
+      `channel-reaction:${creatorId}:${userId}`,
+      config.channels.reactionsPerUserPerMinute,
+      MINUTE_SECONDS,
+    );
+    if (!counted.allowed) throw new TooManyAttemptsError(counted.retryAfterSeconds);
+    const key = { messageId_userId_reaction: { messageId: found.id, userId, reaction } };
+    const had = await reader.tenant.chatReaction.findUnique({
+      where: key,
+      select: { userId: true },
+    });
+    if (give && had === null) {
+      await reader.tenant.chatReaction.createMany({
+        data: [{ messageId: found.id, userId, reaction, channelId, creatorId }],
+        skipDuplicates: true,
+      });
+    } else if (!give && had !== null) {
+      await reader.tenant.chatReaction.deleteMany({
+        where: { messageId: found.id, userId, reaction },
+      });
+    }
+    if ((had === null) === give) {
+      await tell(request, { creatorId, channelId, messageId: found.id, parentId: found.parentId });
+    }
+    return oneViewOf(reader, found, rights, creatorId);
+  }
+
+  app.put(
+    '/v1/creators/:creatorId/channels/:channelId/messages/:messageId/reactions/:reaction',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Gives the message one of the six reactions, once (F-98 point 3)',
+        params: reactionParams,
+        response: { 200: messageView },
+      },
+    },
+    async (request) => react(request, true),
+  );
+
+  app.delete(
+    '/v1/creators/:creatorId/channels/:channelId/messages/:messageId/reactions/:reaction',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Takes one’s reaction back (F-98 point 3)',
+        params: reactionParams,
+        response: { 200: messageView },
+      },
+    },
+    async (request) => react(request, false),
   );
 
   app.put(

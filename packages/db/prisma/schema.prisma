@@ -86,6 +86,7 @@ model User {
   forumReplyVotes       ForumReplyVote[]
   chatMessages          ChatMessage[]          @relation("ChatMessageAuthor")
   chatReads             ChatRead[]
+  chatReactions         ChatReaction[]
   notificationPrefs     NotificationPref[]
   memberNotes           MemberNote[]           @relation("MemberNoteAbout")
   memberNotesBy         MemberNote[]           @relation("MemberNoteBy")
@@ -336,6 +337,7 @@ model Creator {
   chatChannels         ChatChannel[]
   chatMessages         ChatMessage[]
   chatReads            ChatRead[]
+  chatReactions        ChatReaction[]
   notificationPrefs    NotificationPref[]
   memberNotes          MemberNote[]
   reports              Report[]
@@ -4709,11 +4711,12 @@ model ChatMessage {
   removedAt   DateTime? @map("removed_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  creator Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  channel ChatChannel   @relation(fields: [channelId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  author  User          @relation("ChatMessageAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  parent  ChatMessage?  @relation("ChatThread", fields: [parentId, channelId, creatorId], references: [id, channelId, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  answers ChatMessage[] @relation("ChatThread")
+  creator   Creator        @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  channel   ChatChannel    @relation(fields: [channelId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  author    User           @relation("ChatMessageAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  parent    ChatMessage?   @relation("ChatThread", fields: [parentId, channelId, creatorId], references: [id, channelId, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  answers   ChatMessage[]  @relation("ChatThread")
+  reactions ChatReaction[]
 
   @@unique([creatorId, id])
   @@unique([id, channelId, creatorId])
@@ -4740,4 +4743,38 @@ model ChatRead {
   @@index([userId])
   @@index([creatorId])
   @@map("channel_reads")
+}
+
+/// The six reactions a message can get (F-98 point 3), by name; the emoji
+/// is how they look.
+enum ChannelReaction {
+  thumbs_up
+  heart
+  laugh
+  wow
+  sad
+  fire
+
+  @@map("channel_reaction")
+}
+
+/// A reaction a person gave to a message (C-2, F-98 point 3): each of the
+/// six at most once per message and person. Only on a message that is not
+/// deleted (trigger). Goes with the person's account when it is deleted.
+model ChatReaction {
+  messageId String          @map("message_id") @db.Uuid
+  userId    String          @map("user_id") @db.Uuid
+  reaction  ChannelReaction
+  channelId String          @map("channel_id") @db.Uuid
+  creatorId String          @map("creator_id") @db.Uuid
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator     @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  message ChatMessage @relation(fields: [messageId, channelId, creatorId], references: [id, channelId, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([messageId, userId, reaction])
+  @@index([userId])
+  @@index([creatorId])
+  @@map("channel_reactions")
 }

@@ -134,6 +134,8 @@ interface Removed {
    */
   readonly chatMessages: number;
   readonly chatReads: number;
+  /** The reactions the person gave; the counts go down by them. */
+  readonly chatReactions: number;
   readonly guestAddresses: number;
   readonly exportsExpired: number;
   readonly trashed: Record<'posts' | 'tiers' | 'products' | 'collections' | 'media', number>;
@@ -357,6 +359,7 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             data: { removedAt: at, body: null },
           });
           const chatReads = await tx.chatRead.deleteMany({ where: { userId } });
+          const chatReactions = await tx.chatReaction.deleteMany({ where: { userId } });
           const guestOrders = await tx.order.updateMany({
             where: { guestEmail: user.email },
             data: { guestEmail: null },
@@ -400,6 +403,7 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             bellItems: bellItems.count,
             chatMessages: chatMessages.count,
             chatReads: chatReads.count,
+            chatReactions: chatReactions.count,
             guestAddresses: guestOrders.count + guestMemberships.count,
             exportsExpired: exportsExpired.count,
             trashed,

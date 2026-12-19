@@ -692,6 +692,23 @@ function channelProbes(): Readonly<Record<string, MatrixEntry>> {
           })),
         ),
     },
+    ...Object.fromEntries(
+      (['PUT', 'DELETE'] as const).map((method) => [
+        `${method} /v1/creators/:creatorId/channels/:channelId/messages/:messageId/reactions/:reaction`,
+        {
+          tenancy: 'creator',
+          auth: 'signed_in',
+          // A reaction on A's message or on the answer in its thread (F-98 point 3).
+          probes: (world: World) =>
+            both(world).flatMap((creatorId) =>
+              [world.a.channelMessageId, world.a.channelReplyId].map((id) => ({
+                method,
+                url: `${messages(world, creatorId)}/${id}/reactions/heart`,
+              })),
+            ),
+        } satisfies MatrixEntry,
+      ]),
+    ),
     'PUT /v1/creators/:creatorId/channels/:channelId/read': {
       tenancy: 'creator',
       auth: 'signed_in',

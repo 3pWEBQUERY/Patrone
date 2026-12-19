@@ -5197,6 +5197,8 @@
       "reply": "Answer",
       "replyLabel": "Answer the message by {name} in its thread",
       "replies": "{count, plural, one {# answer} other {# answers}}",
+      "react": "React",
+      "reactLabel": "React to the message from {name}",
       "edit": "Edit",
       "editLabel": "Edit your message",
       "editField": "Edit message",
@@ -5209,6 +5211,19 @@
       "deleteConfirm": "Delete message",
       "deleted": "Message deleted.",
       "arrived": "New message by {name}"
+    },
+    "reactions": {
+      "given": "Reactions",
+      "choose": "Choose a reaction",
+      "count": "{name}: {count, plural, one {# reaction} other {# reactions}}",
+      "name": {
+        "thumbs_up": "Thumbs up",
+        "heart": "Heart",
+        "laugh": "Laugh",
+        "wow": "Wow",
+        "sad": "Sad",
+        "fire": "Fire"
+      }
     },
     "thread": {
       "title": "Thread",
@@ -5253,7 +5268,9 @@
       "message_parent_answer": "An answer in a thread cannot be answered further.",
       "message_parent_deleted": "This message was deleted. Its thread takes no more answers.",
       "switched_off": "Nobody can write in the channels right now. Try again later.",
-      "no_access": "You may not write here."
+      "no_access": "You may not write here.",
+      "message_deleted": "This message was deleted. You can no longer react to it.",
+      "reaction_unknown": "Choose one of the six reactions."
     },
     "editNote": "You add channels in the studio under “Community”. On the page they are under the tab “Channels”.",
     "editAction": "Open the channels in the studio"

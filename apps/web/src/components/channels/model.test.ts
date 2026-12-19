@@ -31,6 +31,8 @@ function message(id: string, createdAt: string, extra: Partial<ChatMessageView> 
     canEdit: false,
     canDelete: false,
     canReply: true,
+    reactions: [],
+    canReact: true,
     ...extra,
   } satisfies ChatMessageView;
 }
@@ -54,6 +56,9 @@ describe('the addresses of the channels', () => {
       '/v1/creators/c1/channels/k1/messages/m1/thread?after=m2',
     );
     expect(channelPaths.read('c1', 'k1')).toBe('/v1/creators/c1/channels/k1/read');
+    expect(channelPaths.reaction('c1', 'k1', 'm1', 'thumbs_up')).toBe(
+      '/v1/creators/c1/channels/k1/messages/m1/reactions/thumbs_up',
+    );
     expect(channelPaths.live('c1')).toBe('/v1/creators/c1/channels/live');
     expect(channelPaths.studio('c1')).toBe('/v1/creators/c1/studio/channels');
     expect(channelPaths.studioOrder('c1')).toBe('/v1/creators/c1/studio/channels/order');
@@ -143,6 +148,8 @@ describe('access and errors', () => {
   it('knows its own codes', () => {
     expect(isChannelError('channel_not_empty')).toBe(true);
     expect(isChannelError('message_too_long')).toBe(true);
+    expect(isChannelError('message_deleted')).toBe(true);
+    expect(isChannelError('reaction_unknown')).toBe(true);
     expect(isChannelError('forum_name_empty')).toBe(false);
   });
 });

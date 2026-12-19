@@ -39,7 +39,10 @@ const tick = (minutes = 1) => {
   clock = new Date(clock.getTime() + minutes * MINUTE);
 };
 
-const settings = { rateLimitPerMinute: 5000, channels: { messagesPerUserPerMinute: 200 } };
+const settings = {
+  rateLimitPerMinute: 5000,
+  channels: { messagesPerUserPerMinute: 200, reactionsPerUserPerMinute: 200 },
+};
 
 beforeAll(async () => {
   testDb = await createTestDatabase();
@@ -52,7 +55,7 @@ beforeAll(async () => {
   };
   test = await createTestApp(settings, options);
   quick = await createTestApp(
-    { ...settings, channels: { messagesPerUserPerMinute: 3 } },
+    { ...settings, channels: { messagesPerUserPerMinute: 3, reactionsPerUserPerMinute: 3 } },
     {
       ...options,
       pool: new pg.Pool({ connectionString: testDb.url, max: 2 }),
@@ -242,6 +245,8 @@ interface Message {
   canEdit: boolean;
   canDelete: boolean;
   canReply: boolean;
+  reactions: { reaction: string; count: number; mine: boolean }[];
+  canReact: boolean;
 }
 
 async function channel(
@@ -734,6 +739,179 @@ describe('messages and threads (C-2, F-98 point 1)', () => {
   });
 });
 
+describe('reactions (C-2, F-98 point 3)', () => {
+  const reactions = (page: Page, channelId: string, messageId: string, reaction: string) =>
+    `${messages(page, channelId)}/${messageId}/reactions/${reaction}`;
+
+  it('gives each of the six reactions once per person, with a count, never who', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah');
+    const said = await write(page.who, page, open.id, 'Neues Bild ist online');
+    expect(said).toMatchObject({ reactions: [], canReact: true });
+
+    const given = await ok<Message>(lina.who, 'PUT', reactions(page, open.id, said.id, 'fire'));
+    expect(given.reactions).toEqual([{ reaction: 'fire', count: 1, mine: true }]);
+    // Twice is still once.
+    await ok(lina.who, 'PUT', reactions(page, open.id, said.id, 'fire'));
+    await ok(lina.who, 'PUT', reactions(page, open.id, said.id, 'thumbs_up'));
+    await ok(noah.who, 'PUT', reactions(page, open.id, said.id, 'fire'));
+    // The team reacts too, on its own message as well.
+    await ok(page.who, 'PUT', reactions(page, open.id, said.id, 'heart'));
+
+    const seen = await ok<Message>(noah.who, 'GET', `${messages(page, open.id)}/${said.id}`);
+    // A fixed order, whatever came first.
+    expect(seen.reactions).toEqual([
+      { reaction: 'thumbs_up', count: 1, mine: false },
+      { reaction: 'heart', count: 1, mine: false },
+      { reaction: 'fire', count: 2, mine: true },
+    ]);
+    expect(JSON.stringify(seen.reactions)).not.toContain(lina.userId);
+    const listed = await ok<{ messages: Message[] }>(ANONYMOUS, 'GET', messages(page, open.id));
+    expect(listed.messages[0]).toMatchObject({
+      reactions: [
+        { reaction: 'thumbs_up', count: 1, mine: false },
+        { reaction: 'heart', count: 1, mine: false },
+        { reaction: 'fire', count: 2, mine: false },
+      ],
+      canReact: false,
+    });
+
+    // Taking back, also twice, takes one's own only.
+    const back = await ok<Message>(lina.who, 'DELETE', reactions(page, open.id, said.id, 'fire'));
+    expect(back.reactions).toEqual([
+      { reaction: 'thumbs_up', count: 1, mine: true },
+      { reaction: 'heart', count: 1, mine: false },
+      { reaction: 'fire', count: 1, mine: false },
+    ]);
+    await ok(lina.who, 'DELETE', reactions(page, open.id, said.id, 'fire'));
+    expect(
+      await client.chatReaction.count({ where: { messageId: said.id, reaction: 'fire' } }),
+    ).toBe(1);
+  });
+
+  it('reacts to answers in a thread, and shows the reactions there', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const lina = await follower(page, 'Lina');
+    const head = await write(page.who, page, open.id, 'Frage');
+    const answer = await write(lina.who, page, open.id, 'Antwort', head.id);
+    await ok(page.who, 'PUT', reactions(page, open.id, answer.id, 'laugh'));
+    const thread = await ok<{ head: Message; replies: Message[] }>(
+      lina.who,
+      'GET',
+      `${messages(page, open.id)}/${head.id}/thread`,
+    );
+    expect(thread.replies[0]?.reactions).toEqual([{ reaction: 'laugh', count: 1, mine: false }]);
+  });
+
+  it('lets only whoever may write react, and refuses the blocked and the muted', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public', write: 'members' });
+    const said = await write(page.who, page, open.id, 'Hallo');
+    const someone = await follower(page, 'Lina');
+    const inside = await member(page, 'Mira');
+    const url = reactions(page, open.id, said.id, 'wow');
+    await refused(ANONYMOUS, 'PUT', url, undefined, 401, 'unauthenticated');
+    const seen = await ok<Message>(someone.who, 'GET', `${messages(page, open.id)}/${said.id}`);
+    expect(seen.canReact).toBe(false);
+    const response = await send(someone.who, 'PUT', url);
+    expect(response.statusCode, response.body).toBe(403);
+    await ok(inside.who, 'PUT', url);
+
+    const tenant = db.forCreator(page.creatorId);
+    await muteInForum(tenant, {
+      userId: inside.userId,
+      mutedBy: page.ownerId,
+      until: new Date(Date.now() + 24 * 60 * MINUTE),
+      at: new Date(),
+    });
+    await refused(inside.who, 'DELETE', url, undefined, 403, 'channel_muted');
+    const blocked = await member(page, 'Noah');
+    await blockFan(tenant, { userId: blocked.userId, blockedBy: page.ownerId, at: new Date() });
+    await refused(blocked.who, 'PUT', url, undefined, 403, 'channel_blocked');
+
+    // A locked channel tells nothing about its messages.
+    const locked = await channel(page, { read: 'members' }, 'Mitglieder');
+    const hidden = await write(page.who, page, locked.id, 'Geheim');
+    const outside = await send(someone.who, 'PUT', reactions(page, locked.id, hidden.id, 'wow'));
+    expect(outside.statusCode).toBe(403);
+    expect(outside.body).not.toContain('Geheim');
+  });
+
+  it('refuses an unknown reaction, a deleted message, and a message of another channel', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const other = await channel(page, { read: 'public' }, 'Anderes');
+    const lina = await follower(page, 'Lina');
+    const head = await write(lina.who, page, open.id, 'Mit Antwort');
+    await write(page.who, page, open.id, 'Antwort', head.id);
+    await ok(page.who, 'PUT', reactions(page, open.id, head.id, 'sad'));
+    await refused(
+      lina.who,
+      'PUT',
+      reactions(page, open.id, head.id, 'angry'),
+      undefined,
+      422,
+      'reaction_unknown',
+    );
+    await refused(
+      lina.who,
+      'PUT',
+      reactions(page, other.id, head.id, 'sad'),
+      undefined,
+      404,
+      'not_found',
+    );
+    // A deleted message keeps its line but shows no reactions and takes none.
+    await ok(lina.who, 'DELETE', `${messages(page, open.id)}/${head.id}`);
+    const seen = await ok<Message>(page.who, 'GET', `${messages(page, open.id)}/${head.id}`);
+    expect(seen).toMatchObject({ removed: true, reactions: [], canReact: false });
+    await refused(
+      lina.who,
+      'PUT',
+      reactions(page, open.id, head.id, 'sad'),
+      undefined,
+      409,
+      'message_deleted',
+    );
+  });
+
+  it('reacts nothing while the platform has switched channels off', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const said = await write(page.who, page, open.id, 'Hallo');
+    const lina = await follower(page, 'Lina');
+    await client.featureFlag.update({ where: { key: 'channels' }, data: { enabled: false } });
+    try {
+      await refused(
+        lina.who,
+        'PUT',
+        reactions(page, open.id, said.id, 'heart'),
+        undefined,
+        503,
+        'switched_off',
+      );
+    } finally {
+      await client.featureFlag.update({ where: { key: 'channels' }, data: { enabled: true } });
+    }
+  });
+
+  it('counts reactions per minute against one account', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const said = await write(page.who, page, open.id, 'Hallo');
+    const lina = await follower(page, 'Lina');
+    const url = reactions(page, open.id, said.id, 'heart');
+    await ok(lina.who, 'PUT', url, undefined, quick);
+    await ok(lina.who, 'DELETE', url, undefined, quick);
+    await ok(lina.who, 'PUT', url, undefined, quick);
+    const response = await refused(lina.who, 'DELETE', url, undefined, 429, 'rate_limited', quick);
+    expect(Number(response.headers['retry-after'])).toBeGreaterThan(0);
+  });
+});
+
 describe('what a person read (F-98)', () => {
   it('shows a dot for news since the channel was read, not for one’s own', async () => {
     const page = await creator();
@@ -835,6 +1013,29 @@ describe('the channels at once (F-98 point 1)', () => {
     expect(reread).toMatchObject({ removed: true, body: null });
     asFollower.socket.close();
     signedOut.socket.close();
+  });
+
+  it('tells of a reaction given or taken back, not of one that changed nothing', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public' });
+    const head = await write(page.who, page, open.id, 'Frage');
+    const answer = await write(page.who, page, open.id, 'Antwort', head.id);
+    const lina = await follower(page, 'Lina');
+    const listener = await follow(ANONYMOUS, `${page.base}/channels/live`);
+    await expect.poll(() => listener.heard).toEqual([ready]);
+    const url = `${messages(page, open.id)}/${answer.id}/reactions/thumbs_up`;
+    await ok(lina.who, 'PUT', url);
+    const heard = { type: 'message', channelId: open.id, messageId: answer.id, parentId: head.id };
+    await expect.poll(() => listener.heard).toEqual([ready, heard]);
+    await ok(lina.who, 'PUT', url);
+    await ok(lina.who, 'DELETE', url);
+    await expect.poll(() => listener.heard).toEqual([ready, heard, heard]);
+    await ok(lina.who, 'DELETE', url);
+    // A last event shows nothing came in between.
+    await write(page.who, page, open.id, 'Danach');
+    await expect.poll(() => listener.heard.length).toBe(4);
+    expect(listener.heard.slice(0, 3)).toEqual([ready, heard, heard]);
+    listener.socket.close();
   });
 
   it('opens only from pages of the platform, and never for a page not there', async () => {
