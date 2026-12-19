@@ -1348,7 +1348,8 @@ Gebaut nach F-96 Punkt 3 («Nur Lesbares»), PRD FO-12.
 - `e2e/abnahme/seiten.ts`: ein neuer geprüfter Zustand, abnahme.test 4 von 4.
 - Fotolauf `report/studio-31`: 2 von 2.
 - Nicht neu geprüft: Firefox und WebKit (laufen in der CI).
-- Voller Lauf `turbo run lint typecheck test`, 42 Aufgaben: 41 grün. `db` 724 Tests (Zweige 91 %), `web` 566 Tests, eslint, tsc und prettier grün.
+- Voller Lauf `turbo run lint typecheck test`, 42 Aufgaben: 41 grün. `db` 724 Tests (Zweige 91 %), `web` 566 Tests, eslint und tsc grün.
+  - `format:check` meldete nach dem ersten Commit zwei Dateien (`Forum.tsx`, `packages/db/src/index.ts`), nur Zeilenumbrüche; mit prettier formatiert und im nächsten Commit nachgereicht, danach grün.
   - Rot war in `api` nur die Architekturregel 4: Handgeschriebenes SQL braucht einen geprüften Eintrag, und `forum-search.ts` hatte noch keinen. Der Eintrag ist ergänzt (eine gebundene Abfrage, nach `creator_id` gefiltert, jedes Wort ein Parameter); danach `architecture.test` 8 von 8.
   - Die übrigen 1288 Tests von `api` waren schon im vollen Lauf grün.
   - Danach `api` noch einmal ganz: 1289 von 1289 (Zweige 92.19 %).
