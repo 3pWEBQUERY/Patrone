@@ -75,6 +75,10 @@ beforeAll(async () => {
     },
   );
   await Promise.all([test.app.ready(), quick.app.ready()]);
+  // One page set up here pays for the first requests (routes, connections,
+  // queries prepared): on a busy CI runner they took the first test past its
+  // limit, and they belong to the setup, not to what that test checks.
+  await creator();
 });
 
 afterAll(async () => {

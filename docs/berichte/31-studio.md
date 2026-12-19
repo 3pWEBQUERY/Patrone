@@ -1937,3 +1937,4 @@ Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen:
 
   `pnpm format:check` ist sauber.
 - Nicht gelaufen: die Browser-Tests der übrigen Bereiche.
+- Nachtrag aus dem CI von PR 12: Im Lauf zum Pull Request lief der erste Test von `apps/api/test/channels.test.ts` («adds, changes, orders and deletes channels …») über seine 15 Sekunden; im Lauf zum Push desselben Commits brauchte er 9,6 Sekunden, lokal 1 Sekunde. Er trug den Kaltstart der Datei (erste Routen, Verbindungen) mit. Jetzt legt `beforeAll` eine Seite an und zahlt den Kaltstart dort; lokal braucht der Test noch 0,5 Sekunden. Der Test selbst ist unverändert.
