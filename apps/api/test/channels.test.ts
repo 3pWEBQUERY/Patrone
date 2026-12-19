@@ -39,7 +39,14 @@ const tick = (minutes = 1) => {
   clock = new Date(clock.getTime() + minutes * MINUTE);
 };
 
-const settings = { rateLimitPerMinute: 5000, channels: { messagesPerUserPerMinute: 200 } };
+const settings = {
+  rateLimitPerMinute: 5000,
+  channels: {
+    messagesPerUserPerMinute: 200,
+    reactionsPerUserPerMinute: 200,
+    picturesPerUserPerDay: 7,
+  },
+};
 
 beforeAll(async () => {
   testDb = await createTestDatabase();
@@ -52,7 +59,14 @@ beforeAll(async () => {
   };
   test = await createTestApp(settings, options);
   quick = await createTestApp(
-    { ...settings, channels: { messagesPerUserPerMinute: 3 } },
+    {
+      ...settings,
+      channels: {
+        messagesPerUserPerMinute: 3,
+        reactionsPerUserPerMinute: 3,
+        picturesPerUserPerDay: 3,
+      },
+    },
     {
       ...options,
       pool: new pg.Pool({ connectionString: testDb.url, max: 2 }),
@@ -61,6 +75,10 @@ beforeAll(async () => {
     },
   );
   await Promise.all([test.app.ready(), quick.app.ready()]);
+  // One page set up here pays for the first requests (routes, connections,
+  // queries prepared): on a busy CI runner they took the first test past its
+  // limit, and they belong to the setup, not to what that test checks.
+  await creator();
 });
 
 afterAll(async () => {
@@ -226,7 +244,7 @@ interface FanChannel {
 interface Channels {
   channels: FanChannel[];
   me: { signedIn: boolean; team: boolean; restraint: unknown; displayName: string | null };
-  limits: { messageMaxLength: number };
+  limits: { messageMaxLength: number; imagesMax: number; pictureMaxBytes: number };
 }
 
 interface Message {
@@ -242,6 +260,10 @@ interface Message {
   canEdit: boolean;
   canDelete: boolean;
   canReply: boolean;
+  reactions: { reaction: string; count: number; mine: boolean }[];
+  canReact: boolean;
+  mentions: string[];
+  pictures: { id: string; width: number | null; height: number | null }[];
 }
 
 async function channel(
@@ -734,6 +756,748 @@ describe('messages and threads (C-2, F-98 point 1)', () => {
   });
 });
 
+describe('reactions (C-2, F-98 point 3)', () => {
+  const reactions = (page: Page, channelId: string, messageId: string, reaction: string) =>
+    `${messages(page, channelId)}/${messageId}/reactions/${reaction}`;
+
+  it('gives each of the six reactions once per person, with a count, never who', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah');
+    const said = await write(page.who, page, open.id, 'Neues Bild ist online');
+    expect(said).toMatchObject({ reactions: [], canReact: true });
+
+    const given = await ok<Message>(lina.who, 'PUT', reactions(page, open.id, said.id, 'fire'));
+    expect(given.reactions).toEqual([{ reaction: 'fire', count: 1, mine: true }]);
+    // Twice is still once.
+    await ok(lina.who, 'PUT', reactions(page, open.id, said.id, 'fire'));
+    await ok(lina.who, 'PUT', reactions(page, open.id, said.id, 'thumbs_up'));
+    await ok(noah.who, 'PUT', reactions(page, open.id, said.id, 'fire'));
+    // The team reacts too, on its own message as well.
+    await ok(page.who, 'PUT', reactions(page, open.id, said.id, 'heart'));
+
+    const seen = await ok<Message>(noah.who, 'GET', `${messages(page, open.id)}/${said.id}`);
+    // A fixed order, whatever came first.
+    expect(seen.reactions).toEqual([
+      { reaction: 'thumbs_up', count: 1, mine: false },
+      { reaction: 'heart', count: 1, mine: false },
+      { reaction: 'fire', count: 2, mine: true },
+    ]);
+    expect(JSON.stringify(seen.reactions)).not.toContain(lina.userId);
+    const listed = await ok<{ messages: Message[] }>(ANONYMOUS, 'GET', messages(page, open.id));
+    expect(listed.messages[0]).toMatchObject({
+      reactions: [
+        { reaction: 'thumbs_up', count: 1, mine: false },
+        { reaction: 'heart', count: 1, mine: false },
+        { reaction: 'fire', count: 2, mine: false },
+      ],
+      canReact: false,
+    });
+
+    // Taking back, also twice, takes one's own only.
+    const back = await ok<Message>(lina.who, 'DELETE', reactions(page, open.id, said.id, 'fire'));
+    expect(back.reactions).toEqual([
+      { reaction: 'thumbs_up', count: 1, mine: true },
+      { reaction: 'heart', count: 1, mine: false },
+      { reaction: 'fire', count: 1, mine: false },
+    ]);
+    await ok(lina.who, 'DELETE', reactions(page, open.id, said.id, 'fire'));
+    expect(
+      await client.chatReaction.count({ where: { messageId: said.id, reaction: 'fire' } }),
+    ).toBe(1);
+  });
+
+  it('reacts to answers in a thread, and shows the reactions there', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const lina = await follower(page, 'Lina');
+    const head = await write(page.who, page, open.id, 'Frage');
+    const answer = await write(lina.who, page, open.id, 'Antwort', head.id);
+    await ok(page.who, 'PUT', reactions(page, open.id, answer.id, 'laugh'));
+    const thread = await ok<{ head: Message; replies: Message[] }>(
+      lina.who,
+      'GET',
+      `${messages(page, open.id)}/${head.id}/thread`,
+    );
+    expect(thread.replies[0]?.reactions).toEqual([{ reaction: 'laugh', count: 1, mine: false }]);
+  });
+
+  it('lets only whoever may write react, and refuses the blocked and the muted', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public', write: 'members' });
+    const said = await write(page.who, page, open.id, 'Hallo');
+    const someone = await follower(page, 'Lina');
+    const inside = await member(page, 'Mira');
+    const url = reactions(page, open.id, said.id, 'wow');
+    await refused(ANONYMOUS, 'PUT', url, undefined, 401, 'unauthenticated');
+    const seen = await ok<Message>(someone.who, 'GET', `${messages(page, open.id)}/${said.id}`);
+    expect(seen.canReact).toBe(false);
+    const response = await send(someone.who, 'PUT', url);
+    expect(response.statusCode, response.body).toBe(403);
+    await ok(inside.who, 'PUT', url);
+
+    const tenant = db.forCreator(page.creatorId);
+    await muteInForum(tenant, {
+      userId: inside.userId,
+      mutedBy: page.ownerId,
+      until: new Date(Date.now() + 24 * 60 * MINUTE),
+      at: new Date(),
+    });
+    await refused(inside.who, 'DELETE', url, undefined, 403, 'channel_muted');
+    const blocked = await member(page, 'Noah');
+    await blockFan(tenant, { userId: blocked.userId, blockedBy: page.ownerId, at: new Date() });
+    await refused(blocked.who, 'PUT', url, undefined, 403, 'channel_blocked');
+
+    // A locked channel tells nothing about its messages.
+    const locked = await channel(page, { read: 'members' }, 'Mitglieder');
+    const hidden = await write(page.who, page, locked.id, 'Geheim');
+    const outside = await send(someone.who, 'PUT', reactions(page, locked.id, hidden.id, 'wow'));
+    expect(outside.statusCode).toBe(403);
+    expect(outside.body).not.toContain('Geheim');
+  });
+
+  it('refuses an unknown reaction, a deleted message, and a message of another channel', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const other = await channel(page, { read: 'public' }, 'Anderes');
+    const lina = await follower(page, 'Lina');
+    const head = await write(lina.who, page, open.id, 'Mit Antwort');
+    await write(page.who, page, open.id, 'Antwort', head.id);
+    await ok(page.who, 'PUT', reactions(page, open.id, head.id, 'sad'));
+    await refused(
+      lina.who,
+      'PUT',
+      reactions(page, open.id, head.id, 'angry'),
+      undefined,
+      422,
+      'reaction_unknown',
+    );
+    await refused(
+      lina.who,
+      'PUT',
+      reactions(page, other.id, head.id, 'sad'),
+      undefined,
+      404,
+      'not_found',
+    );
+    // A deleted message keeps its line but shows no reactions and takes none.
+    await ok(lina.who, 'DELETE', `${messages(page, open.id)}/${head.id}`);
+    const seen = await ok<Message>(page.who, 'GET', `${messages(page, open.id)}/${head.id}`);
+    expect(seen).toMatchObject({ removed: true, reactions: [], canReact: false });
+    await refused(
+      lina.who,
+      'PUT',
+      reactions(page, open.id, head.id, 'sad'),
+      undefined,
+      409,
+      'message_deleted',
+    );
+  });
+
+  it('reacts nothing while the platform has switched channels off', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const said = await write(page.who, page, open.id, 'Hallo');
+    const lina = await follower(page, 'Lina');
+    await client.featureFlag.update({ where: { key: 'channels' }, data: { enabled: false } });
+    try {
+      await refused(
+        lina.who,
+        'PUT',
+        reactions(page, open.id, said.id, 'heart'),
+        undefined,
+        503,
+        'switched_off',
+      );
+    } finally {
+      await client.featureFlag.update({ where: { key: 'channels' }, data: { enabled: true } });
+    }
+  });
+
+  it('counts reactions per minute against one account', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const said = await write(page.who, page, open.id, 'Hallo');
+    const lina = await follower(page, 'Lina');
+    const url = reactions(page, open.id, said.id, 'heart');
+    await ok(lina.who, 'PUT', url, undefined, quick);
+    await ok(lina.who, 'DELETE', url, undefined, quick);
+    await ok(lina.who, 'PUT', url, undefined, quick);
+    const response = await refused(lina.who, 'DELETE', url, undefined, 429, 'rate_limited', quick);
+    expect(Number(response.headers['retry-after'])).toBeGreaterThan(0);
+  });
+});
+
+describe('mentions with «@» (F-98, as in the forum)', () => {
+  interface Suggestion {
+    handle: string;
+    name: string;
+    team: boolean;
+  }
+  const mentionsUrl = (page: Page, channelId: string, typed: string) =>
+    `${page.base}/channels/${channelId}/mentions?q=${encodeURIComponent(typed)}`;
+  const suggest = async (who: Identity, page: Page, channelId: string, typed: string) =>
+    (await ok<{ people: Suggestion[] }>(who, 'GET', mentionsUrl(page, channelId, typed))).people;
+  const handleOf = async (who: Identity, page: Page, channelId: string, name: string) => {
+    const found = (await suggest(who, page, channelId, name)).find(
+      (person) => person.name === name,
+    );
+    if (found === undefined) throw new Error(`${name} is not suggested`);
+    return found.handle;
+  };
+  const pageNameOf = async (page: Page) =>
+    (
+      await client.page.findUniqueOrThrow({
+        where: { creatorId: page.creatorId },
+        select: { name: true },
+      })
+    ).name;
+
+  it('suggests members, followers, writers and the team to whoever may write there', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public', write: 'public' });
+    const pageName = await pageNameOf(page);
+    const anna = await member(page, 'Anna Muster');
+    const ben = await follower(page, 'Ben Keller');
+    const stranger = await fan('Anna Fremd');
+
+    // By the start of a word of the name; never the one who asks.
+    expect((await suggest(ben.who, page, open.id, 'ann')).map((p) => p.name)).toEqual([
+      'Anna Muster',
+    ]);
+    expect(await suggest(anna.who, page, open.id, 'anna')).toEqual([]);
+    // Nothing typed yet: the team alone, under the page's name.
+    expect(await suggest(ben.who, page, open.id, '')).toEqual([
+      { handle: 'team', name: pageName, team: true },
+    ]);
+    // The team finds the fans, but not itself.
+    expect((await suggest(page.who, page, open.id, '')).some((person) => person.team)).toBe(false);
+    expect((await suggest(page.who, page, open.id, 'ben')).map((p) => p.name)).toEqual([
+      'Ben Keller',
+    ]);
+    // Who wrote in the page's channels as a fan is found once they wrote.
+    expect((await suggest(ben.who, page, open.id, 'anna f')).map((p) => p.name)).toEqual([]);
+    await write(stranger.who, page, open.id, 'Hallo');
+    expect((await suggest(ben.who, page, open.id, 'anna f')).map((p) => p.name)).toEqual([
+      'Anna Fremd',
+    ]);
+    // A handle is new each time and never the person's id.
+    const first = await handleOf(ben.who, page, open.id, 'Anna Muster');
+    const second = await handleOf(ben.who, page, open.id, 'Anna Muster');
+    expect(first).not.toBe(second);
+    expect(first).not.toContain(anna.userId);
+
+    // Only whoever may write there looks up whom to mention.
+    const closed = await channel(page, { read: 'public', write: 'members' }, 'Mitglieder');
+    await refused(ben.who, 'GET', mentionsUrl(page, closed.id, 'a'), undefined, 403, 'no_access');
+    await refused(
+      ANONYMOUS,
+      'GET',
+      mentionsUrl(page, open.id, 'a'),
+      undefined,
+      401,
+      'unauthenticated',
+    );
+    await refused(ben.who, 'GET', mentionsUrl(page, unique('x'), 'a'), undefined, 404, 'not_found');
+    const tenant = db.forCreator(page.creatorId);
+    await muteInForum(tenant, {
+      userId: ben.userId,
+      mutedBy: page.ownerId,
+      until: new Date(Date.now() + 24 * 60 * MINUTE),
+      at: new Date(),
+    });
+    await refused(ben.who, 'GET', mentionsUrl(page, open.id, 'a'), undefined, 403, 'channel_muted');
+  });
+
+  it('keeps whom a message mentions, where its words name them, and no more', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const pageName = await pageNameOf(page);
+    const anna = await member(page, 'Anna Muster');
+    await member(page, 'Dora Blau');
+    const ben = await follower(page, 'Ben Keller');
+    const annaHandle = await handleOf(ben.who, page, open.id, 'Anna Muster');
+    const doraHandle = await handleOf(ben.who, page, open.id, 'Dora Blau');
+
+    // Dora is chosen, but not in the words: she is left out.
+    const said = await ok<Message>(ben.who, 'POST', messages(page, open.id), {
+      body: `Hallo @Anna Muster und @${pageName}, was meint ihr?`,
+      mentions: [annaHandle, 'team', doraHandle, annaHandle],
+    });
+    expect([...said.mentions].sort()).toEqual(['Anna Muster', pageName].sort());
+    const rows = await client.chatMention.findMany({
+      where: { messageId: said.id },
+      select: { userId: true, authorId: true, label: true, channelId: true },
+    });
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { userId: anna.userId, authorId: ben.userId, label: 'Anna Muster', channelId: open.id },
+        { userId: null, authorId: ben.userId, label: pageName, channelId: open.id },
+      ]),
+    );
+    expect(rows).toHaveLength(2);
+    const listed = await ok<{ messages: Message[] }>(ANONYMOUS, 'GET', messages(page, open.id));
+    expect([...(listed.messages[0]?.mentions ?? [])].sort()).toEqual(
+      ['Anna Muster', pageName].sort(),
+    );
+
+    // An answer mentions too; the team mentions a fan, never itself.
+    const benHandle = await handleOf(page.who, page, open.id, 'Ben Keller');
+    const answer = await ok<Message>(page.who, 'POST', messages(page, open.id), {
+      body: `@${pageName} hier, @Ben Keller schau mal`,
+      parentId: said.id,
+      mentions: ['team', benHandle],
+    });
+    expect(answer.mentions).toEqual(['Ben Keller']);
+
+    // An edit changes nobody it mentions.
+    const edited = await ok<Message>(ben.who, 'PUT', `${messages(page, open.id)}/${said.id}`, {
+      body: 'Hallo zusammen',
+    });
+    expect([...edited.mentions].sort()).toEqual(['Anna Muster', pageName].sort());
+    // Deleted, it shows none.
+    await ok(page.who, 'DELETE', `${messages(page, open.id)}/${answer.id}`);
+    const thread = await ok<{ head: Message; replies: Message[] }>(
+      ANONYMOUS,
+      'GET',
+      `${messages(page, open.id)}/${said.id}/thread`,
+    );
+    expect(thread.replies).toEqual([]);
+
+    // A handle from another page, or a made-up one, does not open here.
+    const other = await creator();
+    const there = await channel(other);
+    await member(other, 'Anna Muster');
+    const foreign = await handleOf(other.who, other, there.id, 'Anna Muster');
+    await refused(
+      ben.who,
+      'POST',
+      messages(page, open.id),
+      { body: '@Anna Muster', mentions: [foreign] },
+      422,
+      'mention_unknown',
+    );
+    await refused(
+      ben.who,
+      'POST',
+      messages(page, open.id),
+      { body: '@Anna Muster', mentions: ['nicht-echt'] },
+      422,
+      'mention_unknown',
+    );
+    // At most so many in one message.
+    const many = await Promise.all(
+      Array.from({ length: 11 }, (_, index) => member(page, `Leute ${index} Muster`)),
+    );
+    const handles = await Promise.all(
+      many.map((_, index) => handleOf(ben.who, page, open.id, `Leute ${index} Muster`)),
+    );
+    await refused(
+      ben.who,
+      'POST',
+      messages(page, open.id),
+      { body: 'Alle', mentions: handles },
+      422,
+      'mentions_too_many',
+    );
+  });
+});
+
+interface BellItem {
+  id: string;
+  kind: string;
+  read: boolean;
+  creatorId: string;
+  mention: { authorName: string | null; asCreator: boolean; team: boolean } | null;
+  channel: { id: string; name: string } | null;
+  threadId: string | null;
+}
+
+describe('the bell for channels (F-98)', () => {
+  const bell = async (who: Identity, kinds = ['channel_mention', 'channel_reply']) => {
+    const view = await ok<{ unread: number; items: BellItem[] }>(who, 'GET', '/v1/me/bell');
+    return view.items.filter((item) => kinds.includes(item.kind));
+  };
+  const handleOf = async (who: Identity, page: Page, channelId: string, name: string) => {
+    const found = (
+      await ok<{ people: { handle: string; name: string }[] }>(
+        who,
+        'GET',
+        `${page.base}/channels/${channelId}/mentions?q=${encodeURIComponent(name.slice(0, 4))}`,
+      )
+    ).people.find((person) => person.name === name);
+    if (found === undefined) throw new Error(`${name} is not suggested`);
+    return found.handle;
+  };
+
+  it('rings for whom a message names, the team as everyone on it, until the channel is open', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const anna = await member(page, 'Anna Muster');
+    const ben = await follower(page, 'Ben Keller');
+    const pageName = (
+      await client.page.findUniqueOrThrow({
+        where: { creatorId: page.creatorId },
+        select: { name: true },
+      })
+    ).name;
+    const annaHandle = await handleOf(ben.who, page, open.id, 'Anna Muster');
+    const said = await ok<Message>(ben.who, 'POST', messages(page, open.id), {
+      body: `@Anna Muster und @${pageName}`,
+      mentions: [annaHandle, 'team'],
+    });
+    const forAnna = await bell(anna.who);
+    expect(forAnna).toEqual([
+      expect.objectContaining({
+        kind: 'channel_mention',
+        read: false,
+        creatorId: page.creatorId,
+        mention: { authorName: 'Ben Keller', asCreator: false, team: false, replyId: null },
+        channel: { id: open.id, name: 'Allgemein' },
+        threadId: null,
+      }),
+    ]);
+    expect(await bell(page.who)).toEqual([
+      expect.objectContaining({
+        kind: 'channel_mention',
+        mention: expect.objectContaining({ team: true }),
+      }),
+    ]);
+    // Who wrote hears nothing of it.
+    expect(await bell(ben.who)).toEqual([]);
+    // Opening the channel reads it.
+    await ok(anna.who, 'PUT', `${page.base}/channels/${open.id}/read`);
+    expect((await bell(anna.who)).map((item) => item.read)).toEqual([true]);
+    expect((await bell(page.who)).map((item) => item.read)).toEqual([false]);
+    expect(said.mentions).toHaveLength(2);
+  });
+
+  it('rings for everyone who wrote in a thread when it gets an answer, until it is open', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah');
+    const mira = await follower(page, 'Mira');
+    const head = await write(lina.who, page, open.id, 'Wer kommt?');
+    tick();
+    const noahs = await write(noah.who, page, open.id, 'Ich', head.id);
+    expect(await bell(lina.who)).toEqual([
+      expect.objectContaining({
+        kind: 'channel_reply',
+        read: false,
+        channel: { id: open.id, name: 'Allgemein' },
+        threadId: head.id,
+      }),
+    ]);
+    // Noah wrote the answer: nothing for him; Mira did not write: nothing for her.
+    expect(await bell(noah.who)).toEqual([]);
+    expect(await bell(mira.who)).toEqual([]);
+    tick();
+    await write(page.who, page, open.id, 'Wir auch', head.id);
+    expect((await bell(noah.who)).map((item) => item.threadId)).toEqual([head.id]);
+    // One row per thread, which comes up again.
+    expect(await bell(lina.who)).toHaveLength(1);
+    // Opening the channel leaves the thread unread; opening the thread reads it.
+    await ok(lina.who, 'PUT', `${page.base}/channels/${open.id}/read`);
+    expect((await bell(lina.who)).map((item) => item.read)).toEqual([false]);
+    await ok(lina.who, 'GET', `${messages(page, open.id)}/${head.id}/thread`);
+    expect((await bell(lina.who)).map((item) => item.read)).toEqual([true]);
+    tick();
+    await write(mira.who, page, open.id, 'Und ich', head.id);
+    expect((await bell(lina.who)).map((item) => item.read)).toEqual([false]);
+    // A deleted answer no longer counts as written in the thread.
+    await ok(noah.who, 'GET', `${messages(page, open.id)}/${head.id}/thread`);
+    await ok(noah.who, 'DELETE', `${messages(page, open.id)}/${noahs.id}`);
+    tick();
+    await write(lina.who, page, open.id, 'Super', head.id);
+    expect((await bell(noah.who)).map((item) => item.read)).toEqual([true]);
+    expect((await bell(mira.who)).map((item) => item.read)).toEqual([false]);
+  });
+
+  it('shows only what the person may still read, and no mention of a deleted message', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const anna = await follower(page, 'Anna Muster');
+    const ben = await follower(page, 'Ben Keller');
+    const annaHandle = await handleOf(ben.who, page, open.id, 'Anna Muster');
+    const said = await ok<Message>(ben.who, 'POST', messages(page, open.id), {
+      body: '@Anna Muster schau',
+      mentions: [annaHandle],
+    });
+    expect(await bell(anna.who)).toHaveLength(1);
+    // The channel is for members now: the row drops out, and back once open again.
+    const access = (read: Audience) => ({
+      name: 'Allgemein',
+      description: '',
+      access: { read: gate(read), write: gate(read === 'public' ? 'followers' : read) },
+    });
+    await ok(page.who, 'PUT', `${page.base}/studio/channels/${open.id}`, access('members'));
+    expect(await bell(anna.who)).toEqual([]);
+    await ok(page.who, 'PUT', `${page.base}/studio/channels/${open.id}`, access('public'));
+    expect(await bell(anna.who)).toHaveLength(1);
+    // Deleted, the mention drops out.
+    await ok(ben.who, 'DELETE', `${messages(page, open.id)}/${said.id}`);
+    expect(await bell(anna.who)).toEqual([]);
+  });
+});
+
+describe('pictures in messages (F-98: up to 4, checked as in the forum)', () => {
+  const media = (page: Page, channelId: string) => `${page.base}/channels/${channelId}/media`;
+  const upload = { fileName: 'bild.jpg', contentType: 'image/jpeg', byteSize: 2048 };
+  const file = (page: Page, mediaId: string) => `${page.base}/media/${mediaId}/files/w480`;
+
+  /** Uploads a picture and lets it pass the worker's check, as the worker would. */
+  async function picture(who: Identity, page: Page, channelId: string): Promise<string> {
+    const started = await ok<{ media: { id: string } }>(
+      who,
+      'POST',
+      media(page, channelId),
+      upload,
+    );
+    const id = started.media.id;
+    await client.media.update({ where: { id }, data: { status: 'processing' } });
+    await client.media.update({
+      where: { id },
+      data: {
+        status: 'ready',
+        contentType: 'image/jpeg',
+        width: 800,
+        height: 600,
+        processedAt: clock,
+        variants: [{ name: 'w480', contentType: 'image/webp', byteSize: 512 }],
+      },
+    });
+    return id;
+  }
+
+  it('are uploaded by whoever may write in the channel, checked by the worker', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public', write: 'members' });
+    const url = media(page, open.id);
+    const writer = await member(page);
+    // Reading is not enough; signed out nothing goes.
+    const reader = await follower(page);
+    await refused(reader.who, 'POST', url, upload, 403, 'no_access');
+    await refused(ANONYMOUS, 'POST', url, upload, 401, 'unauthenticated');
+    await refused(
+      writer.who,
+      'POST',
+      url,
+      { ...upload, contentType: 'image/gif' },
+      415,
+      'wrong_type',
+    );
+    await refused(
+      writer.who,
+      'POST',
+      url,
+      { ...upload, byteSize: 1024 * 1024 * 1024 },
+      413,
+      'too_large',
+    );
+    const started = await ok<{ media: { id: string; status: string } }>(
+      writer.who,
+      'POST',
+      url,
+      upload,
+    );
+    expect(started.media.status).toBe('awaiting_upload');
+    await refused(
+      writer.who,
+      'POST',
+      `${url}/${started.media.id}/complete`,
+      undefined,
+      409,
+      'upload_missing',
+    );
+    // Someone else's picture is not there for them, nor in another page's channel.
+    await refused(reader.who, 'GET', `${url}/${started.media.id}`, undefined, 404, 'not_found');
+    // A fan's picture stays out of the creator's library.
+    const library = await ok<{ media: { id: string }[] }>(page.who, 'GET', `${page.base}/media`);
+    expect(library.media.map((found) => found.id)).not.toContain(started.media.id);
+    const ready = await picture(writer.who, page, open.id);
+    expect(await ok(writer.who, 'GET', `${url}/${ready}`)).toEqual({ id: ready, status: 'ready' });
+    expect((await ok<{ id: string }>(writer.who, 'POST', `${url}/${ready}/complete`)).id).toBe(
+      ready,
+    );
+    // The channels say how many and how large.
+    const listed = await ok<Channels>(writer.who, 'GET', `${page.base}/channels`);
+    expect(listed.limits).toMatchObject({ imagesMax: 4 });
+    expect(listed.limits.pictureMaxBytes).toBeGreaterThan(0);
+  });
+
+  it('counts uploads per day against one account', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const writer = await follower(page);
+    for (let sent = 0; sent < 7; sent += 1) {
+      await ok(writer.who, 'POST', media(page, open.id), upload);
+    }
+    await refused(writer.who, 'POST', media(page, open.id), upload, 429, 'rate_limited');
+  });
+
+  it('make a message with or without words, in their order, four at most', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const writer = await follower(page, 'Lina');
+    const [a, b, c, d, e] = [
+      await picture(writer.who, page, open.id),
+      await picture(writer.who, page, open.id),
+      await picture(writer.who, page, open.id),
+      await picture(writer.who, page, open.id),
+      await picture(writer.who, page, open.id),
+    ] as [string, string, string, string, string];
+    await refused(
+      writer.who,
+      'POST',
+      messages(page, open.id),
+      { body: '', mediaIds: [a, b, c, d, e] },
+      422,
+      'message_images_too_many',
+    );
+    await refused(
+      writer.who,
+      'POST',
+      messages(page, open.id),
+      { body: 'Doppelt', mediaIds: [a, a] },
+      422,
+      'message_images_unknown',
+    );
+    await refused(writer.who, 'POST', messages(page, open.id), { body: ' ' }, 422, 'message_empty');
+    const only = await ok<Message>(writer.who, 'POST', messages(page, open.id), {
+      body: '',
+      mediaIds: [b, a],
+    });
+    expect(only.body).toBe('');
+    expect(only.pictures).toEqual([
+      { id: b, width: 800, height: 600 },
+      { id: a, width: 800, height: 600 },
+    ]);
+    const texted = await ok<Message>(writer.who, 'POST', messages(page, open.id), {
+      body: 'Vom Aufbau',
+      mediaIds: [c, d],
+    });
+    expect(texted.pictures.map((shown) => shown.id)).toEqual([c, d]);
+    // A picture serves one message only.
+    await refused(
+      writer.who,
+      'POST',
+      messages(page, open.id),
+      { body: 'Nochmal', mediaIds: [a] },
+      422,
+      'message_images_unknown',
+    );
+    // Beside its pictures, a message may lose its words; without them it may not.
+    const edited = await ok<Message>(writer.who, 'PUT', `${messages(page, open.id)}/${texted.id}`, {
+      body: '',
+    });
+    expect(edited).toMatchObject({ body: '', pictures: [{ id: c }, { id: d }] });
+    const bare = await write(writer.who, page, open.id, 'Nur Text');
+    await refused(
+      writer.who,
+      'PUT',
+      `${messages(page, open.id)}/${bare.id}`,
+      { body: '' },
+      422,
+      'message_empty',
+    );
+    // Everyone who reads the channel sees them, in the list and in a thread.
+    const listed = await ok<{ messages: Message[] }>(ANONYMOUS, 'GET', messages(page, open.id));
+    expect(listed.messages.find((m) => m.id === only.id)?.pictures.map((p) => p.id)).toEqual([
+      b,
+      a,
+    ]);
+    await write(writer.who, page, open.id, 'Antwort', only.id);
+    const thread = await ok<{ head: Message }>(
+      ANONYMOUS,
+      'GET',
+      `${messages(page, open.id)}/${only.id}/thread`,
+    );
+    expect(thread.head.pictures).toHaveLength(2);
+    expect((await send(ANONYMOUS, 'GET', file(page, a))).statusCode).toBe(302);
+  });
+
+  it('take only ready pictures their writer sent', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const writer = await follower(page);
+    const other = await follower(page);
+    const theirs = await picture(other.who, page, open.id);
+    const waiting = (
+      await ok<{ media: { id: string } }>(writer.who, 'POST', media(page, open.id), upload)
+    ).media.id;
+    for (const mediaIds of [[theirs], [waiting], ['not-an-id']]) {
+      await refused(
+        writer.who,
+        'POST',
+        messages(page, open.id),
+        { body: 'Schau', mediaIds },
+        422,
+        'message_images_unknown',
+      );
+    }
+    // Not a picture for the forum either, nor one of another page.
+    const elsewhere = await creator();
+    const there = await channel(elsewhere);
+    await ok(writer.who, 'PUT', `${elsewhere.base}/follow`);
+    const foreign = await picture(writer.who, elsewhere, there.id);
+    await refused(
+      writer.who,
+      'POST',
+      messages(page, open.id),
+      { body: 'Schau', mediaIds: [foreign] },
+      422,
+      'message_images_unknown',
+    );
+  });
+
+  it('are seen with their channel only, and go to the trash with their message', async () => {
+    const page = await creator();
+    const locked = await channel(page, { read: 'tiers', tierIds: [page.paidTierId] }, 'Atelier');
+    const writer = await member(page, 'Mara');
+    const shown = await picture(writer.who, page, locked.id);
+    const message = await ok<Message>(writer.who, 'POST', messages(page, locked.id), {
+      body: 'Für Mitglieder',
+      mediaIds: [shown],
+    });
+    const outsider = await follower(page);
+    expect((await send(writer.who, 'GET', file(page, shown))).statusCode).toBe(302);
+    expect((await send(page.who, 'GET', file(page, shown))).statusCode).toBe(302);
+    expect((await send(outsider.who, 'GET', file(page, shown))).statusCode).not.toBe(302);
+    expect((await send(ANONYMOUS, 'GET', file(page, shown))).statusCode).not.toBe(302);
+    // An answer keeps the deleted message as a line, without its pictures.
+    await write(page.who, page, locked.id, 'Schön', message.id);
+    test.mediaJobs.queued.length = 0;
+    await ok(writer.who, 'DELETE', `${messages(page, locked.id)}/${message.id}`);
+    expect(test.mediaJobs.queued).toEqual([
+      { kind: 'relocate', creatorId: page.creatorId, mediaId: shown },
+    ]);
+    const listed = await ok<{ messages: Message[] }>(writer.who, 'GET', messages(page, locked.id));
+    expect(listed.messages.find((m) => m.id === message.id)).toMatchObject({
+      removed: true,
+      pictures: [],
+    });
+    expect((await send(writer.who, 'GET', file(page, shown))).statusCode).toBe(404);
+    const row = await client.media.findUniqueOrThrow({ where: { id: shown } });
+    expect(row.deletedAt).toEqual(clock);
+  });
+
+  it('are refused while the platform has switched uploads or channels off', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const writer = await follower(page);
+    for (const key of ['uploads', 'channels'] as const) {
+      await client.featureFlag.update({ where: { key }, data: { enabled: false } });
+      try {
+        await refused(writer.who, 'POST', media(page, open.id), upload, 503, 'switched_off');
+      } finally {
+        await client.featureFlag.update({ where: { key }, data: { enabled: true } });
+      }
+    }
+  });
+});
+
 describe('what a person read (F-98)', () => {
   it('shows a dot for news since the channel was read, not for one’s own', async () => {
     const page = await creator();
@@ -835,6 +1599,29 @@ describe('the channels at once (F-98 point 1)', () => {
     expect(reread).toMatchObject({ removed: true, body: null });
     asFollower.socket.close();
     signedOut.socket.close();
+  });
+
+  it('tells of a reaction given or taken back, not of one that changed nothing', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public' });
+    const head = await write(page.who, page, open.id, 'Frage');
+    const answer = await write(page.who, page, open.id, 'Antwort', head.id);
+    const lina = await follower(page, 'Lina');
+    const listener = await follow(ANONYMOUS, `${page.base}/channels/live`);
+    await expect.poll(() => listener.heard).toEqual([ready]);
+    const url = `${messages(page, open.id)}/${answer.id}/reactions/thumbs_up`;
+    await ok(lina.who, 'PUT', url);
+    const heard = { type: 'message', channelId: open.id, messageId: answer.id, parentId: head.id };
+    await expect.poll(() => listener.heard).toEqual([ready, heard]);
+    await ok(lina.who, 'PUT', url);
+    await ok(lina.who, 'DELETE', url);
+    await expect.poll(() => listener.heard).toEqual([ready, heard, heard]);
+    await ok(lina.who, 'DELETE', url);
+    // A last event shows nothing came in between.
+    await write(page.who, page, open.id, 'Danach');
+    await expect.poll(() => listener.heard.length).toBe(4);
+    expect(listener.heard.slice(0, 3)).toEqual([ready, heard, heard]);
+    listener.socket.close();
   });
 
   it('opens only from pages of the platform, and never for a page not there', async () => {

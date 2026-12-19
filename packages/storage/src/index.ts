@@ -27,4 +27,4 @@ export {
   uploadKey,
 } from './keys.js';
 export { contentDisposition } from './content-disposition.js';
-export { prepareBucket } from './setup.js';
+export { prepareBucket, uploadOriginsFor } from './setup.js';

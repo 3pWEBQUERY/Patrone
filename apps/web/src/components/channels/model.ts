@@ -1,4 +1,4 @@
-import type { ChannelAccess, ForumAudience } from '@aera/domain';
+import type { ChannelAccess, ChannelReaction, ForumAudience } from '@aera/domain';
 
 // ── What the API answers ─────────────────────────────────────────────────
 
@@ -30,7 +30,22 @@ export interface ChannelMe {
 export interface ChannelsView {
   readonly channels: readonly FanChannel[];
   readonly me: ChannelMe;
-  readonly limits: { readonly messageMaxLength: number };
+  readonly limits: ChannelLimits;
+}
+
+export interface ChannelLimits {
+  readonly messageMaxLength: number;
+  /** Pictures per message (F-98). */
+  readonly imagesMax: number;
+  /** The largest picture accepted, in bytes. */
+  readonly pictureMaxBytes: number;
+}
+
+/** A picture of a message, ready to be shown. */
+export interface MessagePicture {
+  readonly id: string;
+  readonly width: number | null;
+  readonly height: number | null;
 }
 
 export interface ChatMessageView {
@@ -50,6 +65,20 @@ export interface ChatMessageView {
   readonly canEdit: boolean;
   readonly canDelete: boolean;
   readonly canReply: boolean;
+  /** The reactions given, in a fixed order, with their count; never who gave them. */
+  readonly reactions: readonly ReactionView[];
+  readonly canReact: boolean;
+  /** The names its words mention with «@» (F-98); none once deleted. */
+  readonly mentions: readonly string[];
+  /** Its pictures in their order (F-98); none once deleted. */
+  readonly pictures: readonly MessagePicture[];
+}
+
+export interface ReactionView {
+  readonly reaction: ChannelReaction;
+  readonly count: number;
+  /** The viewer gave it. */
+  readonly mine: boolean;
 }
 
 /** A channel's messages, oldest first; `more` where older ones are left. */
@@ -100,13 +129,43 @@ export const channelPaths = {
     withQuery(`${one(creatorId, channelId)}/messages/${encodeURIComponent(messageId)}/thread`, {
       after,
     }),
+  reaction: (creatorId: string, channelId: string, messageId: string, reaction: ChannelReaction) =>
+    `${one(creatorId, channelId)}/messages/${encodeURIComponent(messageId)}/reactions/${reaction}`,
   read: (creatorId: string, channelId: string) => `${one(creatorId, channelId)}/read`,
+  /** Where pictures for a message are uploaded, and asked after by id. */
+  media: (creatorId: string, channelId: string) => `${one(creatorId, channelId)}/media`,
+  mediaOne: (creatorId: string, channelId: string, mediaId: string) =>
+    `${one(creatorId, channelId)}/media/${encodeURIComponent(mediaId)}`,
+  /** A scaled picture, through the one access check. */
+  picture: (creatorId: string, mediaId: string, variant: 'w480' | 'w960' | 'w1600') =>
+    `${page(creatorId)}/media/${encodeURIComponent(mediaId)}/files/${variant}`,
   live: (creatorId: string) => `${page(creatorId)}/channels/live`,
   studio: (creatorId: string) => `${page(creatorId)}/studio/channels`,
   studioOrder: (creatorId: string) => `${page(creatorId)}/studio/channels/order`,
   studioChannel: (creatorId: string, channelId: string) =>
     `${page(creatorId)}/studio/channels/${encodeURIComponent(channelId)}`,
 } as const;
+
+// ── Addresses from the bell ──────────────────────────────────────────────
+
+const CHANNEL_ANCHOR = 'kanal-';
+const THREAD_ANCHOR = '-thread-';
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const ANCHOR = new RegExp(`^${CHANNEL_ANCHOR}(${UUID})(?:${THREAD_ANCHOR}(${UUID}))?$`);
+
+/** The anchor that opens a channel in «Kanäle», or a thread in it: #kanal-<id>[-thread-<id>]. */
+export function channelAnchor(channelId: string, threadId: string | null = null): string {
+  return `${CHANNEL_ANCHOR}${channelId}${threadId === null ? '' : `${THREAD_ANCHOR}${threadId}`}`;
+}
+
+/** The channel, and the thread, a location hash names; null for any other hash. */
+export function channelOfHash(
+  hash: string,
+): { readonly channelId: string; readonly threadId: string | null } | null {
+  const found = ANCHOR.exec(hash.replace(/^#/, ''));
+  if (found === null || found[1] === undefined) return null;
+  return { channelId: found[1], threadId: found[2] ?? null };
+}
 
 // ── The socket ───────────────────────────────────────────────────────────
 
@@ -265,6 +324,13 @@ export const CHANNEL_ERRORS = [
   'message_too_long',
   'message_parent_answer',
   'message_parent_deleted',
+  'message_deleted',
+  'message_images_too_many',
+  'message_images_unknown',
+  'upload_wrong_type',
+  'upload_too_large',
+  'upload_rejected',
+  'reaction_unknown',
   'switched_off',
   'no_access',
 ] as const;

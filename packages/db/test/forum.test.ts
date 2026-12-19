@@ -1587,6 +1587,7 @@ describe('mentions with «@» (FO-11, F-96 point 4)', () => {
     const find = (match: { prefix: string } | { ids: string[] }, limit = 8) =>
       ctx.db.mentionables.find({
         creatorId: s.creatorId,
+        place: 'forum',
         now: new Date(),
         without: [s.owner.id, team.id],
         match,
@@ -1613,7 +1614,13 @@ describe('mentions with «@» (FO-11, F-96 point 4)', () => {
 
   it('takes only ids and a positive limit', async () => {
     const { s } = await people();
-    const query = { creatorId: s.creatorId, now: new Date(), without: [], match: { prefix: 'a' } };
+    const query = {
+      creatorId: s.creatorId,
+      place: 'forum' as const,
+      now: new Date(),
+      without: [],
+      match: { prefix: 'a' },
+    };
     await expect(ctx.db.mentionables.find({ ...query, limit: 0 })).rejects.toThrow(RangeError);
     await expect(ctx.db.mentionables.find({ ...query, creatorId: 'x', limit: 1 })).rejects.toThrow(
       RangeError,

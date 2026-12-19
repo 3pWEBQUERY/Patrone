@@ -47,6 +47,7 @@ import {
 import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import { PICTURE_TYPES } from '../onboarding/upload';
+import { uploadPicture } from './upload-picture';
 import { NameDialog } from '../page/Comments';
 import { MentionField, MentionParagraphs, Mentioned, type Chosen } from './MentionField';
 import { fileSizeText } from '../page/offers';
@@ -2254,7 +2255,7 @@ function Composer({
         ...now,
         { key, fileName: file.name, preview, id: null, status: 'uploading' },
       ]);
-      const uploaded = await uploadForumPicture(creatorId, file, csrfToken);
+      const uploaded = await uploadPicture(forumPaths.media(creatorId), file, csrfToken);
       if (!uploaded.ok) {
         setPictures((now) => now.filter((picture) => picture.key !== key));
         setErrors((now) => ({
@@ -2625,42 +2626,6 @@ function Composer({
       {name.naming && csrfToken !== null && <NameDialog csrfToken={csrfToken} onDone={name.done} />}
     </Dialog>
   );
-}
-
-/** The type the browser reports for a picture; the worker reads the real one. */
-async function uploadForumPicture(
-  creatorId: string,
-  file: File,
-  csrfToken: string,
-): Promise<{ ok: true; id: string; status: MediaStatus } | { ok: false; code: string }> {
-  const fileName = [...(file.name.trim() === '' ? 'bild' : file.name.trim())]
-    .slice(0, 255)
-    .join('');
-  const start = await callApi<{
-    media: { id: string; status: MediaStatus };
-    upload: { url: string; method: 'PUT'; headers: Record<string, string> };
-  }>(forumPaths.media(creatorId), {
-    method: 'POST',
-    csrfToken,
-    body: { fileName, contentType: file.type, byteSize: file.size },
-  });
-  if (!start.ok) return { ok: false, code: start.code };
-  try {
-    const put = await fetch(start.data.upload.url, {
-      method: start.data.upload.method,
-      headers: start.data.upload.headers,
-      body: file,
-    });
-    if (!put.ok) return { ok: false, code: 'unknown' };
-  } catch {
-    return { ok: false, code: 'network' };
-  }
-  const done = await callApi<{ id: string; status: MediaStatus }>(
-    `${forumPaths.mediaOne(creatorId, start.data.media.id)}/complete`,
-    { method: 'POST', csrfToken },
-  );
-  if (!done.ok) return { ok: false, code: done.code };
-  return { ok: true, id: done.data.id, status: done.data.status };
 }
 
 /** «Aus dem Forum» on «Start» (image 3 of 17.12.2026): the three most popular topics. */

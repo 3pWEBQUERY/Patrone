@@ -15,7 +15,10 @@ import { viewerOf } from '../auth/session.js';
  *   that is locked or a conversation that is gone drops out of the list and
  *   out of the count.
  * - A mention in an answer that was removed, deleted, held or locked
- *   since drops out as well.
+ *   since drops out as well, and so does one in a channel message that was
+ *   deleted since.
+ * - Channels (F-98): mentions and answers in threads the person wrote in.
+ *   Whether they may still read the channel is asked through channelRights.
  */
 
 export interface BellRouteDeps {
@@ -31,7 +34,15 @@ export const BELL_LIST = 20;
 
 const bellItem = z.object({
   id: z.uuid(),
-  kind: z.enum(['forum_reply', 'forum_mention', 'new_post', 'broadcast', 'inbox_answer']),
+  kind: z.enum([
+    'forum_reply',
+    'forum_mention',
+    'new_post',
+    'broadcast',
+    'inbox_answer',
+    'channel_mention',
+    'channel_reply',
+  ]),
   at: z.date(),
   read: z.boolean(),
   creatorId: z.uuid(),
@@ -52,6 +63,9 @@ const bellItem = z.object({
     })
     .nullable(),
   post: z.object({ id: z.uuid(), title: z.string() }).nullable(),
+  /** For channels: the channel, and the thread to open (null for the channel itself). */
+  channel: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  threadId: z.uuid().nullable(),
 });
 
 const bellView = z.object({
@@ -87,6 +101,15 @@ export const bellRoutes: FastifyPluginAsyncZod<BellRouteDeps> = async (app, deps
         ? new Map()
         : app.access.canAccessMany(viewer, creatorId, 'post', postIds),
     ]);
+    const channelIds = [
+      ...new Set(rows.flatMap((row) => (row.channel === null ? [] : [row.channel.id]))),
+    ];
+    const channels =
+      channelIds.length === 0
+        ? new Map()
+        : await app.access.channelRights(viewer, creatorId, channelIds);
+    const readable = (row: BellRow) =>
+      row.channel !== null && channels.get(row.channel.id)?.read.allowed === true;
     const conversations = new Map<string, boolean>();
     for (const row of rows) {
       if (row.conversationId === null || conversations.has(row.conversationId)) continue;
@@ -111,6 +134,10 @@ export const bellRoutes: FastifyPluginAsyncZod<BellRouteDeps> = async (app, deps
           return row.broadcastId !== null;
         case 'inbox_answer':
           return row.conversationId !== null && conversations.get(row.conversationId) === true;
+        case 'channel_mention':
+          return readable(row) && row.mention !== null && !row.mention.sourceGone;
+        case 'channel_reply':
+          return readable(row) && row.channelThreadId !== null;
       }
     });
     const followed = kept.flatMap((row) =>
@@ -142,6 +169,8 @@ export const bellRoutes: FastifyPluginAsyncZod<BellRouteDeps> = async (app, deps
                   replyId: row.mention.replyId,
                 },
           post: row.post,
+          channel: row.channel,
+          threadId: row.channel === null ? null : row.channelThreadId,
         },
       ];
     });

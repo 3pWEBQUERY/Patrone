@@ -6,9 +6,12 @@ import {
   CHANNELS_MAX,
   messageProblem,
   normalizeMessage,
+  CHANNEL_REACTIONS,
+  REACTION_EMOJI,
+  type ChannelReaction,
 } from '@aera/domain';
 import { Badge, Button, ButtonLink, Dialog, Icon, TextButton } from '@aera/ui';
-import { useFormatter, useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import {
   useCallback,
   useEffect,
@@ -22,9 +25,17 @@ import {
 } from 'react';
 import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
+import { Mentioned, useMentions, type Chosen } from '../forum/MentionField';
+import { mentionHandles } from '../forum/model';
 import { NameDialog } from '../page/Comments';
+import { fileSizeText } from '../page/offers';
+import { useMediaChecks } from '../page/useMediaChecks';
+import { PICTURE_TYPES } from '../onboarding/upload';
+import { uploadPicture } from '../forum/upload-picture';
+import type { MediaStatus } from '../forum/model';
 import {
   withChannelMessage,
+  channelOfHash,
   channelPaths,
   isChannelError,
   shownChannel,
@@ -33,6 +44,7 @@ import {
   withOlder,
   withoutMessage,
   type ChannelFrame,
+  type ChannelLimits,
   type ChannelMe,
   type ChannelRestraint,
   type ChannelsView,
@@ -66,7 +78,15 @@ function useChannelError() {
   const t = useTranslations('channels.errors');
   const general = useGeneralError();
   return useCallback(
-    (code: string, limits: { readonly messageMaxLength?: number } = {}) => {
+    (
+      code: string,
+      limits: {
+        readonly messageMaxLength?: number;
+        readonly imagesMax?: number;
+        /** The largest picture, as text. */
+        readonly size?: string;
+      } = {},
+    ) => {
       if (!isChannelError(code)) return general(code);
       const max = code.startsWith('channel_name')
         ? CHANNEL_NAME_MAX_LENGTH
@@ -74,8 +94,10 @@ function useChannelError() {
           ? CHANNEL_DESCRIPTION_MAX_LENGTH
           : code === 'channels_full'
             ? CHANNELS_MAX
-            : (limits.messageMaxLength ?? 0);
-      return t(code, { max });
+            : code === 'message_images_too_many'
+              ? (limits.imagesMax ?? 0)
+              : (limits.messageMaxLength ?? 0);
+      return t(code, { max, size: limits.size ?? '' });
     },
     [general, t],
   );
@@ -243,8 +265,42 @@ export function ChannelBoard({
   );
   useChannelsLive(creatorId, view !== null, onFrame);
 
+  // A link from the bell names the channel, and the thread, in the hash (F-98).
+  const shown = useRef({ channelId, threadOf });
+  useEffect(() => {
+    shown.current = { channelId, threadOf };
+  }, [channelId, threadOf]);
+  useEffect(() => {
+    const read = () => {
+      const found = channelOfHash(window.location.hash);
+      if (found === null) return;
+      if (found.channelId !== shown.current.channelId) {
+        setWanted(found.channelId);
+        setMessages(null);
+      }
+      if (found.threadId !== shown.current.threadOf) {
+        setThread(null);
+        setThreadOf(found.threadId);
+      }
+    };
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
+
+  /** Chosen by hand: the bell's hash goes, so its link opens the place again next time. */
+  function leaveHash() {
+    if (channelOfHash(window.location.hash) === null) return;
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${window.location.search}`,
+    );
+  }
+
   function choose(id: string) {
     if (id === channelId) return;
+    leaveHash();
     setWanted(id);
     setMessages(null);
     setThreadOf(null);
@@ -252,6 +308,7 @@ export function ChannelBoard({
   }
 
   function openThread(messageId: string | null) {
+    leaveHash();
     setThread(null);
     setThreadOf(messageId);
   }
@@ -382,7 +439,7 @@ export function ChannelBoard({
                 channel={channel}
                 place={place}
                 me={view.me}
-                limit={view.limits.messageMaxLength}
+                limits={view.limits}
                 parentId={null}
                 label={t('composer.label', { name: channel.name })}
                 onMe={(me) => setView((now) => (now === null ? now : { ...now, me }))}
@@ -481,7 +538,7 @@ export function ChannelBoard({
                   channel={channel}
                   place={place}
                   me={view.me}
-                  limit={view.limits.messageMaxLength}
+                  limits={view.limits}
                   parentId={thread.head.id}
                   label={t('composer.threadLabel')}
                   onMe={(me) => setView((now) => (now === null ? now : { ...now, me }))}
@@ -700,6 +757,8 @@ function MessageItem({
   const error = useChannelError();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const reactRef = useRef<HTMLButtonElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const name = message.author.name ?? t('gone');
   const csrfToken = place.csrfToken;
@@ -750,12 +809,50 @@ function MessageItem({
           }}
         />
       ) : (
-        <p className={styles.body}>{message.body}</p>
+        (message.body ?? '') !== '' && (
+          <p className={styles.body}>
+            <Mentioned text={message.body ?? ''} names={message.mentions} />
+          </p>
+        )
+      )}
+      {!message.removed && message.pictures.length > 0 && (
+        <div
+          className={styles.pictures}
+          data-count={Math.min(message.pictures.length, 4)}
+          data-message-pictures=""
+        >
+          {message.pictures.map((picture, index) => (
+            <img
+              key={picture.id}
+              src={channelPaths.picture(place.creatorId, picture.id, 'w480')}
+              srcSet={`${channelPaths.picture(place.creatorId, picture.id, 'w480')} 480w, ${channelPaths.picture(place.creatorId, picture.id, 'w960')} 960w`}
+              sizes="(max-width: 640px) 80vw, 360px"
+              width={picture.width ?? undefined}
+              height={picture.height ?? undefined}
+              loading="lazy"
+              alt={t('picture', { position: index + 1, count: message.pictures.length })}
+            />
+          ))}
+        </div>
       )}
       {problem !== null && (
         <p className={styles.error} role="alert">
           {problem}
         </p>
+      )}
+      {!editing && !message.removed && (
+        <Reactions
+          message={message}
+          place={place}
+          channelId={channelId}
+          picking={picking}
+          onPicked={() => {
+            setPicking(false);
+            reactRef.current?.focus();
+          }}
+          onChanged={onChanged}
+          onProblem={setProblem}
+        />
       )}
       {!editing && (
         <div className={styles.actions}>
@@ -780,6 +877,19 @@ function MessageItem({
               onClick={onThread}
             >
               {t('reply')}
+            </button>
+          )}
+          {message.canReact && csrfToken !== null && !message.removed && (
+            <button
+              ref={reactRef}
+              type="button"
+              className={styles.action}
+              aria-expanded={picking}
+              aria-label={t('reactLabel', { name })}
+              data-message-react=""
+              onClick={() => setPicking((open) => !open)}
+            >
+              {t('react')}
             </button>
           )}
           {message.canEdit && (
@@ -810,6 +920,121 @@ function MessageItem({
         <DeleteDialog onCancel={() => setDeleting(false)} onConfirm={() => void remove()} />
       )}
     </li>
+  );
+}
+
+/**
+ * The reactions of a message (F-98 point 3): those given, each with its
+ * count and pressed where it is the viewer's own, and while picking, the six
+ * to choose from. Who reacted is never shown; the API does not say.
+ */
+function Reactions({
+  message,
+  place,
+  channelId,
+  picking,
+  onPicked,
+  onChanged,
+  onProblem,
+}: {
+  message: ChatMessageView;
+  place: ChannelPlace;
+  channelId: string;
+  picking: boolean;
+  onPicked: () => void;
+  onChanged: (message: ChatMessageView) => void;
+  onProblem: (text: string | null) => void;
+}) {
+  const t = useTranslations('channels.reactions');
+  const error = useChannelError();
+  const [busy, setBusy] = useState(false);
+  const csrfToken = place.csrfToken;
+  const can = message.canReact && csrfToken !== null;
+  const mine = new Set(message.reactions.filter((entry) => entry.mine).map((e) => e.reaction));
+
+  async function toggle(reaction: ChannelReaction, give: boolean) {
+    if (!can || csrfToken === null || busy) return;
+    setBusy(true);
+    onProblem(null);
+    const result = await callApi<ChatMessageView>(
+      channelPaths.reaction(place.creatorId, channelId, message.id, reaction),
+      { method: give ? 'PUT' : 'DELETE', csrfToken },
+    );
+    setBusy(false);
+    if (!result.ok) {
+      onProblem(error(result.code));
+      return;
+    }
+    onChanged(result.data);
+  }
+
+  if (message.reactions.length === 0 && !picking) return null;
+  return (
+    <div className={styles.reactions}>
+      {message.reactions.length > 0 && (
+        <ul className={styles.reactionList} aria-label={t('given')} data-message-reactions="">
+          {message.reactions.map((entry) => {
+            const label = t('count', { name: t(`name.${entry.reaction}`), count: entry.count });
+            return (
+              <li key={entry.reaction}>
+                {can ? (
+                  <button
+                    type="button"
+                    className={styles.reaction}
+                    aria-pressed={entry.mine}
+                    aria-label={label}
+                    disabled={busy}
+                    data-reaction={entry.reaction}
+                    onClick={() => void toggle(entry.reaction, !entry.mine)}
+                  >
+                    <span aria-hidden="true">{REACTION_EMOJI[entry.reaction]}</span>
+                    <span aria-hidden="true">{entry.count}</span>
+                  </button>
+                ) : (
+                  <span className={styles.reaction} data-reaction={entry.reaction}>
+                    <span aria-hidden="true">{REACTION_EMOJI[entry.reaction]}</span>
+                    <span aria-hidden="true">{entry.count}</span>
+                    <span className="sr-only">{label}</span>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {picking && can && (
+        <div
+          className={styles.picker}
+          role="group"
+          aria-label={t('choose')}
+          data-reaction-picker=""
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              onPicked();
+            }
+          }}
+        >
+          {CHANNEL_REACTIONS.map((reaction, index) => (
+            <button
+              key={reaction}
+              type="button"
+              className={styles.pick}
+              aria-pressed={mine.has(reaction)}
+              aria-label={t(`name.${reaction}`)}
+              autoFocus={index === 0}
+              disabled={busy}
+              data-pick={reaction}
+              onClick={() => {
+                void toggle(reaction, !mine.has(reaction)).then(onPicked);
+              }}
+            >
+              <span aria-hidden="true">{REACTION_EMOJI[reaction]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -866,7 +1091,8 @@ function EditForm({
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy || place.csrfToken === null) return;
-    const wrong = messageProblem(normalizeMessage(text));
+    // Beside its pictures, a message may lose its words.
+    const wrong = messageProblem(normalizeMessage(text), message.pictures.length);
     if (wrong !== null) {
       setProblem(error(`message_${wrong}`));
       field.current?.focus();
@@ -931,11 +1157,21 @@ function EditForm({
  * Below the channel or the thread: the field to write in, or why the
  * viewer may not write there. Enter sends, Shift and Enter starts a line.
  */
+/** A picture chosen for the next message, while it is uploaded and checked. */
+interface Attached {
+  readonly key: string;
+  readonly fileName: string;
+  /** A local preview; the file itself is seen only through the access check. */
+  readonly preview: string;
+  readonly id: string | null;
+  readonly status: MediaStatus | 'uploading';
+}
+
 function Writing({
   channel,
   place,
   me,
-  limit,
+  limits,
   parentId,
   label,
   onMe,
@@ -944,7 +1180,7 @@ function Writing({
   channel: FanChannel;
   place: ChannelPlace;
   me: ChannelMe;
-  limit: number;
+  limits: ChannelLimits;
   parentId: string | null;
   label: string;
   onMe: (me: ChannelMe) => void;
@@ -952,24 +1188,122 @@ function Writing({
 }) {
   const t = useTranslations('channels.composer');
   const error = useChannelError();
+  const locale = useLocale();
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
+  const [chosen, setChosen] = useState<Chosen>([]);
+  const [pictures, setPictures] = useState<Attached[]>([]);
+  const limit = limits.messageMaxLength;
+  const size = fileSizeText(limits.pictureMaxBytes, locale);
+  const known = { messageMaxLength: limit, imagesMax: limits.imagesMax, size };
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [naming, setNaming] = useState(false);
   const csrfToken = place.csrfToken;
+  const mentions = useMentions({
+    creatorId: place.creatorId,
+    where: { channel: channel.id },
+    value: text,
+    onChange: (value) => {
+      setText(value);
+      setProblem(null);
+    },
+    chosen,
+    onChoose: setChosen,
+    field,
+    above: true,
+  });
+
+  // Local previews are let go with the composer.
+  const previews = useRef<string[]>([]);
+  const nextKey = useRef(0);
+  useEffect(
+    () => () => {
+      for (const url of previews.current) URL.revokeObjectURL(url);
+    },
+    [],
+  );
+
+  useMediaChecks(
+    place.creatorId,
+    pictures.flatMap((picture) =>
+      picture.id !== null && picture.status === 'processing' ? [picture.id] : [],
+    ),
+    (mediaId, status) => {
+      setPictures((now) =>
+        status === 'rejected'
+          ? now.filter((picture) => picture.id !== mediaId)
+          : now.map((picture) => (picture.id === mediaId ? { ...picture, status } : picture)),
+      );
+      if (status === 'rejected') setProblem(error('upload_rejected'));
+    },
+    (mediaId) => channelPaths.mediaOne(place.creatorId, channel.id, mediaId),
+  );
 
   if (channel.write !== null) return <Refusal refusal={channel.write} place={place} kind="write" />;
   if (me.restraint !== null && !me.team) return <RestraintNote restraint={me.restraint} />;
   if (csrfToken === null) return <Refusal refusal="sign_in_required" place={place} kind="write" />;
 
+  async function add(files: FileList | null) {
+    if (files === null || csrfToken === null) return;
+    setProblem(null);
+    for (const file of [...files].slice(0, Math.max(0, limits.imagesMax - pictures.length))) {
+      if (!(PICTURE_TYPES as readonly string[]).includes(file.type)) {
+        setProblem(error('upload_wrong_type'));
+        continue;
+      }
+      if (file.size > limits.pictureMaxBytes) {
+        setProblem(error('upload_too_large', known));
+        continue;
+      }
+      nextKey.current += 1;
+      const key = `${file.name}-${nextKey.current}`;
+      const preview = URL.createObjectURL(file);
+      previews.current.push(preview);
+      setPictures((now) => [
+        ...now,
+        { key, fileName: file.name, preview, id: null, status: 'uploading' },
+      ]);
+      const uploaded = await uploadPicture(
+        channelPaths.media(place.creatorId, channel.id),
+        file,
+        csrfToken,
+      );
+      if (!uploaded.ok) {
+        setPictures((now) => now.filter((picture) => picture.key !== key));
+        setProblem(
+          error(
+            uploaded.code === 'too_large'
+              ? 'upload_too_large'
+              : uploaded.code === 'wrong_type'
+                ? 'upload_wrong_type'
+                : uploaded.code,
+            known,
+          ),
+        );
+        continue;
+      }
+      setPictures((now) =>
+        now.map((picture) =>
+          picture.key === key ? { ...picture, id: uploaded.id, status: uploaded.status } : picture,
+        ),
+      );
+    }
+    if (fileInput.current !== null) fileInput.current.value = '';
+  }
+
   async function send(named = me.team || me.displayName !== null) {
     if (busy || csrfToken === null) return;
-    const wrong = messageProblem(normalizeMessage(text));
+    const wrong = messageProblem(normalizeMessage(text), pictures.length);
     if (wrong !== null) {
-      setProblem(error(`message_${wrong}`, { messageMaxLength: limit }));
+      setProblem(error(`message_${wrong}`, known));
       field.current?.focus();
+      return;
+    }
+    if (pictures.some((picture) => picture.status !== 'ready')) {
+      setProblem(t('waitPictures'));
       return;
     }
     // A fan names themselves once before writing (as for comments and the forum).
@@ -980,7 +1314,16 @@ function Writing({
     setBusy(true);
     const result = await callApi<ChatMessageView>(
       channelPaths.messages(place.creatorId, channel.id),
-      { method: 'POST', csrfToken, body: { body: text, parentId } },
+      {
+        method: 'POST',
+        csrfToken,
+        body: {
+          body: text,
+          parentId,
+          mentions: mentionHandles(text, chosen),
+          mediaIds: pictures.flatMap((picture) => (picture.id === null ? [] : [picture.id])),
+        },
+      },
     );
     setBusy(false);
     if (!result.ok) {
@@ -988,16 +1331,20 @@ function Writing({
         setNaming(true);
         return;
       }
-      setProblem(error(result.code, { messageMaxLength: limit }));
+      setProblem(error(result.code, known));
       return;
     }
     setText('');
+    setChosen([]);
+    setPictures([]);
     setProblem(null);
     onSent(result.data);
     field.current?.focus();
   }
 
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // While a name is being chosen, Enter takes it and sends nothing.
+    if (mentions.onKeyDown(event)) return;
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     void send();
@@ -1026,14 +1373,67 @@ function Writing({
           placeholder={label}
           value={text}
           aria-invalid={problem === null ? undefined : true}
-          aria-describedby={`${id}-count${problem === null ? '' : ` ${id}-error`}`}
-          onChange={(event) => {
-            setText(event.target.value);
-            setProblem(null);
-          }}
+          aria-describedby={`${id}-count ${id}-hint${problem === null ? '' : ` ${id}-error`}`}
+          {...mentions.fieldProps}
           onKeyDown={onKey}
         />
+        {mentions.list}
+        <span id={`${id}-hint`} className="sr-only">
+          {t('mentionHint')}
+        </span>
+        {pictures.length > 0 && (
+          <ul className={styles.uploads} data-channel-uploads="">
+            {pictures.map((picture) => (
+              <li key={picture.key} data-upload-status={picture.status}>
+                <img src={picture.preview} alt="" />
+                <span className={styles.uploadName}>
+                  {picture.status === 'ready'
+                    ? picture.fileName
+                    : t('checking', { name: picture.fileName })}
+                </span>
+                <button
+                  type="button"
+                  className={styles.uploadRemove}
+                  aria-label={t('removePicture', { name: picture.fileName })}
+                  onClick={() =>
+                    setPictures((now) => now.filter((entry) => entry.key !== picture.key))
+                  }
+                >
+                  <Icon name="cross" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <span className={styles.composerFoot}>
+          {pictures.length < limits.imagesMax && (
+            <>
+              <input
+                ref={fileInput}
+                className="sr-only"
+                type="file"
+                accept={PICTURE_TYPES.join(',')}
+                multiple
+                tabIndex={-1}
+                aria-hidden="true"
+                data-channel-picture=""
+                onChange={(event) => void add(event.target.files)}
+              />
+              <button
+                type="button"
+                className={styles.attach}
+                aria-label={t('addPicture')}
+                aria-describedby={`${id}-pictures`}
+                data-channel-attach=""
+                onClick={() => fileInput.current?.click()}
+              >
+                <Icon name="picture" />
+              </button>
+              <span id={`${id}-pictures`} className="sr-only">
+                {t('picturesHint', { max: limits.imagesMax, size })}
+              </span>
+            </>
+          )}
           <span
             id={`${id}-count`}
             className={length > limit ? `${styles.count} ${styles.over}` : styles.count}

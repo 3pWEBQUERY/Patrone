@@ -4,12 +4,15 @@ import { pageOrigin, type Creator } from './support/creator';
 import { makeFan } from './support/fans';
 import { personOn } from './support/inbox';
 import { membershipScene } from './support/memberships';
+import { pngPicture } from './support/image';
 import { newPerson } from './support/staff';
 
 // The channels (F-98), part 7a: channels with who may read and write, set
 // up in the studio under «Community › Kanäle», the tab «Kanäle» on the
 // page, messages that arrive at once, threads in a column beside the
 // channel, editing and deleting one's own messages, and the dot of news.
+// Part 7b: the six reactions, mentions with «@» and the bell, and up to
+// four pictures in a message, checked as in the forum.
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 const headersOf = (creator: Creator) => ({ 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN });
@@ -26,10 +29,19 @@ function composer(page: Page, label: string) {
   return page.getByRole('textbox', { name: label, exact: true });
 }
 
+function bellButton(page: Page) {
+  return page.getByRole('button', { name: /^Mitteilungen/ });
+}
+
+function bellRow(page: Page, text: string) {
+  return page.getByRole('region', { name: 'Mitteilungen' }).locator('li', { hasText: text });
+}
+
 test.describe('Kanäle (F-98)', () => {
   test('the team sets up channels, fans chat in them and answer in threads', async ({
     page,
     browser,
+    browserName,
   }) => {
     test.slow();
     const viewport = page.viewportSize();
@@ -205,6 +217,138 @@ test.describe('Kanäle (F-98)', () => {
     }
     await expectNoBlockingFindings(fan.page);
     await fanThread.getByRole('button', { name: 'Thread schliessen' }).click();
+
+    // ── Reactions (F-98 point 3, part 7b) ────────────────────────────────
+    const greeting = message(fan.page, 'Willkommen im Kanal!');
+    await greeting.getByRole('button', { name: 'Auf die Nachricht von' }).click();
+    const picker = greeting.getByRole('group', { name: 'Reaktion wählen' });
+    await expect(picker.getByRole('button')).toHaveCount(6);
+    await expect(picker.getByRole('button', { name: 'Daumen hoch' })).toBeFocused();
+    await picker.getByRole('button', { name: 'Herz' }).click();
+    await expect(picker).toBeHidden();
+    const fanHeart = greeting.getByRole('button', { name: 'Herz: 1 Reaktion' });
+    await expect(fanHeart).toHaveAttribute('aria-pressed', 'true');
+    // The team sees it at once, without who gave it, and adds its own.
+    const teamHeart = message(page, 'Willkommen im Kanal!').getByRole('button', {
+      name: 'Herz: 1 Reaktion',
+    });
+    await expect(teamHeart).toHaveAttribute('aria-pressed', 'false');
+    await expect(message(page, 'Willkommen im Kanal!')).not.toContainText('Ruth');
+    await teamHeart.click();
+    await expect(
+      message(page, 'Willkommen im Kanal!').getByRole('button', { name: 'Herz: 2 Reaktionen' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(greeting.getByRole('button', { name: 'Herz: 2 Reaktionen' })).toBeVisible();
+    await expectNoBlockingFindings(fan.page);
+    // A press on one's own takes it back.
+    await greeting.getByRole('button', { name: 'Herz: 2 Reaktionen' }).click();
+    await expect(greeting.getByRole('button', { name: 'Herz: 1 Reaktion' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    // Escape closes the six without choosing.
+    await greeting.getByRole('button', { name: 'Auf die Nachricht von' }).click();
+    await fan.page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+    await expect(greeting.getByRole('button', { name: 'Auf die Nachricht von' })).toBeFocused();
+
+    // ── Mentions with «@» and the bell (part 7b) ─────────────────────────
+    // Ruth looks at another channel: one she has open reads at once what comes.
+    await channel(fan.page, 'Backstage-Chat').click();
+    const teamField = composer(page, 'Nachricht an Allgemein');
+    await teamField.click();
+    await teamField.pressSequentially('Danke @Ru');
+    const suggestions = page.locator('[data-forum-mentions]');
+    await expect(suggestions.getByRole('option', { name: 'Ruth' })).toBeVisible();
+    await expectNoBlockingFindings(page);
+    // Enter takes the name and sends nothing yet.
+    await teamField.press('Enter');
+    await expect(teamField).toHaveValue('Danke @Ruth ');
+    await expect(suggestions).toBeHidden();
+    await teamField.pressSequentially('für die Frage!');
+    await teamField.press('Enter');
+    const thanks = message(page, 'Danke @Ruth für die Frage!');
+    await expect(thanks.locator('strong')).toHaveText('@Ruth');
+    // Ruth reads the page afresh, on the first channel, and her bell names the mention.
+    await expect(channel(fan.page, 'Allgemein').locator('[data-channel-news]')).toBeVisible();
+    await fan.page.reload();
+    await expect(channel(fan.page, 'Backstage-Chat')).toHaveAttribute('aria-pressed', 'true');
+    await expect(bellButton(fan.page)).toHaveAccessibleName(/^Mitteilungen, \d+ neu$/);
+    await bellButton(fan.page).click();
+    const mentioned = bellRow(fan.page, `${creator.name} hat dich in #Allgemein erwähnt`);
+    await expect(mentioned).toHaveAttribute('data-read', 'false');
+    await expectNoBlockingFindings(fan.page);
+    // The row leads to the channel; it is read then.
+    await mentioned.getByRole('link').click();
+    await expect(channel(fan.page, 'Allgemein')).toHaveAttribute('aria-pressed', 'true');
+    await expect(message(fan.page, 'Danke @Ruth für die Frage!').locator('strong')).toHaveText(
+      '@Ruth',
+    );
+    await expect(fan.page).toHaveURL(/\/kanaele#kanal-[0-9a-f-]{36}$/);
+
+    // An answer in the thread Ruth wrote in rings for her; the row opens the thread.
+    await channel(fan.page, 'Backstage-Chat').click();
+    await message(page, 'Hallo zusammen').getByRole('button', { name: '1 Antwort' }).click();
+    await composer(page, 'Antwort im Thread').fill('Bis Freitag!');
+    await composer(page, 'Antwort im Thread').press('Enter');
+    await expect(thread.getByText('Bis Freitag!')).toBeVisible();
+    await thread.getByRole('button', { name: 'Thread schliessen' }).click();
+    await fan.page.reload();
+    await bellButton(fan.page).click();
+    const answered = bellRow(fan.page, 'Neue Antworten in einem Thread in #Allgemein');
+    await expect(answered).toHaveAttribute('data-read', 'false');
+    await answered.getByRole('link').click();
+    await expect(fanThread.getByText('Bis Freitag!')).toBeVisible();
+    await expect(fan.page).toHaveURL(/\/kanaele#kanal-[0-9a-f-]{36}-thread-[0-9a-f-]{36}$/);
+    await fanThread.getByRole('button', { name: 'Thread schliessen' }).click();
+
+    // ── Pictures in a message (part 7b) ──────────────────────────────────
+    // Only Chromium resolves every name under localhost by itself; the
+    // pictures come from the storage under such a name.
+    if (browserName === 'chromium') {
+      const attach = fan.page.getByRole('button', { name: 'Bild hinzufügen' });
+      await expect(attach).toHaveAccessibleDescription(
+        /^Bis zu 4 Bilder als JPG, PNG oder WebP, je höchstens [\d.]+ MB\.$/,
+      );
+      const files = fan.page.locator('[data-channel-picture]');
+      await files.setInputFiles([
+        { name: 'buehne.png', mimeType: 'image/png', buffer: pngPicture(800, 600, [44, 70, 184]) },
+        { name: 'saal.png', mimeType: 'image/png', buffer: pngPicture(640, 800, [190, 96, 60]) },
+        { name: 'notiz.txt', mimeType: 'text/plain', buffer: Buffer.from('kein Bild') },
+      ]);
+      await expect(fan.page.getByText('Nur JPG, PNG oder WebP.')).toBeVisible();
+      const uploads = fan.page.locator('[data-channel-uploads] li');
+      await expect(uploads).toHaveCount(2);
+      // Each is checked by the worker before it can go out.
+      await expect(uploads.filter({ hasText: 'wird geprüft' })).toHaveCount(0, {
+        timeout: 60_000,
+      });
+      // One goes again before sending.
+      await fan.page.getByRole('button', { name: 'saal.png entfernen' }).click();
+      await expect(uploads).toHaveCount(1);
+      await expectNoBlockingFindings(fan.page);
+      // A picture alone is a message: no words needed.
+      await fan.page.getByRole('button', { name: 'Senden' }).click();
+      const shown = fan.page.locator('[data-channel-log] [data-message-pictures]');
+      await expect(shown).toHaveAttribute('data-count', '1');
+      await expect(shown.getByRole('img', { name: 'Bild 1 von 1' })).toBeVisible();
+      await expect(uploads).toHaveCount(0);
+      // The team sees it at once, from the same place.
+      const teamShown = page.locator('[data-channel-log] [data-message-pictures]');
+      await expect(teamShown.getByRole('img', { name: 'Bild 1 von 1' })).toBeVisible();
+      await expect(teamShown.locator('img')).toHaveAttribute('src', /\/files\/w480$/);
+      // Deleting it takes the picture along.
+      const withPicture = fan.page.locator('[data-channel-log] li', {
+        has: fan.page.locator('[data-message-pictures]'),
+      });
+      await withPicture.getByRole('button', { name: 'Deine Nachricht löschen' }).click();
+      await fan.page
+        .getByRole('dialog', { name: 'Nachricht löschen?' })
+        .getByRole('button', { name: 'Nachricht löschen' })
+        .click();
+      await expect(shown).toHaveCount(0);
+      await expect(teamShown).toHaveCount(0);
+    }
 
     // ── Editing and deleting one's own message ───────────────────────────
     const own = message(fan.page, 'Hallo zusammen');

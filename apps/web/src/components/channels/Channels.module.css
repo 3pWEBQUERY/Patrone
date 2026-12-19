@@ -302,6 +302,30 @@
   height: 16px;
 }
 
+/* Up to four pictures of a message (F-98): one shown whole, more in two columns. */
+.pictures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-width: 420px;
+  margin: 2px 0 0;
+}
+.pictures[data-count='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pictures img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--corner-s);
+  background: var(--paper);
+}
+.pictures:not([data-count='1']) img {
+  aspect-ratio: 1;
+  height: 100%;
+  object-fit: cover;
+}
+
 /* ── Writing ───────────────────────────────────────────────────────── */
 
 .composer,
@@ -310,6 +334,7 @@
   gap: 8px;
 }
 .composer {
+  position: relative;
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
@@ -342,6 +367,60 @@
   justify-content: flex-end;
   gap: 8px 12px;
 }
+.uploads {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.uploads li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+.uploads img {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.uploadName {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.uploadRemove,
+.attach {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.uploadRemove {
+  width: 32px;
+  height: 32px;
+  border-color: transparent;
+  color: var(--muted);
+}
+.uploadRemove:hover,
+.attach:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.uploadRemove svg,
+.attach svg {
+  width: 18px;
+  height: 18px;
+}
 .count {
   margin-right: auto;
   color: var(--muted);
@@ -366,4 +445,78 @@
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
   border-radius: 10px 10px 0 0;
+}
+
+/* ── Reactions (F-98 point 3) ──────────────────────────────────────── */
+
+.reactions {
+  display: grid;
+  gap: 6px;
+}
+.reactionList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+button.reaction {
+  cursor: pointer;
+}
+button.reaction:hover {
+  border-color: var(--ink);
+}
+.reaction[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: fit-content;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-s);
+  background: var(--surface);
+}
+.pick {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 20px;
+  cursor: pointer;
+}
+.pick:hover,
+.pick[aria-pressed='true'] {
+  background: var(--paper);
+}
+.pick[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.reaction:disabled,
+.pick:disabled {
+  cursor: progress;
+  opacity: 0.6;
 }

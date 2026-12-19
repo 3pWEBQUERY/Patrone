@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DbRuleViolation, translateDbError } from '../src/errors.js';
+import { markChannelBellRead, ringForChannelMentions, ringForThreadAnswer } from '../src/bell.js';
 import { createCreator, createUser, useDatabase } from './helpers.js';
 
 /**
@@ -41,6 +42,39 @@ function message(
       ...(data.parentId === undefined ? {} : { parentId: data.parentId }),
       ...(data.createdAt === undefined ? {} : { createdAt: data.createdAt }),
     },
+  });
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** A channel picture sent to the page; ready unless said otherwise. */
+function upload(
+  s: Scene,
+  uploadedBy: string,
+  data: Partial<{ status: 'ready' | 'processing'; purpose: 'channel_image' | 'forum_image' }> = {},
+) {
+  const status = data.status ?? 'ready';
+  return s.tenant.media.create({
+    data: {
+      creatorId: s.creatorId,
+      uploadedBy,
+      purpose: data.purpose ?? 'channel_image',
+      status,
+      fileName: 'aufbau.png',
+      declaredType: 'image/png',
+      contentType: 'image/png',
+      byteSize: 4096n,
+      variants:
+        status === 'ready' ? [{ name: 'original', contentType: 'image/png', byteSize: 4096 }] : [],
+      uploadExpiresAt: new Date(Date.now() + DAY),
+      processedAt: status === 'ready' ? new Date() : null,
+    },
+  });
+}
+
+function picture(s: Scene, messageId: string, mediaId: string, position = 0) {
+  return s.tenant.chatMessageMedia.create({
+    data: { messageId, mediaId, channelId: s.channel.id, creatorId: s.creatorId, position },
   });
 }
 
@@ -140,7 +174,7 @@ describe('channels (C-1, F-98 point 1)', () => {
 describe('messages (C-2)', () => {
   it('keeps its text as typed and makes its channel the newest', async () => {
     const s = await scene();
-    expect(await checkOf(message(s, { body: '' }))).toContain('channel_messages_body_valid');
+    expect(await ruleOf(message(s, { body: '' }))).toBe('chatChange');
     expect(await checkOf(message(s, { body: ' Hallo' }))).toContain('channel_messages_body_valid');
     expect(await checkOf(message(s, { body: 'x'.repeat(2001) }))).toContain(
       'channel_messages_body_valid',
@@ -246,6 +280,119 @@ describe('messages (C-2)', () => {
         }),
       ),
     ).toBe('chatChange');
+  });
+});
+
+describe('pictures (C-2, F-98: up to 4 per message)', () => {
+  it('lets a message be pictures alone, never nothing', async () => {
+    const s = await scene();
+    const media = await upload(s, s.fan.id);
+    const m = await s.tenant.transaction(async (tx) => {
+      const created = await tx.chatMessage.create({
+        data: {
+          creatorId: s.creatorId,
+          channelId: s.channel.id,
+          authorId: s.fan.id,
+          asCreator: false,
+          body: '',
+        },
+      });
+      await tx.chatMessageMedia.create({
+        data: {
+          messageId: created.id,
+          mediaId: media.id,
+          channelId: s.channel.id,
+          creatorId: s.creatorId,
+          position: 0,
+        },
+      });
+      return created;
+    });
+    expect(m.body).toBe('');
+    // A text emptied by editing is fine while pictures stand beside it.
+    const texted = await message(s, { body: 'Schau mal' });
+    await picture(s, texted.id, (await upload(s, s.fan.id)).id);
+    await s.tenant.chatMessage.update({
+      where: { id: texted.id },
+      data: { body: '', editedAt: new Date(Date.now() + 1000) },
+    });
+    // Without pictures it is not.
+    const bare = await message(s, { body: 'Nur Text' });
+    expect(
+      await ruleOf(
+        s.tenant.chatMessage.update({
+          where: { id: bare.id },
+          data: { body: '', editedAt: new Date(Date.now() + 1000) },
+        }),
+      ),
+    ).toBe('chatChange');
+    // Deleting takes the text, empty or not.
+    await s.tenant.chatMessage.update({
+      where: { id: m.id },
+      data: { body: null, removedAt: new Date(Date.now() + 2000) },
+    });
+  });
+
+  it('takes ready channel pictures its author sent, four places at most', async () => {
+    const s = await scene();
+    const m = await message(s);
+    // Another person's, one still checked, one for the forum, one in the trash.
+    for (const media of [
+      await upload(s, s.owner.id),
+      await upload(s, s.fan.id, { status: 'processing' }),
+      await upload(s, s.fan.id, { purpose: 'forum_image' }),
+    ]) {
+      expect(await ruleOf(picture(s, m.id, media.id))).toBe('chatChange');
+    }
+    const trashed = await upload(s, s.fan.id);
+    await s.tenant.media.update({ where: { id: trashed.id }, data: { deletedAt: new Date() } });
+    expect(await ruleOf(picture(s, m.id, trashed.id))).toBe('chatChange');
+    for (const position of [0, 1, 2, 3]) {
+      await picture(s, m.id, (await upload(s, s.fan.id)).id, position);
+    }
+    expect(await checkOf(picture(s, m.id, (await upload(s, s.fan.id)).id, 4))).toContain(
+      'channel_message_media_position_valid',
+    );
+    expect(await s.tenant.chatMessageMedia.count({ where: { messageId: m.id } })).toBe(4);
+  });
+
+  it('belongs to one standing message and stays with it', async () => {
+    const s = await scene();
+    const m = await message(s);
+    const other = await message(s, { body: 'Noch eine' });
+    const media = await upload(s, s.fan.id);
+    await picture(s, m.id, media.id);
+    // Never in two messages.
+    const twice = await picture(s, other.id, media.id).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(String(twice)).toContain('Unique constraint');
+    const where = { messageId_mediaId: { messageId: m.id, mediaId: media.id } };
+    expect(await ruleOf(s.tenant.chatMessageMedia.update({ where, data: { position: 1 } }))).toBe(
+      'chatChange',
+    );
+    expect(await ruleOf(s.tenant.chatMessageMedia.delete({ where }))).toBe('chatChange');
+    // A deleted message takes no new ones.
+    await s.tenant.chatMessage.update({
+      where: { id: other.id },
+      data: { body: null, removedAt: new Date(Date.now() + 1000) },
+    });
+    expect(await ruleOf(picture(s, other.id, (await upload(s, s.fan.id)).id))).toBe('chatChange');
+  });
+
+  it('goes into the person’s data with the message that shows it', async () => {
+    const s = await scene();
+    const m = await message(s);
+    const media = await upload(s, s.fan.id);
+    await picture(s, m.id, media.id);
+    const data = await ctx.db.privacy.personalDataOf(s.fan.id);
+    expect(data?.channels.messages).toEqual([
+      expect.objectContaining({ id: m.id, pictures: [{ mediaId: media.id, position: 0 }] }),
+    ]);
+    expect(data?.uploads).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: media.id, purpose: 'channel_image' })]),
+    );
   });
 });
 
@@ -362,6 +509,392 @@ describe('what a person read (F-98)', () => {
   });
 });
 
+function react(
+  s: Scene,
+  messageId: string,
+  reaction: 'thumbs_up' | 'heart' | 'fire',
+  userId?: string,
+) {
+  return s.tenant.chatReaction.create({
+    data: {
+      messageId,
+      userId: userId ?? s.fan.id,
+      reaction,
+      channelId: s.channel.id,
+      creatorId: s.creatorId,
+    },
+  });
+}
+
+describe('reactions (C-2, F-98 point 3)', () => {
+  it('takes each of the six once per message and person', async () => {
+    const s = await scene();
+    const own = await message(s);
+    await react(s, own.id, 'thumbs_up');
+    await react(s, own.id, 'fire');
+    await react(s, own.id, 'thumbs_up', s.owner.id);
+    const twice = await react(s, own.id, 'thumbs_up').then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect((twice as { code?: string } | null)?.code).toBe('P2002');
+    const counted = await s.tenant.chatReaction.groupBy({
+      by: ['reaction'],
+      where: { messageId: own.id },
+      _count: { _all: true },
+      orderBy: { reaction: 'asc' },
+    });
+    expect(counted.map((row) => [row.reaction, row._count._all])).toEqual([
+      ['thumbs_up', 2],
+      ['fire', 1],
+    ]);
+  });
+
+  it('is given or taken back, never changed, and never to a deleted message', async () => {
+    const s = await scene();
+    const own = await message(s);
+    await react(s, own.id, 'heart');
+    expect(
+      await ruleOf(
+        s.tenant.chatReaction.update({
+          where: {
+            messageId_userId_reaction: { messageId: own.id, userId: s.fan.id, reaction: 'heart' },
+          },
+          data: { reaction: 'fire' },
+        }),
+      ),
+    ).toBe('chatChange');
+    await s.tenant.chatReaction.delete({
+      where: {
+        messageId_userId_reaction: { messageId: own.id, userId: s.fan.id, reaction: 'heart' },
+      },
+    });
+    await s.tenant.chatMessage.update({
+      where: { id: own.id },
+      data: { removedAt: new Date(), body: null },
+    });
+    expect(await ruleOf(react(s, own.id, 'fire'))).toBe('chatChange');
+  });
+
+  it('belongs to the message’s own channel and page', async () => {
+    const s = await scene();
+    const own = await message(s);
+    const other = await scene();
+    const elsewhere = other.tenant.chatReaction.create({
+      data: {
+        messageId: own.id,
+        userId: s.fan.id,
+        reaction: 'heart',
+        channelId: other.channel.id,
+        creatorId: other.creatorId,
+      },
+    });
+    const error = await elsewhere.then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(error).not.toBeNull();
+    expect(await other.tenant.chatReaction.count()).toBe(0);
+  });
+
+  it('goes into the person’s data', async () => {
+    const s = await scene();
+    const own = await message(s, { authorId: s.owner.id });
+    await react(s, own.id, 'fire');
+    const data = await ctx.db.privacy.personalDataOf(s.fan.id);
+    expect(data?.channels.reactions).toEqual([
+      expect.objectContaining({
+        creatorId: s.creatorId,
+        channelId: s.channel.id,
+        messageId: own.id,
+        reaction: 'fire',
+      }),
+    ]);
+  });
+});
+
+function mention(
+  s: Scene,
+  messageId: string,
+  data: Partial<{ userId: string | null; authorId: string; label: string }> = {},
+) {
+  return s.tenant.chatMention.create({
+    data: {
+      creatorId: s.creatorId,
+      channelId: s.channel.id,
+      messageId,
+      userId: data.userId === undefined ? s.owner.id : data.userId,
+      authorId: data.authorId ?? s.fan.id,
+      label: data.label ?? 'Mara',
+      createdAt: new Date(),
+    },
+  });
+}
+
+describe('mentions (C-2, F-98)', () => {
+  it('names a person or the team on one line, never oneself', async () => {
+    const s = await scene();
+    const said = await message(s, { body: 'Hallo @Mara' });
+    expect(await mention(s, said.id)).toMatchObject({ userId: s.owner.id, label: 'Mara' });
+    expect(await mention(s, said.id, { userId: null, label: 'Seite' })).toMatchObject({
+      userId: null,
+    });
+    for (const label of ['', ' Mara', 'Zwei\nZeilen', 'x'.repeat(61)]) {
+      expect(await checkOf(mention(s, said.id, { label }))).toContain(
+        'channel_mentions_label_valid',
+      );
+    }
+    expect(await checkOf(mention(s, said.id, { userId: s.fan.id }))).toContain(
+      'channel_mentions_not_self',
+    );
+  });
+
+  it('is written by the author of a standing message and never changed', async () => {
+    const s = await scene();
+    const said = await message(s, { body: 'Hallo @Mara' });
+    // Only the one who wrote the message mentions in it.
+    expect(await ruleOf(mention(s, said.id, { authorId: s.owner.id, userId: null }))).toBe(
+      'chatChange',
+    );
+    const kept = await mention(s, said.id);
+    expect(
+      await ruleOf(
+        s.tenant.chatMention.update({ where: { id: kept.id }, data: { label: 'Anders' } }),
+      ),
+    ).toBe('chatChange');
+    await s.tenant.chatMessage.update({
+      where: { id: said.id },
+      data: { removedAt: new Date(), body: null },
+    });
+    expect(await ruleOf(mention(s, said.id))).toBe('chatChange');
+  });
+
+  it('finds whom to mention among members, followers and who wrote in the channels', async () => {
+    const s = await scene();
+    const writer = await ctx.client.user.update({
+      where: { id: s.fan.id },
+      data: { displayName: 'Lina Muster' },
+    });
+    const forumOnly = await ctx.client.user.update({
+      where: { id: (await createUser(ctx.client)).id },
+      data: { displayName: 'Lina Forum' },
+    });
+    const area = await s.tenant.forum.create({
+      data: {
+        creatorId: s.creatorId,
+        name: 'Fragen',
+        position: 0,
+        readAudience: 'public',
+        startAudience: 'followers',
+        replyAudience: 'followers',
+      },
+    });
+    await s.tenant.forumTopic.create({
+      data: {
+        creatorId: s.creatorId,
+        forumId: area.id,
+        authorId: forumOnly.id,
+        asCreator: false,
+        kind: 'text',
+        title: 'Frage',
+        body: 'Text',
+      },
+    });
+    await message(s, { body: 'Hallo' });
+    const find = (place: 'forum' | 'channels') =>
+      ctx.db.mentionables.find({
+        creatorId: s.creatorId,
+        place,
+        now: new Date(),
+        without: [s.owner.id],
+        match: { prefix: 'lina' },
+        limit: 8,
+      });
+    expect(await find('channels')).toEqual([{ id: writer.id, name: 'Lina Muster' }]);
+    expect(await find('forum')).toEqual([{ id: forumOnly.id, name: 'Lina Forum' }]);
+    // A deleted message no longer counts as written.
+    await s.tenant.chatMessage.updateMany({ data: { removedAt: new Date(), body: null } });
+    expect(await find('channels')).toEqual([]);
+  });
+});
+
+describe('the bell for channels (F-98)', () => {
+  it('tells whom a message mentions, the team as each of its people, never the writer', async () => {
+    const s = await scene();
+    const said = await message(s, { body: 'Hallo @Mara und @Seite' });
+    const person = await mention(s, said.id);
+    const team = await mention(s, said.id, { userId: null, label: 'Seite' });
+    const colleague = await createUser(ctx.client);
+    const at = new Date();
+    const mentions = [person, team].map((row) => ({
+      id: row.id,
+      channelId: row.channelId,
+      messageId: row.messageId,
+      userId: row.userId,
+      authorId: row.authorId,
+    }));
+    const rung = await ringForChannelMentions(s.tenant, {
+      creatorId: s.creatorId,
+      mentions,
+      team: [s.owner.id, colleague.id, s.fan.id],
+      at,
+    });
+    // The owner twice (named and on the team), the colleague once; not the fan.
+    expect(rung).toBe(3);
+    // Twice is still once.
+    expect(
+      await ringForChannelMentions(s.tenant, {
+        creatorId: s.creatorId,
+        mentions,
+        team: [s.owner.id, colleague.id],
+        at,
+      }),
+    ).toBe(0);
+    const rows = await ctx.db.bell.rowsOf(s.owner.id, 10);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      kind: 'channel_mention',
+      channel: { id: s.channel.id, name: 'Hinter den Kulissen' },
+      channelThreadId: null,
+      channelMessageId: said.id,
+      mention: { authorName: null, asCreator: false, sourceGone: false, replyId: null },
+    });
+    // Once the message is deleted, its mention is gone for the bell.
+    await s.tenant.chatMessage.update({
+      where: { id: said.id },
+      data: { removedAt: new Date(), body: null },
+    });
+    expect((await ctx.db.bell.rowsOf(s.owner.id, 10))[0]?.mention?.sourceGone).toBe(true);
+  });
+
+  it('tells everyone who wrote in a thread of a new answer, one row per thread', async () => {
+    const s = await scene();
+    const lina = await createUser(ctx.client);
+    const noah = await createUser(ctx.client);
+    const head = await message(s, { body: 'Frage' });
+    await message(s, { parentId: head.id, authorId: lina.id, body: 'Antwort 1' });
+    const at = new Date();
+    const ring = (authorId: string, when: Date) =>
+      ringForThreadAnswer(s.tenant, {
+        creatorId: s.creatorId,
+        channelId: s.channel.id,
+        threadId: head.id,
+        authorId,
+        at: when,
+      });
+    // Noah answers: the fan (who started it) and Lina are told, Noah not.
+    await message(s, { parentId: head.id, authorId: noah.id, body: 'Antwort 2' });
+    expect(await ring(noah.id, at)).toBe(2);
+    const ofFan = await ctx.db.bell.rowsOf(s.fan.id, 10);
+    expect(ofFan).toEqual([
+      expect.objectContaining({
+        kind: 'channel_reply',
+        read: false,
+        channelThreadId: head.id,
+        channel: { id: s.channel.id, name: 'Hinter den Kulissen' },
+      }),
+    ]);
+    expect(await ctx.db.bell.rowsOf(noah.id, 10)).toEqual([]);
+    // Read, then a later answer brings the one row up again.
+    await ctx.db.bell.markRead(s.fan.id, 'all', at);
+    const later = new Date(at.getTime() + 1000);
+    expect(await ring(lina.id, later)).toBe(2);
+    const again = await ctx.db.bell.rowsOf(s.fan.id, 10);
+    expect(again).toHaveLength(1);
+    expect(again[0]).toMatchObject({ read: false, at: later });
+    // Whoever deleted all they wrote in it is no longer told.
+    await s.tenant.chatMessage.updateMany({
+      where: { authorId: lina.id },
+      data: { removedAt: new Date(), body: null },
+    });
+    await ctx.db.bell.markRead(lina.id, 'all', later);
+    await ring(noah.id, new Date(later.getTime() + 1000));
+    expect((await ctx.db.bell.rowsOf(lina.id, 10))[0]?.read).toBe(true);
+  });
+
+  it('is read where the person opens the channel or the thread', async () => {
+    const s = await scene();
+    const head = await message(s, { body: 'Hallo @Mara' });
+    const answer = await message(s, { parentId: head.id, body: 'Noch @Mara' });
+    const inChannel = await mention(s, head.id);
+    const inThread = await mention(s, answer.id);
+    const at = new Date();
+    await ringForChannelMentions(s.tenant, {
+      creatorId: s.creatorId,
+      mentions: [inChannel, inThread],
+      team: [],
+      at,
+    });
+    const unread = async () =>
+      (await ctx.db.bell.rowsOf(s.owner.id, 10))
+        .filter((row) => !row.read)
+        .map((row) => row.channelThreadId);
+    expect(await unread()).toEqual(expect.arrayContaining([null, head.id]));
+    // The channel takes the mention in it, not the one in the thread.
+    expect(
+      await markChannelBellRead(s.tenant, {
+        channelId: s.channel.id,
+        threadId: null,
+        userId: s.owner.id,
+        at,
+      }),
+    ).toBe(1);
+    expect(await unread()).toEqual([head.id]);
+    expect(
+      await markChannelBellRead(s.tenant, {
+        channelId: s.channel.id,
+        threadId: head.id,
+        userId: s.owner.id,
+        at,
+      }),
+    ).toBe(1);
+    expect(await unread()).toEqual([]);
+  });
+
+  it('points each kind of channels to its own things only', async () => {
+    const s = await scene();
+    const said = await message(s);
+    const base = {
+      userId: s.owner.id,
+      creatorId: s.creatorId,
+      at: new Date(),
+      createdAt: new Date(),
+    };
+    expect(
+      await checkOf(
+        s.tenant.bellItem.create({
+          data: { ...base, kind: 'channel_reply', key: `channel_reply:${said.id}` },
+        }),
+      ),
+    ).toContain('bell_items_target_valid');
+    expect(
+      await checkOf(
+        s.tenant.bellItem.create({
+          data: {
+            ...base,
+            kind: 'channel_reply',
+            key: `channel_reply:other`,
+            channelId: s.channel.id,
+            channelMessageId: said.id,
+          },
+        }),
+      ),
+    ).toContain('bell_items_target_valid');
+    expect(
+      await checkOf(
+        s.tenant.bellItem.create({
+          data: {
+            ...base,
+            kind: 'new_post',
+            key: `new_post:${said.id}`,
+            channelId: s.channel.id,
+          },
+        }),
+      ),
+    ).toContain('bell_items_target_valid');
+  });
+});
+
 describe('a deleted account (C-2)', () => {
   it('takes the words of a fan with it and keeps what the team wrote', async () => {
     const s = await scene();
@@ -380,6 +913,35 @@ describe('a deleted account (C-2)', () => {
     await s.tenant.chatRead.create({
       data: { channelId: s.channel.id, userId: s.fan.id, creatorId: s.creatorId, readAt: at },
     });
+    await react(s, team.id, 'heart');
+    await react(s, team.id, 'heart', s.owner.id);
+    // The fan's picture goes to the trash with their words; the team's stays.
+    const fanPicture = await upload(s, s.fan.id);
+    await picture(s, own.id, fanPicture.id);
+    const teamPicture = await upload(s, s.owner.id);
+    await picture(s, team.id, teamPicture.id);
+    // A mention in the fan's words and one of the fan in the team's words go.
+    const named = await mention(s, own.id);
+    const ofFan = await s.tenant.chatMessage.create({
+      data: {
+        creatorId: s.creatorId,
+        channelId: s.channel.id,
+        authorId: s.owner.id,
+        asCreator: true,
+        body: 'Danke @Fan',
+      },
+    });
+    const fanNamed = await mention(s, ofFan.id, {
+      userId: s.fan.id,
+      authorId: s.owner.id,
+      label: 'Fan',
+    });
+    await ringForChannelMentions(s.tenant, {
+      creatorId: s.creatorId,
+      mentions: [named, fanNamed],
+      team: [],
+      at,
+    });
     const result = await ctx.db.deletion.deleteAccount({
       userId: s.fan.id,
       at: new Date(at.getTime() + 1000),
@@ -389,7 +951,15 @@ describe('a deleted account (C-2)', () => {
       where: { action: 'account.deleted', targetId: s.fan.id },
       select: { metadata: true },
     });
-    expect(audit.metadata).toMatchObject({ chatMessages: 2, chatReads: 1 });
+    expect(audit.metadata).toMatchObject({
+      chatMessages: 2,
+      chatPictures: 1,
+      chatReads: 1,
+      chatReactions: 1,
+      chatMentions: 2,
+    });
+    expect(await s.tenant.chatMention.count()).toBe(0);
+    expect(await s.tenant.bellItem.count()).toBe(0);
     const left = await s.tenant.chatMessage.findMany({
       where: { id: { in: [own.id, answer.id] } },
       select: { body: true, removedAt: true },
@@ -399,6 +969,12 @@ describe('a deleted account (C-2)', () => {
       expect(gone.body).toBeNull();
       expect(gone.removedAt).not.toBeNull();
     }
+    const pictures = await s.tenant.media.findMany({
+      where: { id: { in: [fanPicture.id, teamPicture.id] } },
+      select: { id: true, deletedAt: true },
+    });
+    expect(pictures.find((p) => p.id === fanPicture.id)?.deletedAt).not.toBeNull();
+    expect(pictures.find((p) => p.id === teamPicture.id)?.deletedAt).toBeNull();
     const kept = await s.tenant.chatMessage.findUniqueOrThrow({ where: { id: team.id } });
     expect(kept.body).toBe('Willkommen!');
     expect(kept.removedAt).toBeNull();
@@ -406,5 +982,9 @@ describe('a deleted account (C-2)', () => {
     const head = await s.tenant.chatMessage.findUniqueOrThrow({ where: { id: own.id } });
     expect(head.replyCount).toBe(0);
     expect(await s.tenant.chatRead.count()).toBe(0);
+    // Their reaction went; the team's stays.
+    expect(await s.tenant.chatReaction.findMany({ select: { userId: true } })).toEqual([
+      { userId: s.owner.id },
+    ]);
   });
 });

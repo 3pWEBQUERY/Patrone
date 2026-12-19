@@ -5,6 +5,8 @@ const platform = { domain: 'aera.localhost', webOrigin: 'http://aera.localhost:3
 const TOPIC = '01900000-0000-7000-8000-000000000001';
 const POST = '01900000-0000-7000-8000-000000000002';
 const CREATOR = '01900000-0000-7000-8000-000000000003';
+const CHANNEL = '01900000-0000-7000-8000-000000000004';
+const THREAD = '01900000-0000-7000-8000-000000000005';
 
 function item(overrides: Partial<BellItem> = {}): BellItem {
   return {
@@ -18,6 +20,8 @@ function item(overrides: Partial<BellItem> = {}): BellItem {
     newReplies: 2,
     mention: null,
     post: null,
+    channel: null,
+    threadId: null,
     ...overrides,
   };
 }
@@ -57,6 +61,30 @@ describe('the bell (F-96 point 2)', () => {
     );
     expect(bellHref(item(), { domain: 'aera.ch', webOrigin: 'https://aera.ch' }, 'de-CH')).toBe(
       `https://mira.aera.ch/forum#thema-${TOPIC}`,
+    );
+  });
+
+  it('leads to the channel, or to the thread in it (F-98)', () => {
+    const channel = { id: CHANNEL, name: 'allgemein' };
+    expect(
+      bellHref(item({ kind: 'channel_mention', topic: null, channel }), platform, 'de-CH'),
+    ).toBe(`http://mira.aera.localhost:3000/kanaele#kanal-${CHANNEL}`);
+    expect(
+      bellHref(
+        item({ kind: 'channel_mention', topic: null, channel, threadId: THREAD }),
+        platform,
+        'en',
+      ),
+    ).toBe(`http://mira.aera.localhost:3000/kanaele#kanal-${CHANNEL}-thread-${THREAD}`);
+    expect(
+      bellHref(
+        item({ kind: 'channel_reply', topic: null, channel, threadId: THREAD }),
+        platform,
+        'de-CH',
+      ),
+    ).toBe(`http://mira.aera.localhost:3000/kanaele#kanal-${CHANNEL}-thread-${THREAD}`);
+    expect(bellHref(item({ kind: 'channel_reply', topic: null }), platform, 'de-CH')).toBe(
+      'http://mira.aera.localhost:3000/kanaele',
     );
   });
 

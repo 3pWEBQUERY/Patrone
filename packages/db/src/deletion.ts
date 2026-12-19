@@ -133,7 +133,12 @@ interface Removed {
    * answers of their threads keep their place (F-98); what they last read goes.
    */
   readonly chatMessages: number;
+  /** Pictures they sent to channels, now in the trash (F-98). */
+  readonly chatPictures: number;
   readonly chatReads: number;
+  /** The reactions the person gave; the counts go down by them. */
+  readonly chatReactions: number;
+  readonly chatMentions: number;
   readonly guestAddresses: number;
   readonly exportsExpired: number;
   readonly trashed: Record<'posts' | 'tiers' | 'products' | 'collections' | 'media', number>;
@@ -347,16 +352,36 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
               { authorId: userId, reply: { asCreator: false } },
             ],
           };
+          // In channels the same (F-98): mentions of them, and those in
+          // what they wrote as a fan.
+          const goneChatMentions = {
+            OR: [{ userId }, { authorId: userId, message: { asCreator: false } }],
+          };
           const bellItems = await tx.bellItem.deleteMany({
-            where: { OR: [{ userId }, { mention: goneMentions }] },
+            where: {
+              OR: [{ userId }, { mention: goneMentions }, { channelMention: goneChatMentions }],
+            },
           });
           const forumMentions = await tx.forumMention.deleteMany({ where: goneMentions });
+          const chatMentions = await tx.chatMention.deleteMany({ where: goneChatMentions });
           // What the team wrote under the page's name stays the page's.
           const chatMessages = await tx.chatMessage.updateMany({
             where: { authorId: userId, asCreator: false, removedAt: null },
             data: { removedAt: at, body: null },
           });
+          // Their pictures in channels go with their words; what the team
+          // showed under the page's name stays the page's.
+          const chatPictures = await tx.media.updateMany({
+            where: {
+              uploadedBy: userId,
+              purpose: 'channel_image',
+              deletedAt: null,
+              NOT: { chatMessages: { some: { message: { asCreator: true } } } },
+            },
+            data: { deletedAt: at },
+          });
           const chatReads = await tx.chatRead.deleteMany({ where: { userId } });
+          const chatReactions = await tx.chatReaction.deleteMany({ where: { userId } });
           const guestOrders = await tx.order.updateMany({
             where: { guestEmail: user.email },
             data: { guestEmail: null },
@@ -399,7 +424,10 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             forumMentions: forumMentions.count,
             bellItems: bellItems.count,
             chatMessages: chatMessages.count,
+            chatPictures: chatPictures.count,
             chatReads: chatReads.count,
+            chatReactions: chatReactions.count,
+            chatMentions: chatMentions.count,
             guestAddresses: guestOrders.count + guestMemberships.count,
             exportsExpired: exportsExpired.count,
             trashed,

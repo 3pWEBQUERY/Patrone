@@ -1773,3 +1773,168 @@ F-98 ist von Alexander beantwortet. Diese kleineren Festlegungen hat Claude getr
 
   `pnpm format:check` ist sauber.
 - Alle Browser-Tests in Chromium bei 390 und 1440 px, weil Forum, Postfach, Seite und Studio mitgeändert sind: 352 von 352 grün (23.7 Minuten).
+
+## Teil 7b-1 und 7b-2: Reaktionen, Erwähnungen und Glocke in Kanälen (19.12.2026)
+
+Gebaut nach F-98 Punkt 3 und den Antworten zu Reaktionen, Erwähnungen und Glocke. Teil 7b-3 (bis 4 Bilder je Nachricht) steht im nächsten Abschnitt. Bilder für Kanäle gibt es nicht. Wie in 7a folgt das Aussehen dem Forum.
+
+### Gebaut
+
+- **Reaktionen (7b-1, Commit `ff9c915`):**
+  - Sechs feste Emojis: Daumen hoch, Herz, Lachen, Staunen, Traurig, Feuer (`CHANNEL_REACTIONS` in `packages/domain`).
+  - Tabelle `channel_reactions` (Migration `20261219200000_kanaele_reaktionen`): je Person, Nachricht und Emoji höchstens eine Zeile; ein Trigger lässt nur Reaktionen auf stehende Nachrichten im selben Kanal zu.
+  - API: `PUT` und `DELETE …/messages/:messageId/reactions/:reaction`. Wer schreiben darf, reagiert. Auf gelöschte Nachrichten nicht (409 `message_deleted`). Höchstens `CHANNEL_REACTIONS_PER_USER_PER_MINUTE` (Startwert 60, in `.env.example`).
+  - Jede Nachricht zeigt die Zahl je Emoji und welche eigene ist, nie wer reagiert hat.
+  - Web: «Reagieren» öffnet die Gruppe «Reaktion wählen» mit sechs Knöpfen; Escape schliesst sie und gibt den Fokus zurück. Ein Druck auf die eigene Reaktion nimmt sie zurück. Live über den WebSocket, wie neue Nachrichten.
+- **Erwähnungen mit «@» (7b-2):**
+  - Die Logik des Forums ist jetzt gemeinsam (`apps/api/src/mentions.ts`): Vorschläge mit versiegelten Kennungen statt Konto-IDs, das Team als ein Eintrag unter dem Namen der Seite, gespeichert wird nur, wer im Text mit «@» und Namen steht. Das Forum nutzt sie unverändert (Schlüssel `forum-mention`), die Kanäle mit eigenem Schlüssel (`channel-mention`): Kennungen aus dem Forum oder von einer anderen Seite öffnen sich in den Kanälen nicht.
+  - Vorschläge: `GET …/channels/:channelId/mentions?q=`, nur für wer im Kanal schreiben darf (Sperre und Stummschalten gelten). Vorgeschlagen werden Mitglieder und Follower der Seite und wer in ihren Kanälen als Fan geschrieben hat (`channelMentionables` in der einen Zugriffsprüfung). Ohne Eingabe nur das Team. Dieselbe Grenze pro Stunde wie im Forum, gemeinsam gezählt.
+  - Tabelle `channel_mentions` (Migration `20261219210100_kanaele_erwaehnungen`): Person oder Team, wer erwähnt hat, der Name wie geschrieben. Ein Trigger lässt nur Erwähnungen in stehenden Nachrichten derselben Person zu und verbietet Änderungen.
+  - Jede Nachricht trägt `mentions` mit den Namen; das Web setzt sie fett. Gelöscht zeigt sie keine.
+  - Web: Das Feld des Forums ist zu einem Hook (`useMentions`) geworden, den Forum und Kanäle teilen. In Kanälen öffnet die Liste nach oben, weil das Feld unten steht. Solange die Liste offen ist, wählt Enter den Namen und sendet nicht.
+- **Glocke für Kanäle (7b-2):**
+  - Zwei neue Arten (Migration `20261219210000_kanaele_glocke_werte`): «{Name} hat dich in #Kanal erwähnt» (das Team: «… hat {Seite} in #Kanal erwähnt») und «Neue Antworten in einem Thread in #Kanal» für alle, die im Thread geschrieben haben, ausser der Person, die gerade antwortet. Eine Zeile je Thread, die bei jeder Antwort wieder ungelesen wird. Gelöschte Nachrichten zählen nicht als geschrieben.
+  - Beim Anzeigen fragt die Glocke über `channelRights` erneut, ob die Person den Kanal lesen darf. Erwähnungen in gelöschten Nachrichten fallen weg.
+  - Gelesen: Den Kanal öffnen liest die Erwähnungen im Kanal selbst, den Thread öffnen liest die Antworten und Erwähnungen darin.
+  - Die Zeile führt zu `/kanaele#kanal-<id>` oder `#kanal-<id>-thread-<id>`. Die Seite liest den Anker beim Laden und bei jeder Änderung. Wählt man danach von Hand einen Kanal oder Thread, verschwindet der Anker, damit dieselbe Zeile wieder funktioniert.
+  - Keine E-Mails für Kanäle (F-98).
+- **Konto löschen:** Erwähnungen der Person, und die sie in eigenen Nachrichten als Fan geschrieben hat, gehen mit, ebenso die Zeilen der Glocke dazu. Reaktionen gehen mit. Im Export stehen die eigenen Reaktionen; Erwähnungen nicht, wie im Forum.
+
+### Entscheide in diesem Teil
+
+Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen:
+- Wer schreiben darf, darf reagieren. Auf eigene Nachrichten und auf Antworten im Thread auch.
+- Keine Reaktionen auf gelöschte Nachrichten.
+- Gezeigt wird nur die Zahl, nie wer reagiert hat.
+- Grenze von 60 Reaktionen pro Minute als Einstellung.
+- Erwähnbar sind in Kanälen Mitglieder, Follower und wer in den Kanälen der Seite geschrieben hat, also wie im Forum, nur mit den Kanälen statt dem Forum.
+- Erwähnungen gelten beim Schreiben. Bearbeiten ändert keine und fügt keine hinzu, wie im Forum.
+- Hat jemand den Kanal offen, wenn die Erwähnung kommt, ist sie sofort gelesen: Die Glocke meldet nur, was man nicht schon sieht.
+- Der Anker der Glocke steht in der Adresse (`#kanal-…-thread-…`).
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **7b-3:** bis 4 Bilder je Nachricht, geprüft wie im Forum (inzwischen gebaut, siehe Teil 7b-3).
+- **7c:** Moderation in den Kanälen (siehe Teil 7a).
+
+### Fehler beim Bauen gefunden
+
+- Im Browser-Test meldete die Glocke nichts, weil Ruth den Kanal offen hatte. Das ist gewollt (siehe Entscheide); der Test schickt sie jetzt vorher in einen anderen Kanal und prüft den Punkt für Neues.
+- Beim Bauen fiel auf: Ein Anker, der in der Adresse stehen blieb, hätte dieselbe Zeile der Glocke ein zweites Mal wirkungslos gemacht. Der Anker verschwindet jetzt bei jeder Wahl von Hand.
+
+### Fotos
+
+`docs/berichte/bilder/31-studio/`, je bei 390 und 1440 px, alle neu aufgenommen:
+- `kanaele-studio-…`: wie bisher, jetzt mit Reaktionen und einer Erwähnung.
+- `kanaele-erwaehnen-…` (neu): Vorschlag «Ruth» nach «@Ru» im Studio, die Liste öffnet nach oben.
+- `kanaele-fan-…`: offene Reaktionswahl, «@Ruth» fett.
+- `kanaele-gesperrt-…`: unverändert im Aufbau.
+
+### Tests
+
+- `db`: `test/chat.test.ts` mit «mentions (C-2, F-98)» (3 Tests: speichern, Trigger, nur stehende eigene Nachrichten) und «the bell for channels (F-98)» (4 Tests: Erwähnung und Team, Antworten im Thread, gelesen beim Öffnen von Kanal und Thread, gelöschte Nachrichten); der Test zum Löschen eines Kontos prüft jetzt auch Erwähnungen und Glocke. `test/forum.test.ts` an `place` angepasst.
+- `access`: `test/channels.test.ts`, neuer Test «whom the channels may mention».
+- `api`: `test/channels.test.ts`, 31 von 31, davon neu 7 zu Reaktionen und 5 zu Erwähnungen und Glocke (Vorschläge mit Rechten und Stummschalten, gespeicherte Erwähnungen, fremde und erfundene Kennungen, höchstens 10, Glocke mit Team, Thread, Gelesen und erneuter Zugriffsprüfung). `test/forum.test.ts` nach dem Umbau auf `mentions.ts` 46 von 46.
+- Mandantenmatrix: die Routen der Reaktionen und der Vorschläge gegen Seite A und B; 493 von 493.
+- `web`: `bell/model.test.ts` (Link zu Kanal und Thread), `channels/model.test.ts` (Anker lesen und schreiben, andere Anker abgewiesen).
+- Browser bei 390 und 1440 px mit axe:
+  - `e2e/kanaele.spec.ts`, 2 von 2: Reaktionen wählen, zählen, zurücknehmen, Escape; «@Ru» im Studio, Enter wählt «Ruth», die Nachricht zeigt «@Ruth» fett; Ruths Glocke meldet die Erwähnung und führt in den Kanal; eine Antwort im Thread meldet sich bei Ruth, die Zeile öffnet den Thread.
+  - `e2e/glocke.spec.ts` 4 von 4, `e2e/forum.spec.ts` und `e2e/forum-mail.spec.ts` 18 von 18 (das Feld für «@» im Forum ist umgebaut).
+- Voller Lauf `lint typecheck test`: 41 von 42 Aufgaben grün; `@aera/api#lint` fand einen ungenutzten Import in `forum.ts` aus dem Umbau. Entfernt, danach `eslint` und `tsc` für `apps/api` sauber. Tests im vollen Lauf:
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 764 |
+  | api | 1359 |
+  | worker | 339 |
+  | domain | 725 |
+  | access | 131 |
+  | config | 85 |
+  | web | 586 |
+
+  `pnpm format:check` ist sauber.
+- Nicht gelaufen: alle Browser-Tests aller Bereiche. Gelaufen sind die der geänderten Bereiche (Kanäle, Glocke, Forum).
+
+## Teil 7b-3: Bilder in Kanälen (19.12.2026)
+
+Gebaut nach F-98 («bis 4 Bilder je Nachricht, geprüft wie im Forum»). Bilder für Kanäle gibt es keine; Aufbau und Hochladen folgen dem Forum. Damit ist 7b fertig.
+
+### Gebaut
+
+- **Domain:** `MESSAGE_IMAGES_MAX = 4` und `messageImagesProblem` in `packages/domain`. `messageProblem(text, pictures)` lässt einen leeren Text zu, sobald mindestens ein Bild dabei ist.
+- **Medien:** neuer Zweck `channel_image` mit den Grössen w480, w960 und w1600, geprüft wie `forum_image`: Virenprüfung, Typ aus dem Inhalt, Metadaten entfernt, im Worker verkleinert. Höchstgrösse und Typen (JPG, PNG, WebP) wie im Forum. Bilder aus Kanälen erscheinen nicht in der Mediathek des Creators.
+- **Datenbank** (Migrationen `20261219220000_kanaele_bilder_werte` und `20261219220100_kanaele_bilder`):
+  - Tabelle `channel_message_media` (Nachricht, Bild, Kanal, Seite, Position 0 bis 3). Ein Bild gehört zu höchstens einer Nachricht.
+  - Ein Trigger lässt nur zu: eine stehende Nachricht im selben Kanal und auf derselben Seite, ein fertig geprüftes, nicht gelöschtes `channel_image`, das die Person hochgeladen hat, die die Nachricht schreibt. Zeilen werden nie geändert oder gelöscht (auch kein `TRUNCATE`).
+  - `channel_messages_body_valid` erlaubt jetzt einen leeren Text. Ein aufgeschobener Constraint-Trigger verlangt dann beim Commit mindestens ein Bild: Eine leere Nachricht ohne Bild kommt auch an der API vorbei nicht in die Datenbank.
+  - `ChatMessageMedia` steht im Mandanten-Filter (`creatorId`).
+- **Zugriff:** `channelMediaHolders` in der einen Zugriffsprüfung: Ein Bild in einer stehenden Nachricht sieht, wer den Kanal lesen darf. Bilder gelöschter Nachrichten bekommen Fans nicht mehr; die API legt sie beim Löschen zudem in den Papierkorb, danach bekommt sie auch das Team nicht mehr. Die Dateien kommen über `/v1/creators/:id/media/:mediaId/files/:variant` wie überall.
+- **API** (`apps/api/src/routes/channels.ts`):
+  - `POST …/channels/:channelId/media` gibt eine signierte Adresse zum Hochladen, `POST …/media/:mediaId/complete` meldet das Ende, `GET …/media/:mediaId` den Stand der Prüfung. Nur wer im Kanal schreiben darf; Sperre, Stummschalten und die Plattform-Schalter «Hochladen» und «In Kanälen schreiben» gelten. Falscher Typ 415, zu gross 413.
+  - Höchstens `CHANNEL_PICTURES_PER_USER_PER_DAY` Bilder pro Person und Tag (Startwert 30, in `.env.example`).
+  - `POST …/messages` nimmt `mediaIds` (höchstens 4, sonst 422 `message_images_too_many`). Jedes Bild muss fertig geprüft, von der schreibenden Person und noch in keiner Nachricht sein, sonst 422 `message_images_unknown`.
+  - Jede Nachricht trägt `pictures` mit Kennung, Breite und Höhe, in der gewählten Reihenfolge. Bearbeiten ändert nur den Text; eine Nachricht nur aus Bildern darf ohne Text bleiben.
+  - Löschen legt die Bilder in derselben Transaktion in den Papierkorb, danach räumt der Worker die Dateien weg.
+- **Web:**
+  - Im Feld «Nachricht an …» der Knopf «Bild hinzufügen» mit dem Hinweis «Bis zu 4 Bilder als JPG, PNG oder WebP, je höchstens …» für Screenreader. Jedes Bild erscheint mit Vorschau unter dem Feld, mit «… wird geprüft …» bis zur Freigabe und «… entfernen».
+  - «Senden» wartet, bis alle Bilder geprüft sind («Warte, bis die Bilder geprüft sind.»).
+  - In der Nachricht stehen die Bilder in einem Raster mit zwei Spalten; ein einzelnes Bild zeigt sich ganz. Alternativtext «Bild 1 von 2».
+  - Das Hochladen ist jetzt eine gemeinsame Funktion für Forum und Kanäle (`components/forum/upload-picture.ts`).
+- **Konto löschen:** Bilder, die eine Person als Fan in Kanälen gesendet hat, gehen in den Papierkorb. Bilder in Nachrichten, die sie als Team geschrieben hat, bleiben wie die Nachrichten selbst. Im Export stehen bei jeder Nachricht die Bilder (Kennung und Position).
+
+### Fehler beim Bauen gefunden
+
+- **Hochladen von der Seite eines Creators ging nicht (betrifft auch das Forum seit 6a).** Der Speicher erlaubte das Hochladen (CORS) nur vom Web-Ursprung. Die Seite eines Creators liegt aber auf einer eigenen Subdomain (`<name>.aera.localhost`). Fans konnten deshalb weder im Forum noch in Kanälen Bilder hochladen. Der Browser-Test des Forums hatte das nie geprüft. Jetzt erlaubt `bucket:setup` den Web-Ursprung und seine Subdomains mit demselben Schema und Port (`http://*.aera.localhost:3000`, `uploadOriginsFor` in `packages/storage`). Der Speicher-Test prüft, dass die Seite eines Creators hochladen darf und ähnlich aussehende Ursprünge nicht (andere Domain, anderer Port, anderes Schema, `evil-aera.localhost`).
+  - **Für Railway:** `bucket:setup` läuft dort vor dem Start (Bericht 29) und setzt die neue Regel beim nächsten Ausliefern. Ob der Speicher auf Railway das Sternchen im Ursprung annimmt, wird nach dem nächsten Live-Gang auf der Vorschau geprüft: ein Bild als Fan im Forum oder in einem Kanal hochladen.
+- Die Schlüssel der Bilder unter dem Feld kamen aus `Math.random()`, was die Lint-Regel `react-hooks/purity` ablehnt. Jetzt zählt ein `useRef` hoch.
+
+### Entscheide in diesem Teil
+
+Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen:
+- Eine Nachricht darf nur aus Bildern bestehen. Der Text ist dann leer, nie `null`. So ist es im Forum mit Bild-Themen auch.
+- Bilder lassen sich nach dem Senden nicht ändern. Wer andere zeigen will, löscht die Nachricht und schreibt neu.
+- Ein eigener Zweck `channel_image` statt `forum_image`, damit Zugriff, Löschen und Mediathek die beiden Orte nie verwechseln.
+- Höchstens 30 Bilder pro Person und Tag als Einstellung.
+- Antworten im Thread dürfen auch Bilder haben, mit denselben Regeln.
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **7c:** Moderation in den Kanälen (siehe Teil 7a).
+- Auf den Fotos bei 390 px liegt die mitlaufende Reiterleiste über dem Kopf des Kanals. Das kommt vom Foto über die ganze Seite (die Leiste bleibt beim Scrollen oben) und war schon in den Fotos von 7a und 7b-1/2 so. Im Browser selbst liegt sie richtig.
+
+### Fotos
+
+`docs/berichte/bilder/31-studio/`, je bei 390 und 1440 px, alle neu aufgenommen:
+- `kanaele-bilder-…` (neu): Ruths Nachricht mit zwei Bildern und Text, ein drittes Bild wartet geprüft unter dem Feld. Die Bilder sind die freigegebenen Beispielbilder aus `apps/web/public/beispiele/`.
+- `kanaele-studio-…`, `kanaele-erwaehnen-…`, `kanaele-fan-…`, `kanaele-gesperrt-…`: neu aufgenommen; neu ist nur der Knopf «Bild hinzufügen» im Feld.
+
+### Tests
+
+- `domain`: `chat.test.ts` 12 von 12 (Nachricht nur aus Bildern, höchstens 4).
+- `media`: `rules.test.ts` 11 von 11 (`channel_image` mit Grössen und Typen).
+- `storage`: 34 von 34, davon neu: Subdomains dürfen hochladen, ähnlich aussehende Ursprünge nicht; `uploadOriginsFor`.
+- `db`: `test/chat.test.ts` 29 von 29, davon neu «pictures (C-2, F-98: up to 4 per message)» mit 4 Tests: Nachricht nur aus Bildern, aber eine Nachricht ohne Bild lässt sich nicht leeren; Trigger (fremdes, ungeprüftes und gelöschtes Bild, Bild fürs Forum, Position 4); ein Bild nur in einer Nachricht, keine Änderung, kein Löschen, keine Bilder für gelöschte Nachrichten; Export. Der Test zum Löschen eines Kontos prüft die Bilder des Fans (Papierkorb) und die des Teams (bleiben).
+- `access`: `test/channels.test.ts` 12 von 12, neu «pictures in channels» mit 2 Tests (lesen wie der Kanal; nach dem Löschen der Nachricht nichts mehr für Fans, im Papierkorb auch nichts mehr fürs Team).
+- `config`: 85 von 85 (`CHANNEL_PICTURES_PER_USER_PER_DAY`).
+- `api`: `test/channels.test.ts` 37 von 37, davon neu 6: Hochladen mit Typ und Grösse, Grenze pro Tag, Nachricht mit und ohne Text, nur geprüfte und eigene Bilder, Bilder lesen wie der Kanal und Papierkorb beim Löschen, Plattform-Schalter. Mandantenmatrix mit den drei neuen Routen und einem Kanal-Bild in der Welt.
+- `web`: `channels/model.test.ts` 11 von 11 (Pfade und Fehlermeldungen); alle Web-Tests 586 von 586.
+- Browser bei 390 und 1440 px mit axe: `e2e/kanaele.spec.ts` 2 von 2. Neu: Ruth wählt zwei Bilder und eine Textdatei; die Textdatei wird abgewiesen, die Bilder werden geprüft, eines entfernt, das andere ohne Text gesendet. Das Team sieht es sofort, aus `…/files/w480`. Nach dem Löschen ist das Bild für beide weg. (Nur in Chromium: Firefox und WebKit lösen die Namen unter `localhost` nicht selbst auf, wie bei den Bildern in `beitraege.spec.ts`.)
+
+- Ausserdem `e2e/forum.spec.ts` und `e2e/glocke.spec.ts` 20 von 20, weil das Forum jetzt die gemeinsame Funktion zum Hochladen nutzt.
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün.
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 768 |
+  | api | 1369 |
+  | worker | 339 |
+  | domain | 726 |
+  | access | 133 |
+  | storage | 34 |
+  | config | 85 |
+  | media | 11 |
+  | web | 586 |
+
+  `pnpm format:check` ist sauber.
+- Nicht gelaufen: die Browser-Tests der übrigen Bereiche.
+- Nachtrag aus dem CI von PR 12: Im Lauf zum Pull Request lief der erste Test von `apps/api/test/channels.test.ts` («adds, changes, orders and deletes channels …») über seine 15 Sekunden; im Lauf zum Push desselben Commits brauchte er 9,6 Sekunden, lokal 1 Sekunde. Er trug den Kaltstart der Datei (erste Routen, Verbindungen) mit. Jetzt legt `beforeAll` eine Seite an und zahlt den Kaltstart dort; lokal braucht der Test noch 0,5 Sekunden. Der Test selbst ist unverändert.

@@ -80,7 +80,7 @@ describe('upload links', () => {
     expect(await storage.stat(key)).toBeNull();
   });
 
-  it('let only the web origin upload from a page', async () => {
+  it('let only the web origin and the creator pages upload from a page', async () => {
     const { creatorId, mediaId } = ids();
     const link = await storage.signUpload({
       key: uploadKey(creatorId, mediaId),
@@ -100,8 +100,19 @@ describe('upload links', () => {
 
     const ours = await preflight(WEB_ORIGIN);
     expect(ours.headers.get('access-control-allow-origin')).toBe(WEB_ORIGIN);
-    const theirs = await preflight('https://elsewhere.example');
-    expect(theirs.headers.get('access-control-allow-origin')).toBeNull();
+    // A creator page lives on a subdomain of the web origin.
+    const page = 'http://mara.aera.localhost:3000';
+    expect((await preflight(page)).headers.get('access-control-allow-origin')).toBe(page);
+    for (const origin of [
+      'https://elsewhere.example',
+      'http://aera.localhost.elsewhere.example:3000',
+      'http://mara.aera.localhost:4000',
+      'https://mara.aera.localhost:3000',
+      'http://evil-aera.localhost:3000',
+    ]) {
+      const theirs = await preflight(origin);
+      expect(theirs.headers.get('access-control-allow-origin'), origin).toBeNull();
+    }
   });
 
   it('check their lifetime and size', async () => {

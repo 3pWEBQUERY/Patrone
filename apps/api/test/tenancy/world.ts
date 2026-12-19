@@ -166,6 +166,9 @@ export interface World {
     readonly channelMessageBody: string;
     readonly channelReplyId: string;
     readonly channelReplyBody: string;
+    /** A picture of A's fan in that message (F-98). */
+    readonly channelPictureId: string;
+    readonly channelPictureFileName: string;
     /** A's forum for members (F-94): an area, a fan's picture topic and answer, a poll. */
     readonly forumId: string;
     readonly forumName: string;
@@ -344,7 +347,7 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
 
   // A protected file and the profile picture, as the worker leaves them.
   const ready = async (
-    purpose: 'image' | 'avatar' | 'file' | 'forum_image',
+    purpose: 'image' | 'avatar' | 'file' | 'forum_image' | 'channel_image',
     fileName: string,
     names: string[],
     uploadedBy: string = ownerA.id,
@@ -755,6 +758,21 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
       readAt: new Date(),
     },
   });
+  const channelPicture = await ready(
+    'channel_image',
+    'Geheimes-Kanalbild-A.jpg',
+    ['original', 'w480'],
+    fanA.id,
+  );
+  await tenantA.chatMessageMedia.create({
+    data: {
+      messageId: chatMessage.id,
+      mediaId: channelPicture.id,
+      channelId: chatChannel.id,
+      creatorId: creatorA.id,
+      position: 0,
+    },
+  });
 
   // A's forum (F-94): an area for A's members with a picture topic of A's
   // fan, an answer to it, and a poll of A's team.
@@ -1031,6 +1049,8 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     channelMessageBody: 'Geheime-Kanalnachricht-A',
     channelReplyId: chatReply.id,
     channelReplyBody: 'Geheime-Threadantwort-A',
+    channelPictureId: channelPicture.id,
+    channelPictureFileName: channelPicture.fileName,
     forumId: forum.id,
     forumName: forum.name,
     forumDescription: forum.description,

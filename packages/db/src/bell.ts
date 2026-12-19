@@ -263,6 +263,144 @@ export async function ringForInboxAnswer(
   });
 }
 
+/** A mention in a channel as the bell needs it (channel_mentions). */
+export interface RungChannelMention {
+  readonly id: string;
+  readonly channelId: string;
+  readonly messageId: string;
+  /** The person named; null where the team is. */
+  readonly userId: string | null;
+  readonly authorId: string;
+}
+
+/**
+ * Mentions in a channel the others may now see (F-98): the person named,
+ * or everyone on the team where the team is, but never the one who wrote.
+ * Returns how many rows it wrote.
+ */
+export async function ringForChannelMentions(
+  tenant: Items,
+  input: {
+    readonly creatorId: string;
+    readonly mentions: readonly RungChannelMention[];
+    /** Everyone on the page's team. */
+    readonly team: readonly string[];
+    readonly at: Date;
+  },
+): Promise<number> {
+  writable(input.creatorId, input.at);
+  const data = input.mentions.flatMap((mention) =>
+    [...new Set(mention.userId === null ? input.team : [mention.userId])]
+      .filter((userId) => userId !== mention.authorId)
+      .map((userId) => ({
+        userId,
+        creatorId: input.creatorId,
+        kind: 'channel_mention' as const,
+        key: bellKey('channel_mention', mention.id),
+        channelId: mention.channelId,
+        channelMessageId: mention.messageId,
+        channelMentionId: mention.id,
+        at: input.at,
+        createdAt: input.at,
+      })),
+  );
+  if (data.length === 0) return 0;
+  const created = await tenant.bellItem.createMany({ data, skipDuplicates: true });
+  return created.count;
+}
+
+/**
+ * A thread of a channel got an answer (F-98): everyone who wrote in it, the
+ * message it starts with included, but the one who wrote now, has the
+ * thread on their bell again, as unread. Deleted messages no longer count
+ * as written. Returns how many rows it touched.
+ */
+export async function ringForThreadAnswer(
+  tenant: Pick<TenantModels, 'bellItem' | 'chatMessage'>,
+  input: {
+    readonly creatorId: string;
+    readonly channelId: string;
+    /** The message the thread starts with. */
+    readonly threadId: string;
+    readonly authorId: string;
+    readonly at: Date;
+  },
+): Promise<number> {
+  writable(input.creatorId, input.at);
+  const writers = await tenant.chatMessage.findMany({
+    where: {
+      channelId: input.channelId,
+      OR: [{ id: input.threadId }, { parentId: input.threadId }],
+      removedAt: null,
+      authorId: { not: input.authorId },
+    },
+    distinct: ['authorId'],
+    select: { authorId: true },
+  });
+  if (writers.length === 0) return 0;
+  const userIds = writers.map((writer) => writer.authorId);
+  const key = bellKey('channel_reply', input.threadId);
+  const created = await tenant.bellItem.createMany({
+    data: userIds.map((userId) => ({
+      userId,
+      creatorId: input.creatorId,
+      kind: 'channel_reply' as const,
+      key,
+      channelId: input.channelId,
+      channelMessageId: input.threadId,
+      at: input.at,
+      createdAt: input.at,
+    })),
+    skipDuplicates: true,
+  });
+  // Rows that were there come up again; a later answer already counted stays.
+  const raised = await tenant.bellItem.updateMany({
+    where: { key, userId: { in: userIds }, at: { lt: input.at } },
+    data: { at: input.at, readAt: null },
+  });
+  return created.count + raised.count;
+}
+
+/**
+ * The person opened a channel, or a thread in it (F-98): what the bell told
+ * them there is read. The channel takes its mentions outside threads; a
+ * thread takes its answers and the mentions in it and in the message it
+ * starts with.
+ */
+export async function markChannelBellRead(
+  tenant: Items,
+  input: {
+    readonly channelId: string;
+    readonly threadId: string | null;
+    readonly userId: string;
+    readonly at: Date;
+  },
+): Promise<number> {
+  const where =
+    input.threadId === null
+      ? { kind: 'channel_mention' as const, channelMessage: { is: { parentId: null } } }
+      : {
+          OR: [
+            { channelMessageId: input.threadId },
+            {
+              kind: 'channel_mention' as const,
+              channelMessage: { is: { parentId: input.threadId } },
+            },
+          ],
+        };
+  const changed = await tenant.bellItem.updateMany({
+    where: {
+      channelId: input.channelId,
+      userId: input.userId,
+      readAt: null,
+      at: { lte: input.at },
+      ...where,
+    },
+    data: { readAt: input.at },
+  });
+  return changed.count;
+}
+
 /** The person opened the topic: what the bell told them of it is read. */
 export async function markTopicBellRead(
   tenant: Items,
@@ -320,6 +458,15 @@ export interface BellRow {
   readonly post: { readonly id: string; readonly title: string } | null;
   readonly broadcastId: string | null;
   readonly conversationId: string | null;
+  /** The channel, for both kinds of channels (F-98). */
+  readonly channel: { readonly id: string; readonly name: string } | null;
+  /**
+   * The thread to open: the message it starts with, for an answer and for
+   * a mention in a thread; null for a mention in the channel itself.
+   */
+  readonly channelThreadId: string | null;
+  /** The message that mentions, or that starts the thread. */
+  readonly channelMessageId: string | null;
 }
 
 export interface Bell {
@@ -344,6 +491,16 @@ const ROW = {
   creator: { select: { slug: true, page: { select: { name: true } } } },
   topic: { select: { id: true, title: true } },
   post: { select: { id: true, title: true } },
+  channel: { select: { id: true, name: true } },
+  channelMessage: { select: { id: true, parentId: true } },
+  channelMention: {
+    select: {
+      id: true,
+      userId: true,
+      author: { select: { displayName: true } },
+      message: { select: { asCreator: true, removedAt: true } },
+    },
+  },
   mention: {
     select: {
       id: true,
@@ -397,24 +554,41 @@ export function createBell(client: PrismaClient): Bell {
               : { address: row.creator.slug, name: row.creator.page.name },
           topic: row.topic,
           mention:
-            row.mention === null
-              ? null
-              : {
-                  id: row.mention.id,
-                  userId: row.mention.userId,
-                  replyId: row.mention.replyId,
-                  authorName: row.mention.author.displayName,
-                  asCreator: row.mention.reply?.asCreator ?? row.mention.topic.asCreator,
-                  sourceGone:
-                    row.mention.reply !== null &&
-                    (row.mention.reply.body === null ||
-                      row.mention.reply.removedAt !== null ||
-                      row.mention.reply.heldAt !== null ||
-                      row.mention.reply.lockedAt !== null),
-                },
+            row.channelMention !== null
+              ? {
+                  id: row.channelMention.id,
+                  userId: row.channelMention.userId,
+                  replyId: null,
+                  authorName: row.channelMention.author.displayName,
+                  asCreator: row.channelMention.message.asCreator,
+                  sourceGone: row.channelMention.message.removedAt !== null,
+                }
+              : row.mention === null
+                ? null
+                : {
+                    id: row.mention.id,
+                    userId: row.mention.userId,
+                    replyId: row.mention.replyId,
+                    authorName: row.mention.author.displayName,
+                    asCreator: row.mention.reply?.asCreator ?? row.mention.topic.asCreator,
+                    sourceGone:
+                      row.mention.reply !== null &&
+                      (row.mention.reply.body === null ||
+                        row.mention.reply.removedAt !== null ||
+                        row.mention.reply.heldAt !== null ||
+                        row.mention.reply.lockedAt !== null),
+                  },
           post: row.post,
           broadcastId: row.broadcastId,
           conversationId: row.conversationId,
+          channel: row.channel,
+          channelThreadId:
+            row.channelMessage === null
+              ? null
+              : row.kind === 'channel_reply'
+                ? row.channelMessage.id
+                : row.channelMessage.parentId,
+          channelMessageId: row.channelMessage?.id ?? null,
         }));
     },
 

@@ -26,7 +26,15 @@ const limits = { imageMaxBytes: 15 * 1024 * 1024, fileMaxBytes: 500 * 1024 * 102
 
 describe('upload rules', () => {
   it('take pictures as JPG, PNG or WebP up to the picture limit', () => {
-    for (const purpose of ['avatar', 'cover', 'image', 'logo', 'product_image'] as const) {
+    for (const purpose of [
+      'avatar',
+      'cover',
+      'image',
+      'logo',
+      'product_image',
+      'forum_image',
+      'channel_image',
+    ] as const) {
       expect(isPicturePurpose(purpose)).toBe(true);
       expect(acceptedTypes(purpose)).toEqual(['image/jpeg', 'image/png', 'image/webp']);
       expect(maxBytes(purpose, limits)).toBe(15 * 1024 * 1024);

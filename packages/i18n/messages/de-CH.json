@@ -5137,7 +5137,7 @@
     "title": "Mitteilungen",
     "markAll": "Alle als gelesen markieren",
     "empty": "Noch nichts Neues.",
-    "emptyHint": "Hier erscheinen Antworten in Themen, denen du folgst, Erwähnungen, neue Beiträge und Nachrichten der Seiten.",
+    "emptyHint": "Hier erscheinen Antworten in Themen, denen du folgst, Erwähnungen, Antworten in Threads, in denen du geschrieben hast, neue Beiträge und Nachrichten der Seiten.",
     "error": "Die Mitteilungen konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
     "unread": "Neu",
@@ -5150,7 +5150,10 @@
     "someone": "Jemand",
     "newPost": "Neuer Beitrag: «{title}»",
     "broadcast": "{page} hat dir eine Nachricht geschickt",
-    "inboxAnswer": "{page} hat dir im Postfach geantwortet"
+    "inboxAnswer": "{page} hat dir im Postfach geantwortet",
+    "channelMentionYou": "{author} hat dich in #{channel} erwähnt",
+    "channelMentionTeam": "{author} hat {page} in #{channel} erwähnt",
+    "channelReply": "Neue Antworten in einem Thread in #{channel}"
   },
   "channels": {
     "list": "Kanäle",
@@ -5187,7 +5190,13 @@
       "label": "Nachricht an {name}",
       "threadLabel": "Antwort im Thread",
       "send": "Senden",
-      "count": "{length} von {max} Zeichen"
+      "count": "{length} von {max} Zeichen",
+      "mentionHint": "Mit «@» erwähnst du jemanden.",
+      "addPicture": "Bild hinzufügen",
+      "picturesHint": "Bis zu {max} Bilder als JPG, PNG oder WebP, je höchstens {size}.",
+      "removePicture": "{name} entfernen",
+      "checking": "{name} wird geprüft …",
+      "waitPictures": "Warte, bis die Bilder geprüft sind."
     },
     "message": {
       "creator": "Creator",
@@ -5197,6 +5206,8 @@
       "reply": "Antworten",
       "replyLabel": "Im Thread der Nachricht von {name} antworten",
       "replies": "{count, plural, one {# Antwort} other {# Antworten}}",
+      "react": "Reagieren",
+      "reactLabel": "Auf die Nachricht von {name} reagieren",
       "edit": "Bearbeiten",
       "editLabel": "Deine Nachricht bearbeiten",
       "editField": "Nachricht bearbeiten",
@@ -5208,7 +5219,21 @@
       "deleteText": "Die Nachricht verschwindet für alle. Antworten in ihrem Thread bleiben stehen.",
       "deleteConfirm": "Nachricht löschen",
       "deleted": "Nachricht gelöscht.",
-      "arrived": "Neue Nachricht von {name}"
+      "arrived": "Neue Nachricht von {name}",
+      "picture": "Bild {position} von {count}"
+    },
+    "reactions": {
+      "given": "Reaktionen",
+      "choose": "Reaktion wählen",
+      "count": "{name}: {count, plural, one {# Reaktion} other {# Reaktionen}}",
+      "name": {
+        "thumbs_up": "Daumen hoch",
+        "heart": "Herz",
+        "laugh": "Lachen",
+        "wow": "Staunen",
+        "sad": "Traurig",
+        "fire": "Feuer"
+      }
     },
     "thread": {
       "title": "Thread",
@@ -5253,7 +5278,14 @@
       "message_parent_answer": "Auf eine Antwort im Thread lässt sich nicht weiter antworten.",
       "message_parent_deleted": "Diese Nachricht wurde gelöscht. Ihr Thread nimmt keine Antworten mehr.",
       "switched_off": "In den Kanälen kann gerade niemand schreiben. Versuch es später noch einmal.",
-      "no_access": "Hier darfst du nicht schreiben."
+      "no_access": "Hier darfst du nicht schreiben.",
+      "message_deleted": "Diese Nachricht wurde gelöscht. Reagieren geht nicht mehr.",
+      "reaction_unknown": "Wähl eine der sechs Reaktionen.",
+      "message_images_too_many": "Zu viele Bilder. Höchstens {max}.",
+      "message_images_unknown": "Ein Bild fehlt oder ist noch nicht geprüft. Füge es noch einmal hinzu.",
+      "upload_wrong_type": "Nur JPG, PNG oder WebP.",
+      "upload_too_large": "Das Bild ist zu gross. Höchstens {size}.",
+      "upload_rejected": "Dieses Bild liess sich nicht prüfen. Versuch ein anderes."
     },
     "editNote": "Kanäle legst du im Studio unter «Community» an. Auf der Seite stehen sie unter dem Reiter «Kanäle».",
     "editAction": "Kanäle im Studio öffnen"

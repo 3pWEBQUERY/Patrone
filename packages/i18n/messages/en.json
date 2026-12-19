@@ -5137,7 +5137,7 @@
     "title": "Notifications",
     "markAll": "Mark all as read",
     "empty": "Nothing new yet.",
-    "emptyHint": "Answers in topics you follow, mentions, new posts and messages from pages show up here.",
+    "emptyHint": "Answers in topics you follow, mentions, answers in threads you wrote in, new posts and messages from pages show up here.",
     "error": "The notifications could not be loaded.",
     "retry": "Try again",
     "unread": "New",
@@ -5150,7 +5150,10 @@
     "someone": "Someone",
     "newPost": "New post: “{title}”",
     "broadcast": "{page} sent you a message",
-    "inboxAnswer": "{page} answered you in the inbox"
+    "inboxAnswer": "{page} answered you in the inbox",
+    "channelMentionYou": "{author} mentioned you in #{channel}",
+    "channelMentionTeam": "{author} mentioned {page} in #{channel}",
+    "channelReply": "New answers in a thread in #{channel}"
   },
   "channels": {
     "list": "Channels",
@@ -5187,7 +5190,13 @@
       "label": "Message to {name}",
       "threadLabel": "Answer in the thread",
       "send": "Send",
-      "count": "{length} of {max} characters"
+      "count": "{length} of {max} characters",
+      "mentionHint": "Type «@» to mention someone.",
+      "addPicture": "Add picture",
+      "picturesHint": "Up to {max} pictures as JPG, PNG or WebP, each at most {size}.",
+      "removePicture": "Remove {name}",
+      "checking": "Checking {name} …",
+      "waitPictures": "Wait until the pictures are checked."
     },
     "message": {
       "creator": "Creator",
@@ -5197,6 +5206,8 @@
       "reply": "Answer",
       "replyLabel": "Answer the message by {name} in its thread",
       "replies": "{count, plural, one {# answer} other {# answers}}",
+      "react": "React",
+      "reactLabel": "React to the message from {name}",
       "edit": "Edit",
       "editLabel": "Edit your message",
       "editField": "Edit message",
@@ -5208,7 +5219,21 @@
       "deleteText": "The message disappears for everyone. Answers in its thread stay.",
       "deleteConfirm": "Delete message",
       "deleted": "Message deleted.",
-      "arrived": "New message by {name}"
+      "arrived": "New message by {name}",
+      "picture": "Picture {position} of {count}"
+    },
+    "reactions": {
+      "given": "Reactions",
+      "choose": "Choose a reaction",
+      "count": "{name}: {count, plural, one {# reaction} other {# reactions}}",
+      "name": {
+        "thumbs_up": "Thumbs up",
+        "heart": "Heart",
+        "laugh": "Laugh",
+        "wow": "Wow",
+        "sad": "Sad",
+        "fire": "Fire"
+      }
     },
     "thread": {
       "title": "Thread",
@@ -5253,7 +5278,14 @@
       "message_parent_answer": "An answer in a thread cannot be answered further.",
       "message_parent_deleted": "This message was deleted. Its thread takes no more answers.",
       "switched_off": "Nobody can write in the channels right now. Try again later.",
-      "no_access": "You may not write here."
+      "no_access": "You may not write here.",
+      "message_deleted": "This message was deleted. You can no longer react to it.",
+      "reaction_unknown": "Choose one of the six reactions.",
+      "message_images_too_many": "Too many pictures. At most {max}.",
+      "message_images_unknown": "A picture is missing or not checked yet. Add it again.",
+      "upload_wrong_type": "Only JPG, PNG or WebP.",
+      "upload_too_large": "The picture is too large. At most {size}.",
+      "upload_rejected": "This picture could not be checked. Try another one."
     },
     "editNote": "You add channels in the studio under “Community”. On the page they are under the tab “Channels”.",
     "editAction": "Open the channels in the studio"

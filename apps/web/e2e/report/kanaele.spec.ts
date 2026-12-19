@@ -4,12 +4,14 @@ import { makeFan } from '../support/fans';
 import { personOn } from '../support/inbox';
 import { membershipScene } from '../support/memberships';
 import { newPerson } from '../support/staff';
-import { photoFolder } from './prototypes';
+import { photoFolder, repo } from './prototypes';
 
 /**
  * Photos for docs/berichte/31-studio.md, part 7a (F-98): the studio's tab
  * «Kanäle» with a thread open, the tab «Kanäle» on the page for a member,
- * and a channel locked for them, at 390 and 1440 px. There is no image of
+ * and a channel locked for them, at 390 and 1440 px; part 7b adds the
+ * reactions, a mention in bold, the suggestions after «@» and a message with
+ * pictures, one more waiting in the composer. There is no image of
  * the channels; the forum's look is the model. Run with
  * `pnpm --filter @aera/web report:photos kanaele`.
  */
@@ -90,7 +92,11 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
     return ((await response.json()) as { id: string }).id;
   };
   const fanHeaders = { 'x-csrf-token': fan.csrfToken, origin: WEB_ORIGIN };
-  await write(page, team, 'Willkommen in den Kanälen! Hier geht es schneller als im Forum.');
+  const welcome = await write(
+    page,
+    team,
+    'Willkommen in den Kanälen! Hier geht es schneller als im Forum.',
+  );
   const question = await write(
     fan.page,
     fanHeaders,
@@ -99,6 +105,43 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
   await write(page, team, 'Wir sind dran. Mehr dazu Ende Januar.', question);
   await write(fan.page, fanHeaders, 'Super, danke!', question);
   await write(fan.page, fanHeaders, 'Ich bringe dann meine Schwester mit.');
+  // A mention (part 7b): the team names Ruth with «@».
+  const suggested = await page.request.get(
+    `/v1/creators/${id}/channels/${channels.Allgemein}/mentions?q=Ruth`,
+  );
+  expect(suggested.status(), 'mentions').toBe(200);
+  const ruth = (
+    (await suggested.json()) as { people: { handle: string; name: string }[] }
+  ).people.find((person) => person.name === 'Ruth');
+  expect(ruth, 'Ruth suggested').toBeDefined();
+  const mentioned = await page.request.post(
+    `/v1/creators/${id}/channels/${channels.Allgemein}/messages`,
+    {
+      headers: team,
+      data: {
+        body: '@Ruth Schön! Für Begleitungen gibt es Tickets im Shop.',
+        mentions: [ruth?.handle],
+      },
+    },
+  );
+  expect(mentioned.status(), 'mention').toBe(201);
+  // Reactions (part 7b): the fan's on the welcome, the team's on the question.
+  const react = async (
+    who: typeof page,
+    headers: Record<string, string>,
+    messageId: string,
+    reaction: string,
+  ) => {
+    const response = await who.request.put(
+      `/v1/creators/${id}/channels/${channels.Allgemein}/messages/${messageId}/reactions/${reaction}`,
+      { headers },
+    );
+    expect(response.status(), `reaction ${reaction}`).toBe(200);
+  };
+  await react(fan.page, fanHeaders, welcome, 'heart');
+  await react(fan.page, fanHeaders, welcome, 'fire');
+  await react(page, team, welcome, 'heart');
+  await react(page, team, question, 'thumbs_up');
 
   // The studio: «Community › Kanäle» with the thread open.
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -120,14 +163,66 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
     caret: 'initial',
   });
 
+  // The suggestions after «@» in the studio's composer.
+  await page
+    .getByRole('region', { name: 'Thread' })
+    .getByRole('button', { name: 'Thread schliessen' })
+    .click();
+  const field = page.getByRole('textbox', { name: 'Nachricht an Allgemein', exact: true });
+  await field.click();
+  await field.pressSequentially('Danke @Ru');
+  await expect(
+    page.locator('[data-forum-mentions]').getByRole('option', { name: 'Ruth' }),
+  ).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}kanaele-erwaehnen-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+
   // The page: the member in «Allgemein», then the locked channel.
   await fan.page.emulateMedia({ reducedMotion: 'reduce' });
   await fan.page.goto(`${pageOrigin(creator.address)}/kanaele`);
   await fan.page.locator('[data-channel="Allgemein"]').click();
   await expect(fan.page.getByText('Ich bringe dann meine Schwester mit.')).toBeVisible();
+  // The six to choose from, open on the fan's last message.
+  await fan.page
+    .locator('[data-channel-log] li', { hasText: 'Schwester' })
+    .getByRole('button', { name: 'Auf die Nachricht von Ruth reagieren' })
+    .click();
+  await expect(fan.page.getByRole('group', { name: 'Reaktion wählen' })).toBeVisible();
   await fan.page.waitForTimeout(400);
   await fan.page.screenshot({
     path: `${out}kanaele-fan-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+  // Pictures (part 7b): two sent with a few words, a third waits in the composer.
+  await fan.page.keyboard.press('Escape');
+  const example = (name: string) => `${repo}apps/web/public/beispiele/${name}.jpg`;
+  const files = fan.page.locator('[data-channel-picture]');
+  const uploads = fan.page.locator('[data-channel-uploads] li');
+  await files.setInputFiles([example('mira-vale'), example('zimmerlautstaerke')]);
+  await expect(uploads).toHaveCount(2);
+  await expect(uploads.filter({ hasText: 'wird geprüft' })).toHaveCount(0, { timeout: 60_000 });
+  const own = fan.page.getByRole('textbox', { name: 'Nachricht an Allgemein', exact: true });
+  await own.fill('Zwei Bilder vom Soundcheck gestern.');
+  await own.press('Enter');
+  const sent = fan.page.locator('[data-channel-log] li', { hasText: 'Soundcheck' });
+  await expect(sent.locator('[data-message-pictures] img')).toHaveCount(2);
+  for (const picture of await sent.locator('[data-message-pictures] img').all()) {
+    await expect(picture).toHaveJSProperty('complete', true);
+  }
+  await files.setInputFiles([example('yuna-park')]);
+  await expect(uploads.filter({ hasText: 'wird geprüft' })).toHaveCount(0, { timeout: 60_000 });
+  await fan.page.waitForTimeout(400);
+  await fan.page.screenshot({
+    path: `${out}kanaele-bilder-${width}-aera.jpg`,
     type: 'jpeg',
     quality: 80,
     fullPage: true,

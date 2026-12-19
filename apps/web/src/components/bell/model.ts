@@ -1,6 +1,7 @@
 import { TAB_PATHS, postPath } from '@aera/domain';
 import type { Locale } from '@aera/i18n/locale';
 import { localizedHref } from '../../i18n/paths';
+import { channelAnchor } from '../channels/model';
 import { topicAnchor } from '../forum/model';
 import { fanInboxHref, pageMessagesHref } from '../inbox/model';
 import { pageUrl } from '../page/host';
@@ -18,7 +19,14 @@ export const BELL_EVERY_MS = 60_000;
 /** The count shows at most this; more reads «99+». */
 export const BELL_COUNT_MAX = 99;
 
-export type BellKind = 'forum_reply' | 'forum_mention' | 'new_post' | 'broadcast' | 'inbox_answer';
+export type BellKind =
+  | 'forum_reply'
+  | 'forum_mention'
+  | 'new_post'
+  | 'broadcast'
+  | 'inbox_answer'
+  | 'channel_mention'
+  | 'channel_reply';
 
 export interface BellItem {
   readonly id: string;
@@ -36,6 +44,9 @@ export interface BellItem {
     readonly replyId: string | null;
   } | null;
   readonly post: { readonly id: string; readonly title: string } | null;
+  /** For channels (F-98): the channel, and the thread to open; null for the channel itself. */
+  readonly channel: { readonly id: string; readonly name: string } | null;
+  readonly threadId: string | null;
 }
 
 export interface BellView {
@@ -54,7 +65,7 @@ export function badgeText(unread: number): string | null {
   return unread > BELL_COUNT_MAX ? `${BELL_COUNT_MAX}+` : String(unread);
 }
 
-/** Where a row leads: the topic, the post, or the inbox on Aera. */
+/** Where a row leads: the topic, the post, the channel or its thread, or the inbox on Aera. */
 export function bellHref(item: BellItem, platform: Platform, locale: Locale): string {
   const page = pageUrl(item.page.address, platform);
   switch (item.kind) {
@@ -72,6 +83,12 @@ export function bellHref(item: BellItem, platform: Platform, locale: Locale): st
         .href;
     case 'inbox_answer':
       return new URL(localizedHref(fanInboxHref(item.creatorId), locale), platform.webOrigin).href;
+    case 'channel_mention':
+    case 'channel_reply':
+      return item.channel === null
+        ? new URL(TAB_PATHS.channels, page).href
+        : new URL(`${TAB_PATHS.channels}#${channelAnchor(item.channel.id, item.threadId)}`, page)
+            .href;
   }
 }
 

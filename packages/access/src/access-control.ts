@@ -407,6 +407,19 @@ export interface AccessControl {
     limit: number,
   ): Promise<readonly Mentionable[]>;
   /**
+   * Whom the viewer may mention with «@» in the page's channels (F-98, as
+   * forumMentionables): members and followers of the page, holding one of
+   * its tiers now, and whoever wrote in its channels as a fan. The same
+   * people are left out. Whether the viewer may write in the channel,
+   * channelRights answers.
+   */
+  channelMentionables(
+    viewer: Viewer,
+    creatorId: string,
+    match: { readonly prefix: string } | { readonly ids: readonly string[] },
+    limit: number,
+  ): Promise<readonly Mentionable[]>;
+  /**
    * The page a browser source for stream alerts follows (section 25, F-74
    * points 1 and 8): the one whose link in use has this token hash, while
    * the page is not locked (A-4) and its area «Stream» is on; with the
@@ -825,6 +838,25 @@ export function createAccessControl({
   }
 
   /** Whether the viewer is platform staff who may review content (A-3). */
+  /** Whom the viewer may mention with «@» in the page's forum or channels. */
+  async function mentionablesIn(
+    place: 'forum' | 'channels',
+    viewer: Viewer,
+    creatorId: string,
+    match: { readonly prefix: string } | { readonly ids: readonly string[] },
+    limit: number,
+  ): Promise<readonly Mentionable[]> {
+    if (viewer.kind !== 'user' || !isUuid(viewer.userId) || !isUuid(creatorId)) return [];
+    return db.mentionables.find({
+      creatorId,
+      place,
+      now: now(),
+      without: [viewer.userId, ...(await teamIdsOf(db.forCreator(creatorId)))],
+      match,
+      limit,
+    });
+  }
+
   async function isModerator(viewer: Viewer): Promise<boolean> {
     if (viewer.kind !== 'user' || !isUuid(viewer.userId)) return false;
     const user = await db.accounts.findUser(viewer.userId);
@@ -1362,14 +1394,11 @@ export function createAccessControl({
     },
 
     async forumMentionables(viewer, creatorId, match, limit) {
-      if (viewer.kind !== 'user' || !isUuid(viewer.userId) || !isUuid(creatorId)) return [];
-      return db.mentionables.find({
-        creatorId,
-        now: now(),
-        without: [viewer.userId, ...(await teamIdsOf(db.forCreator(creatorId)))],
-        match,
-        limit,
-      });
+      return mentionablesIn('forum', viewer, creatorId, match, limit);
+    },
+
+    async channelMentionables(viewer, creatorId, match, limit) {
+      return mentionablesIn('channels', viewer, creatorId, match, limit);
     },
 
     async streamAlertSource(tokenHash) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHANNEL_DESCRIPTION_MAX_LENGTH,
+  CHANNEL_REACTIONS,
   CHANNEL_NAME_MAX_LENGTH,
   channelAccessProblem,
   channelDescriptionProblem,
@@ -8,11 +9,16 @@ import {
   channelNameProblem,
   hasNews,
   isChannelLocked,
+  isChannelReaction,
   MESSAGE_MAX_LENGTH,
+  MESSAGE_IMAGES_MAX,
+  messageImagesProblem,
   messageProblem,
   normalizeChannelName,
   normalizeMessage,
   OPEN_CHANNEL,
+  REACTION_EMOJI,
+  reactionCounts,
   showsDeleted,
   type ChannelAccess,
 } from './chat';
@@ -114,6 +120,17 @@ describe('messages (C-2, F-98)', () => {
     expect(messageProblem('x'.repeat(MESSAGE_MAX_LENGTH + 1))).toBe('too_long');
   });
 
+  it('takes a message of pictures alone, up to four of them (F-98)', () => {
+    expect(messageProblem('', 1)).toBeNull();
+    expect(messageProblem(' \n ', MESSAGE_IMAGES_MAX)).toBeNull();
+    expect(messageProblem('', 0)).toBe('empty');
+    expect(messageProblem('x'.repeat(MESSAGE_MAX_LENGTH + 1), 2)).toBe('too_long');
+    expect(MESSAGE_IMAGES_MAX).toBe(4);
+    expect(messageImagesProblem(0)).toBeNull();
+    expect(messageImagesProblem(MESSAGE_IMAGES_MAX)).toBeNull();
+    expect(messageImagesProblem(MESSAGE_IMAGES_MAX + 1)).toBe('too_many');
+  });
+
   it('shows a deleted message only where its thread has answers', () => {
     expect(showsDeleted({ replyCount: 0 })).toBe(false);
     expect(showsDeleted({ replyCount: 2 })).toBe(true);
@@ -127,5 +144,30 @@ describe('messages (C-2, F-98)', () => {
     expect(hasNews(at, at)).toBe(false);
     expect(hasNews(later, at)).toBe(true);
     expect(hasNews(at, later)).toBe(false);
+  });
+});
+
+describe('reactions (C-2, F-98 point 3)', () => {
+  it('knows the six reactions, each with its emoji', () => {
+    expect(CHANNEL_REACTIONS).toEqual(['thumbs_up', 'heart', 'laugh', 'wow', 'sad', 'fire']);
+    expect(CHANNEL_REACTIONS.map((reaction) => REACTION_EMOJI[reaction]).join('')).toBe(
+      '👍❤️😂😮😢🔥',
+    );
+    expect(isChannelReaction('fire')).toBe(true);
+    expect(isChannelReaction('🔥')).toBe(false);
+    expect(isChannelReaction('thumbs_down')).toBe(false);
+  });
+
+  it('shows the reactions a message got, in the fixed order, with one’s own', () => {
+    const counts = new Map([
+      ['fire', 2],
+      ['thumbs_up', 3],
+      ['sad', 0],
+    ] as const);
+    expect(reactionCounts(counts, new Set(['fire'] as const))).toEqual([
+      { reaction: 'thumbs_up', count: 3, mine: false },
+      { reaction: 'fire', count: 2, mine: true },
+    ]);
+    expect(reactionCounts(new Map(), new Set())).toEqual([]);
   });
 });

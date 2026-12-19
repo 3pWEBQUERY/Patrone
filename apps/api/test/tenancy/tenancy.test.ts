@@ -81,13 +81,16 @@ describe('tenant matrix (criterion 15)', () => {
     // F-05 added A's question with its answer (and its id); F-48 A's short link; F-92 A's promo code;
     // F-94 A's forum; F-95 its label, rule and a member's report to the team.
     // F-96 two rows of the bell at A.
-    expect(world.markers).toHaveLength(123);
+    expect(world.markers).toHaveLength(125);
     expect(await client.shortLink.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.faqEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.collectionPost.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.postTag.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
-    expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(6);
+    expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(7);
+    expect(await client.chatMessageMedia.count({ where: { creatorId: world.a.creatorId } })).toBe(
+      1,
+    );
     expect(await client.forumTopic.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.forumReport.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.playbackPosition.count({ where: { creatorId: world.a.creatorId } })).toBe(
@@ -192,6 +195,7 @@ describe('tenant matrix (criterion 15)', () => {
       select: { status: true, deletedAt: true },
     });
     expect(files).toEqual([
+      { status: 'ready', deletedAt: null },
       { status: 'ready', deletedAt: null },
       { status: 'ready', deletedAt: null },
       { status: 'ready', deletedAt: null },

@@ -692,6 +692,44 @@ function channelProbes(): Readonly<Record<string, MatrixEntry>> {
           })),
         ),
     },
+    ...Object.fromEntries(
+      (['PUT', 'DELETE'] as const).map((method) => [
+        `${method} /v1/creators/:creatorId/channels/:channelId/messages/:messageId/reactions/:reaction`,
+        {
+          tenancy: 'creator',
+          auth: 'signed_in',
+          // A reaction on A's message or on the answer in its thread (F-98 point 3).
+          probes: (world: World) =>
+            both(world).flatMap((creatorId) =>
+              [world.a.channelMessageId, world.a.channelReplyId].map((id) => ({
+                method,
+                url: `${messages(world, creatorId)}/${id}/reactions/heart`,
+              })),
+            ),
+        } satisfies MatrixEntry,
+      ]),
+    ),
+    'POST /v1/creators/:creatorId/channels/:channelId/media': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // A picture for A's channel, where outsiders may write nothing (F-98).
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/channels/${world.a.channelId}/media`,
+          payload: { fileName: 'bild.jpg', contentType: 'image/jpeg', byteSize: 1000 },
+        })),
+    },
+    'POST /v1/creators/:creatorId/channels/:channelId/media/:mediaId/complete': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // The picture of A's fan, named by someone else.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/channels/${world.a.channelId}/media/${world.a.channelPictureId}/complete`,
+        })),
+    },
     'PUT /v1/creators/:creatorId/channels/:channelId/read': {
       tenancy: 'creator',
       auth: 'signed_in',
@@ -745,6 +783,26 @@ function channelProbes(): Readonly<Record<string, MatrixEntry>> {
         both(world).map((creatorId) => ({
           method,
           url: `${messages(world, creatorId)}/${world.a.channelMessageId}/thread`,
+        })),
+    };
+    // Whom to mention in A's channel (F-98): only for whoever may write there,
+    // and never A's members to anyone else, also from B's address.
+    entries[`${method} /v1/creators/:creatorId/channels/:channelId/mentions`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).flatMap((creatorId) => [
+          { method, url: `${base(world, creatorId)}/channels/${world.a.channelId}/mentions?q=` },
+          { method, url: `${base(world, creatorId)}/channels/${world.a.channelId}/mentions?q=a` },
+        ]),
+    };
+    entries[`${method} /v1/creators/:creatorId/channels/:channelId/media/:mediaId`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/channels/${world.a.channelId}/media/${world.a.channelPictureId}`,
         })),
     };
     entries[`${method} /v1/creators/:creatorId/channels/live`] = {
