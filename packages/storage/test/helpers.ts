@@ -3,6 +3,7 @@ import { uploadOriginsFor } from '../src/setup.js';
 import { createStorage, type Storage, type StorageOptions } from '../src/storage.js';
 
 export const WEB_ORIGIN = 'http://aera.localhost:3000';
+export const PLATFORM_DOMAIN = 'aera.localhost';
 
 export function storageOptions(bucket = 'aera-test-storage'): StorageOptions {
   const env = process.env;
@@ -25,7 +26,7 @@ export function storageOptions(bucket = 'aera-test-storage'): StorageOptions {
 /** A bucket of its own for these tests, so nothing touches the development bucket. */
 export async function testStorage(): Promise<Storage> {
   const storage = createStorage(storageOptions());
-  await storage.prepareBucket({ uploadOrigins: uploadOriginsFor(WEB_ORIGIN) });
+  await storage.prepareBucket({ uploadOrigins: uploadOriginsFor(WEB_ORIGIN, PLATFORM_DOMAIN) });
   return storage;
 }
 
