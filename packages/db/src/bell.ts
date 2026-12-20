@@ -498,7 +498,7 @@ const ROW = {
       id: true,
       userId: true,
       author: { select: { displayName: true } },
-      message: { select: { asCreator: true, removedAt: true } },
+      message: { select: { asCreator: true, removedAt: true, lockedAt: true } },
     },
   },
   mention: {
@@ -561,7 +561,9 @@ export function createBell(client: PrismaClient): Bell {
                   replyId: null,
                   authorName: row.channelMention.author.displayName,
                   asCreator: row.channelMention.message.asCreator,
-                  sourceGone: row.channelMention.message.removedAt !== null,
+                  sourceGone:
+                    row.channelMention.message.removedAt !== null ||
+                    row.channelMention.message.lockedAt !== null,
                 }
               : row.mention === null
                 ? null

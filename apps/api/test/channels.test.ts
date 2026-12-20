@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { WebSocket } from 'ws';
+import { Secret, TOTP } from 'otpauth';
 import {
   blockFan,
   createPrismaClient,
@@ -197,6 +198,19 @@ async function fan(name?: string): Promise<{ who: Identity; userId: string }> {
   const user = await client.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
   if (name !== undefined) await ok(who, 'PUT', '/v1/me/profile', { displayName: name });
   return { who, userId: user.id };
+}
+
+/** Platform staff with a second factor, as the admin area asks. */
+async function platformModerator(): Promise<Identity> {
+  const email = `${unique('moderator')}@example.test`;
+  await client.user.create({ data: { email, platformRole: 'moderator' } });
+  const who = await signIn(test, email, { remoteAddress: nextAddress() });
+  const setup = await ok<{ secret: string }>(who, 'POST', '/v1/auth/totp');
+  const code = new TOTP({ secret: Secret.fromBase32(setup.secret) }).generate({
+    timestamp: clock.getTime(),
+  });
+  await ok(who, 'POST', '/v1/auth/totp/confirm', { code });
+  return who;
 }
 
 async function follower(page: Page, name = unique('Fan').slice(0, 30)) {
@@ -1601,6 +1615,29 @@ describe('the channels at once (F-98 point 1)', () => {
     signedOut.socket.close();
   });
 
+  it('tells of a message the moderation of Aera locks or unlocks (F-98 point 4)', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public' });
+    const lina = await follower(page, 'Lina');
+    const message = await write(lina.who, page, open.id, 'Rechtswidrig');
+    await ok(page.who, 'GET', messages(page, open.id));
+    const noah = await follower(page, 'Noah');
+    await ok(noah.who, 'POST', `${messages(page, open.id)}/${message.id}/report`, {
+      ground: 'illegal',
+      description: 'Strafbar.',
+    });
+    const moderator = await platformModerator();
+    const listener = await follow(lina.who, `${page.base}/channels/live`);
+    await expect.poll(() => listener.heard).toEqual([ready]);
+    const heard = { type: 'message', channelId: open.id, messageId: message.id, parentId: null };
+    const target = { type: 'channel_message', creatorId: page.creatorId, id: message.id };
+    await ok(moderator, 'POST', '/v1/admin/locks', { target, reason: 'Strafbar.' });
+    await expect.poll(() => listener.heard).toEqual([ready, heard]);
+    await ok(moderator, 'POST', '/v1/admin/unlocks', { target, reason: 'Doch erlaubt.' });
+    await expect.poll(() => listener.heard).toEqual([ready, heard, heard]);
+    listener.socket.close();
+  });
+
   it('tells of a reaction given or taken back, not of one that changed nothing', async () => {
     const page = await creator();
     const open = await channel(page, { read: 'public' });
@@ -1680,5 +1717,510 @@ describe('the channels at once (F-98 point 1)', () => {
     expect(decodeChannelChanged('kein json')).toBeNull();
     expect(decodeChannelChanged(JSON.stringify({ ...event, parentId: 'kein-uuid' }))).toBeNull();
     expect(CHANNEL_EVENTS_CHANNEL).toBe('aera:channels:changed');
+  });
+});
+
+describe('moderation in channels (F-98 point 4, as in the forum)', () => {
+  const media = (page: Page, channelId: string) => `${page.base}/channels/${channelId}/media`;
+  const upload = { fileName: 'bild.jpg', contentType: 'image/jpeg', byteSize: 2048 };
+  const file = (page: Page, mediaId: string) => `${page.base}/media/${mediaId}/files/w480`;
+
+  /** Uploads a picture and lets it pass the worker's check, as the worker would. */
+  async function picture(who: Identity, page: Page, channelId: string): Promise<string> {
+    const started = await ok<{ media: { id: string } }>(
+      who,
+      'POST',
+      media(page, channelId),
+      upload,
+    );
+    const id = started.media.id;
+    await client.media.update({ where: { id }, data: { status: 'processing' } });
+    await client.media.update({
+      where: { id },
+      data: {
+        status: 'ready',
+        contentType: 'image/jpeg',
+        width: 800,
+        height: 600,
+        processedAt: clock,
+        variants: [{ name: 'w480', contentType: 'image/webp', byteSize: 512 }],
+      },
+    });
+    return id;
+  }
+
+  const reportUrl = (page: Page, channelId: string, messageId: string) =>
+    `${messages(page, channelId)}/${messageId}/report`;
+  const queueUrl = (page: Page) => `${page.base}/studio/channels/reports`;
+  const summaryUrl = (page: Page) => `${page.base}/studio/channels/moderation`;
+  const rules = { ground: 'rules', description: 'Beleidigt andere.' };
+
+  interface Queue {
+    reports: {
+      id: string;
+      target: {
+        channelId: string;
+        channelName: string;
+        messageId: string;
+        parentId: string | null;
+        excerpt: string | null;
+        pictures: number;
+        authorName: string | null;
+        removed: boolean;
+      };
+      description: string;
+      createdAt: string;
+    }[];
+    total: number;
+  }
+
+  const removedMails = (email: string) =>
+    test.emails.sent.filter((job) => job.kind === 'channel_removed' && job.to === email);
+  const emailOf = async (userId: string) =>
+    (await client.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true } })).email;
+
+  it('shows who may report and who may remove', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah');
+    const own = await write(lina.who, page, open.id, 'Hallo');
+    const one = (who: Identity) =>
+      ok<Message & { canReport: boolean; canRemove: boolean }>(
+        who,
+        'GET',
+        `${messages(page, open.id)}/${own.id}`,
+      );
+    expect(await one(lina.who)).toMatchObject({ canReport: false, canRemove: false });
+    expect(await one(noah.who)).toMatchObject({ canReport: true, canRemove: false });
+    expect(await one(page.who)).toMatchObject({ canReport: false, canRemove: true });
+    expect(await one(ANONYMOUS)).toMatchObject({ canReport: false, canRemove: false });
+  });
+
+  it('reports a message to the team once while open, never one’s own, never by the team', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public' }, 'Plauderecke');
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah');
+    const sara = await follower(page, 'Sara');
+    const head = await write(lina.who, page, open.id, 'Etwas Gemeines');
+    tick();
+    const answer = await write(lina.who, page, open.id, 'Noch etwas', head.id);
+    await ok(noah.who, 'POST', reportUrl(page, open.id, head.id), rules);
+    await refused(
+      noah.who,
+      'POST',
+      reportUrl(page, open.id, head.id),
+      rules,
+      409,
+      'already_reported',
+    );
+    await ok(sara.who, 'POST', reportUrl(page, open.id, answer.id), {
+      ground: 'rules',
+      description: '  Spam  ',
+    });
+    await refused(
+      lina.who,
+      'POST',
+      reportUrl(page, open.id, head.id),
+      rules,
+      403,
+      'channel_report_not_allowed',
+    );
+    await refused(
+      page.who,
+      'POST',
+      reportUrl(page, open.id, head.id),
+      rules,
+      403,
+      'channel_report_not_allowed',
+    );
+    await refused(
+      ANONYMOUS,
+      'POST',
+      reportUrl(page, open.id, head.id),
+      rules,
+      401,
+      'unauthenticated',
+    );
+    await refused(
+      noah.who,
+      'POST',
+      reportUrl(page, open.id, answer.id),
+      { ground: 'rules', description: '' },
+      422,
+      'description_missing',
+    );
+    // The team sees what was reported, oldest first; never who reported it.
+    const queue = await ok<Queue>(page.who, 'GET', queueUrl(page));
+    expect(queue.total).toBe(2);
+    expect(queue.reports).toMatchObject([
+      {
+        target: {
+          channelId: open.id,
+          channelName: 'Plauderecke',
+          messageId: head.id,
+          parentId: null,
+          excerpt: 'Etwas Gemeines',
+          pictures: 0,
+          authorName: 'Lina',
+          removed: false,
+        },
+        description: 'Beleidigt andere.',
+      },
+      { target: { messageId: answer.id, parentId: head.id }, description: 'Spam' },
+    ]);
+    expect(JSON.stringify(queue)).not.toContain(noah.userId);
+    expect(await ok(page.who, 'GET', summaryUrl(page))).toEqual({
+      openReports: 2,
+      restrained: 0,
+      filter: false,
+      words: [],
+    });
+    // Only the team sees the queue.
+    await refused(noah.who, 'GET', queueUrl(page), undefined, 404, 'not_found');
+    await refused(noah.who, 'GET', summaryUrl(page), undefined, 404, 'not_found');
+    // Another page's team does not see them either.
+    const other = await creator();
+    expect((await ok<Queue>(other.who, 'GET', queueUrl(other))).total).toBe(0);
+    await refused(other.who, 'GET', queueUrl(page), undefined, 404, 'not_found');
+  });
+
+  it('reports only what the person may read and what is still there', async () => {
+    const page = await creator();
+    const locked = await channel(page, { read: 'members' }, 'Mitglieder');
+    const writer = await member(page, 'Mara');
+    const outsider = await follower(page);
+    const message = await write(writer.who, page, locked.id, 'Nur für Mitglieder');
+    await refused(
+      outsider.who,
+      'POST',
+      reportUrl(page, locked.id, message.id),
+      rules,
+      403,
+      'no_access',
+    );
+    const reader = await member(page, 'Noah');
+    await ok(writer.who, 'DELETE', `${messages(page, locked.id)}/${message.id}`);
+    await refused(
+      reader.who,
+      'POST',
+      reportUrl(page, locked.id, message.id),
+      rules,
+      404,
+      'not_found',
+    );
+  });
+
+  it('dismisses the reports on a message: it stays, and may be reported anew', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah');
+    const sara = await follower(page, 'Sara');
+    const message = await write(lina.who, page, open.id, 'Harmlos');
+    await ok(noah.who, 'POST', reportUrl(page, open.id, message.id), rules);
+    await ok(sara.who, 'POST', reportUrl(page, open.id, message.id), rules);
+    const queue = await ok<Queue>(page.who, 'GET', queueUrl(page));
+    const first = queue.reports[0];
+    if (first === undefined) throw new Error('no report');
+    await refused(
+      noah.who,
+      'POST',
+      `${queueUrl(page)}/${first.id}/dismiss`,
+      undefined,
+      404,
+      'not_found',
+    );
+    expect(await ok(page.who, 'POST', `${queueUrl(page)}/${first.id}/dismiss`)).toEqual({
+      closed: 2,
+    });
+    expect((await ok<Queue>(page.who, 'GET', queueUrl(page))).total).toBe(0);
+    await refused(
+      page.who,
+      'POST',
+      `${queueUrl(page)}/${first.id}/dismiss`,
+      undefined,
+      404,
+      'not_found',
+    );
+    expect(
+      (await ok<Message>(noah.who, 'GET', `${messages(page, open.id)}/${message.id}`)).body,
+    ).toBe('Harmlos');
+    await ok(noah.who, 'POST', reportUrl(page, open.id, message.id), rules);
+    expect(removedMails(await emailOf(lina.userId))).toEqual([]);
+  });
+
+  it('removes a reported message with a reason told to its author, pictures and all', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public' }, 'Allgemein');
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah');
+    const sara = await follower(page, 'Sara');
+    const shown = await picture(lina.who, page, open.id);
+    const message = await ok<Message>(lina.who, 'POST', messages(page, open.id), {
+      body: 'Gemeiner Text',
+      mediaIds: [shown],
+    });
+    await ok(noah.who, 'POST', reportUrl(page, open.id, message.id), rules);
+    await ok(sara.who, 'POST', reportUrl(page, open.id, message.id), rules);
+    const [report] = (await ok<Queue>(page.who, 'GET', queueUrl(page))).reports;
+    if (report === undefined) throw new Error('no report');
+    expect(report.target.pictures).toBe(1);
+    await refused(
+      page.who,
+      'POST',
+      `${queueUrl(page)}/${report.id}/remove`,
+      { reason: '   ' },
+      422,
+      'reason_missing',
+    );
+    test.mediaJobs.queued.length = 0;
+    expect(
+      await ok(page.who, 'POST', `${queueUrl(page)}/${report.id}/remove`, {
+        reason: 'Beleidigungen sind hier nicht erlaubt.',
+      }),
+    ).toEqual({ closed: 2 });
+    expect(test.mediaJobs.queued).toEqual([
+      { kind: 'relocate', creatorId: page.creatorId, mediaId: shown },
+    ]);
+    // Gone for everyone, its words and pictures with it.
+    expect(
+      (await ok<{ messages: Message[] }>(noah.who, 'GET', messages(page, open.id))).messages,
+    ).toEqual([]);
+    const row = await client.chatMessage.findUniqueOrThrow({ where: { id: message.id } });
+    expect(row).toMatchObject({ body: null, removedAt: clock });
+    expect((await send(lina.who, 'GET', file(page, shown))).statusCode).toBe(404);
+    const closed = await client.chatReport.findMany({
+      where: { messageId: message.id },
+      select: { status: true, decision: true, closedBy: true },
+    });
+    expect(closed).toEqual([
+      {
+        status: 'removed',
+        decision: 'Beleidigungen sind hier nicht erlaubt.',
+        closedBy: page.ownerId,
+      },
+      {
+        status: 'removed',
+        decision: 'Beleidigungen sind hier nicht erlaubt.',
+        closedBy: page.ownerId,
+      },
+    ]);
+    expect(removedMails(await emailOf(lina.userId))).toEqual([
+      expect.objectContaining({
+        pageName: 'Mara Lindqvist',
+        channelName: 'Allgemein',
+        excerpt: 'Gemeiner Text',
+        outcome: 'removed',
+        reason: 'Beleidigungen sind hier nicht erlaubt.',
+      }),
+    ]);
+    // Closed, the report is out of reach; the message gone, nothing is left to do.
+    await refused(
+      page.who,
+      'POST',
+      `${queueUrl(page)}/${report.id}/remove`,
+      { reason: 'Nochmals' },
+      404,
+      'not_found',
+    );
+  });
+
+  it('lets the team remove any message, a line where it has answers', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah');
+    const head = await write(lina.who, page, open.id, 'Kopf');
+    tick();
+    await write(noah.who, page, open.id, 'Antwort', head.id);
+    const own = await write(page.who, page, open.id, 'Vom Team');
+    const remove = (who: Identity, id: string, reason = 'Gegen die Regeln.') =>
+      send(who, 'POST', `${messages(page, open.id)}/${id}/remove`, { reason });
+    expect((await remove(noah.who, head.id)).statusCode).toBe(404);
+    expect((await remove(ANONYMOUS, head.id)).statusCode).toBe(401);
+    expect((await remove(page.who, head.id)).json()).toEqual({ closed: 0 });
+    const listed = await ok<{ messages: Message[] }>(noah.who, 'GET', messages(page, open.id));
+    expect(listed.messages.find((m) => m.id === head.id)).toMatchObject({
+      removed: true,
+      body: null,
+      replyCount: 1,
+    });
+    expect(removedMails(await emailOf(lina.userId))).toEqual([
+      expect.objectContaining({ excerpt: 'Kopf', outcome: 'removed' }),
+    ]);
+    // The team's own words under the page's name need no e-mail.
+    const before = test.emails.sent.length;
+    expect((await remove(page.who, own.id)).statusCode).toBe(200);
+    expect(test.emails.sent.length).toBe(before);
+    expect((await remove(page.who, own.id)).statusCode).toBe(404);
+    const other = await creator();
+    expect((await remove(other.who, head.id)).statusCode).toBe(404);
+  });
+
+  it('cuts a long message to an excerpt that fits the e-mail', async () => {
+    const page = await creator();
+    const open = await channel(page);
+    const lina = await follower(page, 'Lina');
+    const long = 'x'.repeat(1500);
+    const message = await write(lina.who, page, open.id, long);
+    await ok(page.who, 'POST', `${messages(page, open.id)}/${message.id}/remove`, {
+      reason: 'Zu lang.',
+    });
+    const [mail] = removedMails(await emailOf(lina.userId));
+    expect(mail).toMatchObject({ excerpt: `${'x'.repeat(199)}…` });
+  });
+
+  it('sends illegal content to the moderation of Aera, which locks it for everyone', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public' }, 'Allgemein');
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah');
+    const shown = await picture(lina.who, page, open.id);
+    const message = await ok<Message>(lina.who, 'POST', messages(page, open.id), {
+      body: 'Rechtswidrig @Noah',
+      mediaIds: [shown],
+    });
+    const lone = await write(lina.who, page, open.id, 'Ohne Antwort');
+    tick();
+    await write(noah.who, page, open.id, 'Darauf geantwortet', message.id);
+    const body = { ground: 'illegal', description: 'Das ist strafbar.' };
+    await ok(noah.who, 'POST', reportUrl(page, open.id, message.id), body);
+    await refused(
+      noah.who,
+      'POST',
+      reportUrl(page, open.id, message.id),
+      body,
+      409,
+      'already_reported',
+    );
+    await ok(noah.who, 'POST', reportUrl(page, open.id, lone.id), body);
+    // Not in the team's queue: the moderation of Aera has them.
+    expect((await ok<Queue>(page.who, 'GET', queueUrl(page))).total).toBe(0);
+    expect(
+      await client.report.findMany({
+        where: { creatorId: page.creatorId },
+        select: { targetType: true, targetId: true, reason: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        { targetType: 'channel_message', targetId: message.id, reason: 'illegal' },
+        { targetType: 'channel_message', targetId: lone.id, reason: 'illegal' },
+      ]),
+    );
+
+    const moderator = await platformModerator();
+    const reviewed = await ok<{ files: { id: string; variants: string[] }[] }>(
+      moderator,
+      'GET',
+      `/v1/admin/content/channel_message/${page.creatorId}/${message.id}`,
+    );
+    expect(reviewed).toMatchObject({
+      type: 'channel_message',
+      author: 'fan',
+      body: 'Rechtswidrig @Noah',
+      channelName: 'Allgemein',
+      parentId: null,
+      lockedAt: null,
+      files: [{ id: shown }],
+    });
+    // The moderation opens the reported picture, and nothing unreported.
+    const variant = reviewed.files[0]?.variants[0];
+    if (variant === undefined) throw new Error('no variant');
+    expect(
+      (await send(moderator, 'GET', `/v1/admin/media/${page.creatorId}/${shown}/${variant}`))
+        .statusCode,
+    ).toBe(302);
+    const kept = await write(lina.who, page, open.id, 'Bleibt');
+    await refused(
+      moderator,
+      'GET',
+      `/v1/admin/content/channel_message/${page.creatorId}/${kept.id}`,
+      undefined,
+      404,
+      'not_found',
+    );
+    expect(
+      await db.moderation.noticeOf({
+        type: 'channel_message',
+        creatorId: page.creatorId,
+        id: message.id,
+      }),
+    ).toMatchObject({ email: await emailOf(lina.userId), name: 'Rechtswidrig @Noah' });
+
+    await ok(moderator, 'POST', '/v1/admin/locks', {
+      target: { type: 'channel_message', creatorId: page.creatorId, id: message.id },
+      reason: 'Strafbarer Inhalt.',
+    });
+    await ok(moderator, 'POST', '/v1/admin/locks', {
+      target: { type: 'channel_message', creatorId: page.creatorId, id: lone.id },
+      reason: 'Strafbarer Inhalt.',
+    });
+    expect(
+      await client.report.findMany({ where: { targetId: message.id }, select: { status: true } }),
+    ).toEqual([{ status: 'locked' }]);
+    // A line for its answer, for the team too; the lone one is gone.
+    for (const who of [noah.who, page.who, lina.who]) {
+      const listed = await ok<{ messages: Message[] }>(who, 'GET', messages(page, open.id));
+      expect(listed.messages.map((m) => [m.id, m.removed, m.body, m.pictures.length])).toEqual([
+        [message.id, true, null, 0],
+        [kept.id, false, 'Bleibt', 0],
+      ]);
+    }
+    await refused(
+      noah.who,
+      'GET',
+      `${messages(page, open.id)}/${lone.id}/thread`,
+      undefined,
+      404,
+      'not_found',
+    );
+    expect((await send(lina.who, 'GET', file(page, shown))).statusCode).toBe(404);
+    expect((await send(page.who, 'GET', file(page, shown))).statusCode).toBe(404);
+    // Nobody answers, reacts, edits or reports it any more.
+    await refused(
+      noah.who,
+      'POST',
+      messages(page, open.id),
+      { body: 'Noch was', parentId: message.id },
+      409,
+      'message_parent_deleted',
+    );
+    await refused(noah.who, 'POST', reportUrl(page, open.id, message.id), rules, 404, 'not_found');
+    // The bell no longer points to it.
+    const bell = await ok<{ items: { kind: string; sourceGone?: boolean }[] }>(
+      noah.who,
+      'GET',
+      '/v1/me/bell',
+    );
+    expect(JSON.stringify(bell)).not.toContain('Rechtswidrig');
+
+    // Unlocked, it is back as it was.
+    await ok(moderator, 'POST', '/v1/admin/unlocks', {
+      target: { type: 'channel_message', creatorId: page.creatorId, id: message.id },
+      reason: 'Geprüft, doch erlaubt.',
+    });
+    expect(
+      (await ok<Message>(noah.who, 'GET', `${messages(page, open.id)}/${message.id}`)).body,
+    ).toBe('Rechtswidrig @Noah');
+    expect((await send(noah.who, 'GET', file(page, shown))).statusCode).toBe(302);
+
+    // The writer's data names the lock; the reporter's none.
+    const data = await db.privacy.personalDataOf(lina.userId);
+    if (data === null) throw new Error('no data');
+    expect(data.moderation).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'lock',
+          targetType: 'channel_message',
+          targetId: lone.id,
+        }),
+      ]),
+    );
+    expect(data.channels.messages.find((row) => row.id === lone.id)?.lockedAt).not.toBeNull();
+    const theirs = await db.privacy.personalDataOf(noah.userId);
+    expect(theirs?.moderation).toEqual([]);
   });
 });

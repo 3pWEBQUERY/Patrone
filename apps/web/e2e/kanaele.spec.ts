@@ -12,7 +12,8 @@ import { newPerson } from './support/staff';
 // page, messages that arrive at once, threads in a column beside the
 // channel, editing and deleting one's own messages, and the dot of news.
 // Part 7b: the six reactions, mentions with «@» and the bell, and up to
-// four pictures in a message, checked as in the forum.
+// four pictures in a message, checked as in the forum. Part 7c: reports to
+// the team, which removes a message with a reason, as in the forum.
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 const headersOf = (creator: Creator) => ({ 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN });
@@ -401,5 +402,133 @@ test.describe('Kanäle (F-98)', () => {
       page.getByRole('tablist', { name: 'Community' }).getByRole('tab', { name: 'Kanäle' }),
     ).toHaveAttribute('aria-selected', 'true');
     await fan.page.context().close();
+  });
+
+  test('fans report a message, the team removes it with a reason (F-98 point 4)', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const viewport = page.viewportSize();
+    const scene = await membershipScene(page, 'kanalmeldung');
+    const { creator } = scene;
+    const base = `/v1/creators/${creator.creatorId}`;
+    expect(
+      (
+        await page.request.put(`${base}/areas/channels`, {
+          headers: headersOf(creator),
+          data: { on: true },
+        })
+      ).status(),
+      'channels on',
+    ).toBe(200);
+    const created = await page.request.post(`${base}/studio/channels`, {
+      headers: headersOf(creator),
+      data: {
+        name: 'Allgemein',
+        description: '',
+        access: {
+          read: { audience: 'public', tierIds: [] },
+          write: { audience: 'followers', tierIds: [] },
+        },
+      },
+    });
+    expect(created.status(), 'channel').toBe(201);
+
+    // Ruth writes two messages.
+    const writer = await personOn((await newPerson(browser, 'kanal-ruth', viewport)).page);
+    await makeFan(writer.userId, creator.creatorId, scene.fan.id);
+    await writer.page.goto(`${pageOrigin(creator.address)}/kanaele`);
+    await composer(writer.page, 'Nachricht an Allgemein').fill('Ihr seid alle doof');
+    await writer.page.getByRole('button', { name: 'Senden' }).click();
+    const naming = writer.page.getByRole('dialog', { name: 'Wähl deinen Anzeigenamen' });
+    await naming.getByLabel('Anzeigename').fill('Ruth');
+    await naming.getByRole('button', { name: 'Namen speichern und senden' }).click();
+    await expect(message(writer.page, 'Ihr seid alle doof')).toBeVisible();
+    await composer(writer.page, 'Nachricht an Allgemein').fill('Und noch mehr Unsinn');
+    await composer(writer.page, 'Nachricht an Allgemein').press('Enter');
+    await expect(message(writer.page, 'Und noch mehr Unsinn')).toBeVisible();
+    // Nobody reports their own words.
+    await expect(
+      message(writer.page, 'Ihr seid alle doof').locator('[data-message-report]'),
+    ).toHaveCount(0);
+
+    // ── Noah reports the first one to the team ───────────────────────────
+    const reporter = await personOn((await newPerson(browser, 'kanal-noah', viewport)).page);
+    await makeFan(reporter.userId, creator.creatorId, scene.fan.id);
+    await reporter.page.goto(`${pageOrigin(creator.address)}/kanaele`);
+    const rude = message(reporter.page, 'Ihr seid alle doof');
+    await rude.getByRole('button', { name: 'Nachricht von Ruth melden' }).click();
+    let dialog = reporter.page.getByRole('dialog', { name: 'Nachricht melden' });
+    await expect(dialog.locator('[data-forum-report-subject]')).toHaveText('Nachricht von Ruth');
+    await dialog.getByRole('button', { name: 'Meldung senden' }).click();
+    await expect(dialog.getByText('Wähle aus, worum es geht.')).toBeVisible();
+    await dialog.getByRole('radio', { name: 'Rechtswidrig' }).check();
+    await expect(dialog.getByText('Die Moderation von Aera prüft deine Meldung.')).toBeVisible();
+    await dialog.getByRole('radio', { name: 'Verstösst gegen die Regeln der Seite' }).check();
+    await expect(dialog.getByText('Das Team der Seite prüft deine Meldung.')).toBeVisible();
+    await dialog.getByLabel('Was ist das Problem?').fill('Beleidigt alle im Kanal.');
+    await expectNoBlockingFindings(reporter.page);
+    await dialog.getByRole('button', { name: 'Meldung senden' }).click();
+    await expect(dialog.locator('[data-forum-report-sent="rules"]')).toHaveText(
+      'Danke. Das Team der Seite prüft deine Meldung.',
+    );
+    await dialog.getByRole('button', { name: 'Schliessen' }).last().click();
+    await expect(dialog).toBeHidden();
+    // Once is enough while it is open.
+    await rude.getByRole('button', { name: 'Nachricht von Ruth melden' }).click();
+    dialog = reporter.page.getByRole('dialog', { name: 'Nachricht melden' });
+    await dialog.getByRole('radio', { name: 'Verstösst gegen die Regeln der Seite' }).check();
+    await dialog.getByLabel('Was ist das Problem?').fill('Immer noch.');
+    await dialog.getByRole('button', { name: 'Meldung senden' }).click();
+    await expect(dialog.getByText('Du hast das schon gemeldet. Es wird geprüft.')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    // A fan removes nothing.
+    await expect(reporter.page.locator('[data-message-remove]')).toHaveCount(0);
+
+    // ── The team works through its queue beside the channels ─────────────
+    await page.goto('/studio/community');
+    const moderation = page.locator('[data-studio-channel-moderation]');
+    await expect(moderation).toContainText('1 Meldung offen');
+    await expect(page.locator('[data-message-report]')).toHaveCount(0);
+    await expectNoBlockingFindings(page);
+    await moderation.getByRole('button', { name: 'Meldungen aus den Kanälen prüfen' }).click();
+    const queue = page.getByRole('dialog', { name: 'Meldungen prüfen' });
+    const items = queue.locator('[data-queued-report]');
+    await expect(items).toHaveCount(1);
+    await expect(items.nth(0)).toContainText('Nachricht von Ruth in #Allgemein');
+    await expect(items.nth(0)).toContainText('Ihr seid alle doof');
+    await expect(items.nth(0)).toContainText('Beleidigt alle im Kanal.');
+    await expect(items.nth(0)).not.toContainText('Noah');
+    await expectNoBlockingFindings(page);
+    await items.nth(0).getByRole('button', { name: 'Entfernen' }).click();
+    let remove = page.getByRole('dialog', { name: 'Nachricht entfernen' });
+    await expect(remove).toContainText('Die Person bekommt deine Begründung per E-Mail.');
+    await remove.getByRole('button', { name: 'Nachricht entfernen' }).click();
+    await expect(remove.getByText('Schreib eine Begründung.')).toBeVisible();
+    await remove.getByLabel('Begründung').fill('Beleidigungen sind hier nicht erlaubt.');
+    await expectNoBlockingFindings(page);
+    await remove.getByRole('button', { name: 'Nachricht entfernen' }).click();
+    await expect(remove).toBeHidden();
+    await expect(queue.locator('[data-reports-empty]')).toHaveText('Keine Meldungen offen.');
+    await queue.getByRole('button', { name: 'Schliessen' }).last().click();
+    await expect(moderation).toContainText('Keine Meldungen offen');
+    // Gone for everyone at once: it had no answers.
+    await expect(message(page, 'Ihr seid alle doof')).toHaveCount(0);
+    await expect(message(writer.page, 'Ihr seid alle doof')).toHaveCount(0);
+    await expect(message(reporter.page, 'Ihr seid alle doof')).toHaveCount(0);
+
+    // ── The team removes any message itself ──────────────────────────────
+    await message(page, 'Und noch mehr Unsinn')
+      .getByRole('button', { name: 'Nachricht von Ruth entfernen' })
+      .click();
+    remove = page.getByRole('dialog', { name: 'Nachricht entfernen' });
+    await remove.getByLabel('Begründung').fill('Bitte beim Thema bleiben.');
+    await remove.getByRole('button', { name: 'Nachricht entfernen' }).click();
+    await expect(remove).toBeHidden();
+    await expect(message(page, 'Und noch mehr Unsinn')).toHaveCount(0);
+    await expect(message(writer.page, 'Und noch mehr Unsinn')).toHaveCount(0);
+    await writer.page.context().close();
+    await reporter.page.context().close();
   });
 });

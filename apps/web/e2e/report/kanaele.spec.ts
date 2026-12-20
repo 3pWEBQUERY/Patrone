@@ -11,7 +11,9 @@ import { photoFolder, repo } from './prototypes';
  * «Kanäle» with a thread open, the tab «Kanäle» on the page for a member,
  * and a channel locked for them, at 390 and 1440 px; part 7b adds the
  * reactions, a mention in bold, the suggestions after «@» and a message with
- * pictures, one more waiting in the composer. There is no image of
+ * pictures, one more waiting in the composer; part 7c the card
+ * «Moderation» beside the channels with its queue, and «Melden» on a
+ * message. There is no image of
  * the channels; the forum's look is the model. Run with
  * `pnpm --filter @aera/web report:photos kanaele`.
  */
@@ -142,6 +144,32 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
   await react(fan.page, fanHeaders, welcome, 'fire');
   await react(page, team, welcome, 'heart');
   await react(page, team, question, 'thumbs_up');
+  // A report to the team (part 7c): Ruth reports what Noah wrote.
+  const other = await personOn((await newPerson(browser, 'kanal-foto-noah', viewport)).page);
+  await makeFan(other.userId, id, scene.fan.id);
+  const otherHeaders = { 'x-csrf-token': other.csrfToken, origin: WEB_ORIGIN };
+  expect(
+    (
+      await other.page.request.put('/v1/me/profile', {
+        headers: otherHeaders,
+        data: { displayName: 'Noah' },
+      })
+    ).ok(),
+    'Noah named',
+  ).toBe(true);
+  const spam = await write(
+    other.page,
+    otherHeaders,
+    'Tickets für Bern billig bei mir, schreibt mir privat!',
+  );
+  const reported = await fan.page.request.post(
+    `/v1/creators/${id}/channels/${channels.Allgemein}/messages/${spam}/report`,
+    {
+      headers: fanHeaders,
+      data: { ground: 'rules', description: 'Verkauft Tickets am Shop vorbei.' },
+    },
+  );
+  expect(reported.status(), 'report').toBe(201);
 
   // The studio: «Community › Kanäle» with the thread open.
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -183,6 +211,24 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
     caret: 'initial',
   });
 
+  // The team's queue (part 7c), opened from the card «Moderation».
+  await field.fill('');
+  await page
+    .locator('[data-studio-channel-moderation]')
+    .getByRole('button', { name: 'Meldungen aus den Kanälen prüfen' })
+    .click();
+  await expect(
+    page.getByRole('dialog', { name: 'Meldungen prüfen' }).locator('[data-queued-report]'),
+  ).toHaveCount(1);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}kanaele-meldungen-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: false,
+    caret: 'initial',
+  });
+
   // The page: the member in «Allgemein», then the locked channel.
   await fan.page.emulateMedia({ reducedMotion: 'reduce' });
   await fan.page.goto(`${pageOrigin(creator.address)}/kanaele`);
@@ -202,6 +248,24 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
     fullPage: true,
     caret: 'initial',
   });
+  // «Melden» on Noah's message (part 7c).
+  await fan.page.keyboard.press('Escape');
+  await fan.page
+    .locator('[data-channel-log] li', { hasText: 'Tickets für Bern' })
+    .getByRole('button', { name: 'Nachricht von Noah melden' })
+    .click();
+  const reportDialog = fan.page.getByRole('dialog', { name: 'Nachricht melden' });
+  await reportDialog.getByRole('radio', { name: 'Verstösst gegen die Regeln der Seite' }).check();
+  await reportDialog.getByLabel('Was ist das Problem?').fill('Verkauft Tickets am Shop vorbei.');
+  await fan.page.waitForTimeout(400);
+  await fan.page.screenshot({
+    path: `${out}kanaele-melden-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: false,
+    caret: 'initial',
+  });
+  await reportDialog.getByRole('button', { name: 'Abbrechen' }).click();
   // Pictures (part 7b): two sent with a few words, a third waits in the composer.
   await fan.page.keyboard.press('Escape');
   const example = (name: string) => `${repo}apps/web/public/beispiele/${name}.jpg`;

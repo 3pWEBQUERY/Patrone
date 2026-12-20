@@ -21,7 +21,14 @@ import { createAppeals, type Appeals } from './appeals.js';
  * illegal from the forum (F-95).
  */
 export type ContentTargetType =
-  'page' | 'post' | 'product' | 'message' | 'comment' | 'forum_topic' | 'forum_reply';
+  | 'page'
+  | 'post'
+  | 'product'
+  | 'message'
+  | 'comment'
+  | 'forum_topic'
+  | 'forum_reply'
+  | 'channel_message';
 export type LockTargetType = ContentTargetType | 'user';
 
 /** Content of one creator. For a page the id is the creator's id. */
@@ -419,6 +426,20 @@ export function createModeration(client: PrismaClient): Moderation {
               ...around,
             };
       }
+      case 'channel_message': {
+        const message = await db.chatMessage.findUnique({
+          where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
+          select: { removedAt: true, lockedAt: true },
+        });
+        return message === null
+          ? { exists: false, deleted: false, lockedAt: null, ...around }
+          : {
+              exists: true,
+              deleted: message.removedAt !== null,
+              lockedAt: message.lockedAt,
+              ...around,
+            };
+      }
     }
   }
 
@@ -489,58 +510,70 @@ export function createModeration(client: PrismaClient): Moderation {
     const commentKeys = items.filter((item) => item.targetType === 'comment');
     const topicKeys = items.filter((item) => item.targetType === 'forum_topic');
     const replyKeys = items.filter((item) => item.targetType === 'forum_reply');
-    const [creators, posts, products, messages, comments, topics, replies] = await Promise.all([
-      client.creator.findMany({
-        where: { id: { in: creatorIds } },
-        select: { id: true, slug: true, page: { select: { name: true } } },
-      }),
-      postKeys.length === 0
-        ? []
-        : client.post.findMany({
-            where: { OR: postKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })) },
-            select: { creatorId: true, id: true, title: true },
-          }),
-      productKeys.length === 0
-        ? []
-        : client.product.findMany({
-            where: {
-              OR: productKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
-            },
-            select: { creatorId: true, id: true, name: true },
-          }),
-      messageKeys.length === 0
-        ? []
-        : client.message.findMany({
-            where: {
-              OR: messageKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
-            },
-            select: { creatorId: true, id: true, body: true },
-          }),
-      commentKeys.length === 0
-        ? []
-        : client.postComment.findMany({
-            where: {
-              OR: commentKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
-            },
-            select: { creatorId: true, id: true, body: true },
-          }),
-      topicKeys.length === 0
-        ? []
-        : client.forumTopic.findMany({
-            where: {
-              OR: topicKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
-            },
-            select: { creatorId: true, id: true, title: true },
-          }),
-      replyKeys.length === 0
-        ? []
-        : client.forumReply.findMany({
-            where: {
-              OR: replyKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
-            },
-            select: { creatorId: true, id: true, body: true },
-          }),
-    ]);
+    const chatKeys = items.filter((item) => item.targetType === 'channel_message');
+    const [creators, posts, products, messages, comments, topics, replies, chats] =
+      await Promise.all([
+        client.creator.findMany({
+          where: { id: { in: creatorIds } },
+          select: { id: true, slug: true, page: { select: { name: true } } },
+        }),
+        postKeys.length === 0
+          ? []
+          : client.post.findMany({
+              where: {
+                OR: postKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
+              },
+              select: { creatorId: true, id: true, title: true },
+            }),
+        productKeys.length === 0
+          ? []
+          : client.product.findMany({
+              where: {
+                OR: productKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
+              },
+              select: { creatorId: true, id: true, name: true },
+            }),
+        messageKeys.length === 0
+          ? []
+          : client.message.findMany({
+              where: {
+                OR: messageKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
+              },
+              select: { creatorId: true, id: true, body: true },
+            }),
+        commentKeys.length === 0
+          ? []
+          : client.postComment.findMany({
+              where: {
+                OR: commentKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
+              },
+              select: { creatorId: true, id: true, body: true },
+            }),
+        topicKeys.length === 0
+          ? []
+          : client.forumTopic.findMany({
+              where: {
+                OR: topicKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
+              },
+              select: { creatorId: true, id: true, title: true },
+            }),
+        replyKeys.length === 0
+          ? []
+          : client.forumReply.findMany({
+              where: {
+                OR: replyKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
+              },
+              select: { creatorId: true, id: true, body: true },
+            }),
+        chatKeys.length === 0
+          ? []
+          : client.chatMessage.findMany({
+              where: {
+                OR: chatKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
+              },
+              select: { creatorId: true, id: true, body: true },
+            }),
+      ]);
     const pages = new Map(
       creators.map((creator) => [
         creator.id,
@@ -573,6 +606,12 @@ export function createModeration(client: PrismaClient): Moderation {
         reply.body === null ? null : excerpt(reply.body),
       ]),
     );
+    const chatStarts = new Map(
+      chats.map((chat) => [
+        `${chat.creatorId}/${chat.id}`,
+        chat.body === null ? null : excerpt(chat.body),
+      ]),
+    );
     return {
       pages,
       title(item) {
@@ -592,6 +631,8 @@ export function createModeration(client: PrismaClient): Moderation {
             return topicTitles.get(key) ?? null;
           case 'forum_reply':
             return replyStarts.get(key) ?? null;
+          case 'channel_message':
+            return chatStarts.get(key) ?? null;
         }
       },
     };
@@ -790,6 +831,13 @@ export function createModeration(client: PrismaClient): Moderation {
               });
             }
             await tx.forumReply.update({
+              where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
+              data: { lockedAt },
+            });
+            break;
+          case 'channel_message':
+            // Its place stays for the answers of its thread (F-98 point 4).
+            await tx.chatMessage.update({
               where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
               data: { lockedAt },
             });
@@ -1197,14 +1245,21 @@ export function createModeration(client: PrismaClient): Moderation {
         });
         return toNotice(comment?.author, name);
       }
-      // A topic or an answer of a forum is told to the person who wrote it (F-95).
-      if (target.type === 'forum_topic' || target.type === 'forum_reply') {
+      // A topic or an answer of a forum (F-95) and a channel message (F-98)
+      // are told to the person who wrote them.
+      if (
+        target.type === 'forum_topic' ||
+        target.type === 'forum_reply' ||
+        target.type === 'channel_message'
+      ) {
         const author = { select: { email: true, locale: true, anonymizedAt: true } } as const;
         const where = { creatorId_id: { creatorId: target.creatorId, id: target.id } };
         const [written, { title }] = await Promise.all([
           target.type === 'forum_topic'
             ? client.forumTopic.findUnique({ where, select: { author } })
-            : client.forumReply.findUnique({ where, select: { author } }),
+            : target.type === 'forum_reply'
+              ? client.forumReply.findUnique({ where, select: { author } })
+              : client.chatMessage.findUnique({ where, select: { author } }),
           titlesOf([{ creatorId: target.creatorId, targetType: target.type, targetId: target.id }]),
         ]);
         const name = title({
@@ -1260,12 +1315,13 @@ export function createModeration(client: PrismaClient): Moderation {
       const [reports, actions, payouts] = await Promise.all([
         client.report.count({ where }),
         client.moderationAction.count({ where }),
-        // A message, a comment or what is written in a forum is opened with
-        // a report on it only (F-73 point 11).
+        // A message, a comment or what is written in a forum or a channel is
+        // opened with a report on it only (F-73 point 11).
         target.type === 'message' ||
         target.type === 'comment' ||
         target.type === 'forum_topic' ||
-        target.type === 'forum_reply'
+        target.type === 'forum_reply' ||
+        target.type === 'channel_message'
           ? Promise.resolve(false)
           : payoutDecisionOpen(client, target.creatorId),
       ]);

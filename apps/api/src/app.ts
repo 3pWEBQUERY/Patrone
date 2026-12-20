@@ -500,6 +500,15 @@ export async function buildApp({
   await app.register(discoverRoutes, { db, now });
   await app.register(moderationRoutes, { config, db, limiter, now });
   await app.register(appealRoutes, { db, limiter, now });
+  const channelEvents =
+    givenChannelEvents ??
+    createRedisChannelEvents(
+      redis,
+      redis.duplicate({ lazyConnect: true }),
+      CHANNEL_EVENTS_CHANNEL,
+      app.log,
+    );
+  if (givenChannelEvents === undefined) app.addHook('onClose', async () => channelEvents.close());
   await app.register(adminRoutes, {
     config,
     db,
@@ -507,6 +516,7 @@ export async function buildApp({
     storage,
     jobs: paymentJobs,
     mediaJobs,
+    channelEvents,
     now,
   });
   await app.register(adminPayoutRoutes, { config, db, emails, now });
@@ -520,15 +530,6 @@ export async function buildApp({
     lifetimeMs: inboxLifetimeMs,
     now,
   });
-  const channelEvents =
-    givenChannelEvents ??
-    createRedisChannelEvents(
-      redis,
-      redis.duplicate({ lazyConnect: true }),
-      CHANNEL_EVENTS_CHANNEL,
-      app.log,
-    );
-  if (givenChannelEvents === undefined) app.addHook('onClose', async () => channelEvents.close());
   await app.register(channelRoutes, {
     config,
     db,
@@ -536,6 +537,7 @@ export async function buildApp({
     channelEvents,
     storage,
     jobs: mediaJobs,
+    emails,
     recheckMs: channelRecheckMs,
     lifetimeMs: channelLifetimeMs,
     now,

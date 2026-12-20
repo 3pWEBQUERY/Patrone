@@ -44,6 +44,7 @@ const appealPageView = z.object({
       'comment',
       'forum_topic',
       'forum_reply',
+      'channel_message',
       'user',
     ]),
   }),

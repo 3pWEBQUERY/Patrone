@@ -121,7 +121,16 @@ export const moderationNoticeMail = z.object({
   action: z.enum(['lock', 'unlock']),
   concerns: z.discriminatedUnion('type', [
     z.object({
-      type: z.enum(['page', 'post', 'product', 'message', 'comment', 'forum_topic', 'forum_reply']),
+      type: z.enum([
+        'page',
+        'post',
+        'product',
+        'message',
+        'comment',
+        'forum_topic',
+        'forum_reply',
+        'channel_message',
+      ]),
       /** The page's name, the post's title, the product's name, or the start of the message. */
       name: z.string().min(1).max(200),
     }),
@@ -145,7 +154,16 @@ export const moderationNoticeMail = z.object({
 /** What an e-mail of the moderation names: content by its name, or the account. */
 const moderationConcerns = z.discriminatedUnion('type', [
   z.object({
-    type: z.enum(['page', 'post', 'product', 'message', 'comment', 'forum_topic', 'forum_reply']),
+    type: z.enum([
+      'page',
+      'post',
+      'product',
+      'message',
+      'comment',
+      'forum_topic',
+      'forum_reply',
+      'channel_message',
+    ]),
     name: z.string().min(1).max(200),
   }),
   z.object({ type: z.literal('account') }),
@@ -175,7 +193,16 @@ export const reportClosedMail = z.object({
   locale: z.enum(locales),
   outcome: z.enum(['locked', 'dismissed']),
   concerns: z.object({
-    type: z.enum(['page', 'post', 'product', 'message', 'comment', 'forum_topic', 'forum_reply']),
+    type: z.enum([
+      'page',
+      'post',
+      'product',
+      'message',
+      'comment',
+      'forum_topic',
+      'forum_reply',
+      'channel_message',
+    ]),
     /** Null once the content is gone: the e-mail then says «what you reported». */
     name: z.string().min(1).max(200).nullable(),
   }),
@@ -201,6 +228,25 @@ export const forumRemovedMail = z.object({
    * (F-95 points 2 and 3). Jobs queued before the second had none.
    */
   outcome: z.enum(['removed', 'declined']).default('removed'),
+  reason: z.string().min(1).max(2000),
+});
+
+/**
+ * The team of a page removed a message of the person from a channel (F-98
+ * point 4), after a report or of its own accord, or did not release it
+ * while it waited for the team, with the team's reason. Told to the person
+ * who wrote it. Only the channel's name and the start of the message go
+ * into it.
+ */
+export const channelRemovedMail = z.object({
+  kind: z.literal('channel_removed'),
+  to: address,
+  locale: z.enum(locales),
+  pageName: z.string().min(1).max(60),
+  channelName: z.string().min(1).max(60),
+  /** The start of the message; null for one of pictures only. */
+  excerpt: z.string().min(1).max(200).nullable(),
+  outcome: z.enum(['removed', 'declined']),
   reason: z.string().min(1).max(2000),
 });
 
@@ -627,6 +673,7 @@ export const emailJob = z.discriminatedUnion('kind', [
   appealRejectedMail,
   reportClosedMail,
   forumRemovedMail,
+  channelRemovedMail,
   payoutNoticeMail,
   dataExportReadyMail,
   purchaseReceiptMail,
@@ -656,6 +703,7 @@ export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;
 export type AppealRejectedMail = z.infer<typeof appealRejectedMail>;
 export type ReportClosedMail = z.infer<typeof reportClosedMail>;
 export type ForumRemovedMail = z.infer<typeof forumRemovedMail>;
+export type ChannelRemovedMail = z.infer<typeof channelRemovedMail>;
 export type PayoutNoticeMail = z.infer<typeof payoutNoticeMail>;
 export type DataExportReadyMail = z.infer<typeof dataExportReadyMail>;
 export type PurchaseReceiptMail = z.infer<typeof purchaseReceiptMail>;

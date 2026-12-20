@@ -1938,3 +1938,76 @@ Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen:
   `pnpm format:check` ist sauber.
 - Nicht gelaufen: die Browser-Tests der übrigen Bereiche.
 - Nachtrag aus dem CI von PR 12: Im Lauf zum Pull Request lief der erste Test von `apps/api/test/channels.test.ts` («adds, changes, orders and deletes channels …») über seine 15 Sekunden; im Lauf zum Push desselben Commits brauchte er 9,6 Sekunden, lokal 1 Sekunde. Er trug den Kaltstart der Datei (erste Routen, Verbindungen) mit. Jetzt legt `beforeAll` eine Seite an und zahlt den Kaltstart dort; lokal braucht der Test noch 0,5 Sekunden. Der Test selbst ist unverändert.
+
+## Teil 7c-1: Meldungen und Entfernen in Kanälen (20.12.2026)
+
+Gebaut nach F-98 Punkt 4 («wie im Forum, gemeinsam»). Teil 7c ist in drei Stücke geteilt: 7c-1 Meldungen und Entfernen, 7c-2 Wortliste mit Freigabe, 7c-3 Stummschalten und Sperren aus dem Kanal. Bilder für die Moderation der Kanäle gibt es keine; Aufbau, Wortlaut und Ablauf folgen der Moderation im Forum (Teil 6b-2a).
+
+### Gebaut
+
+- **Datenbank** (Migrationen `20261220090000_kanaele_meldungen_werte` und `20261220090100_kanaele_meldungen`):
+  - Neues Ziel `channel_message` für die Moderation von Aera und neue Spalte `channel_messages.locked_at`. Sie ändert sich nur über `aera_lock_guard`, wie bei allen anderen gesperrten Inhalten.
+  - Tabelle `channel_reports` für Meldungen an das Team, mit Begründung, Stand (`forum_report_status`), Entscheid und Zeitpunkten. Je Person und Nachricht ist höchstens eine Meldung offen (eindeutiger Teilindex). Ein Trigger (`AE040`) lässt nur Meldungen auf stehende, nicht gesperrte Nachrichten derselben Seite und desselben Kanals zu, nicht auf eigene; Zeilen werden nicht gelöscht, auch nicht mit `TRUNCATE`.
+  - `ChatReport` steht im Mandanten-Filter (`creatorId`).
+- **Moderation von Aera:** Kanal-Nachrichten lassen sich melden, sperren und entsperren wie Beiträge, Nachrichten im Postfach und Forum-Themen. In der Prüfansicht steht die Nachricht mit Autorin oder Autor, Text, Kanal («Im Kanal #…»), Bildern und dem Hinweis, ob sie eine Antwort im Thread ist. Widerspruch gegen eine Sperre geht wie bei den anderen Zielen. Im Export einer Person stehen `lockedAt` und die Moderationsfälle zu ihren Nachrichten.
+- **Zugriff:** Bilder einer von Aera gesperrten Nachricht sieht niemand mehr, auch das Team nicht (wie im Postfach). Die Moderation von Aera sieht die Bilder einer gemeldeten Nachricht über `reviewMedia`, andere nicht.
+- **API** (`apps/api/src/routes/channels.ts`):
+  - `POST …/channels/:channelId/messages/:messageId/report` mit «Verstösst gegen die Regeln der Seite» (an das Team) oder «Rechtswidrig» (an die Moderation von Aera, Frist wie bei allen Meldungen). Nur wer den Kanal liest; das Team und die Person selbst bekommen 403 `channel_report_not_allowed`. Eine zweite offene Meldung gibt 409 `already_reported`. Höchstens `MODERATION_REPORTS_PER_USER_PER_HOUR`, gemeinsam mit Forum und Kommentaren.
+  - `POST …/messages/:messageId/remove`: Das Team entfernt jede Nachricht, gemeldet oder nicht, mit einer Begründung. Die Nachricht wird wie beim Löschen zur Zeile «Nachricht entfernt» (mit Antworten) oder verschwindet, ihre Bilder gehen in den Papierkorb, offene Meldungen darauf werden mit dem Entscheid geschlossen, und offene Seiten erfahren es sofort über den WebSocket.
+  - Die Begründung geht per E-Mail `channel_removed` an die Person, mit Seite, Kanal und dem Anfang der Nachricht (199 Zeichen und «…»). Keine E-Mail für Nachrichten, die das Team unter dem Namen der Seite geschrieben hat, und keine an gelöschte Konten. Eine fehlgeschlagene E-Mail macht das Entfernen nicht rückgängig.
+  - Studio: `GET …/studio/channels/moderation` (offene Meldungen, Zahl der Stummgeschalteten und Gesperrten, Wortfilter der Seite), `GET …/studio/channels/reports` (älteste zuerst, höchstens 50, mit Gesamtzahl), `POST …/reports/:reportId/remove` und `POST …/reports/:reportId/dismiss`. «Verwerfen» schliesst alle offenen Meldungen auf dieselbe Nachricht. Wer gemeldet hat, erfährt das Team nie.
+  - Eine von Aera gesperrte Nachricht gilt in den Kanälen wie eine entfernte: Fans und Team sehen nur «Nachricht entfernt», wenn sie Antworten hat, sonst nichts. Die Glocke führt nicht mehr zu ihr.
+- **Web:**
+  - Unter jeder fremden Nachricht «Melden» (Fans) und unter jeder Nachricht «Entfernen» (Team). «Melden» öffnet denselben Dialog wie im Forum mit «Nachricht von {Name}»; der Dialog ist jetzt eine gemeinsame Komponente (`ReportDialog`).
+  - «Entfernen» fragt nach der Begründung («Die Person bekommt sie per E-Mail.»; bei Nachrichten unter dem Namen der Seite ohne diesen Satz).
+  - Im Studio unter «Community › Kanäle» steht rechts unter der Liste der Kanäle die Karte «Moderation» mit «N Meldungen offen» und «Prüfen». «Prüfen» öffnet die Warteschlange «Meldungen aus den Kanälen prüfen» mit Kanal, Anfang der Nachricht, Zahl der Bilder, Meldetext und Datum, je mit «Entfernen» und «Verwerfen». Was inzwischen weg ist, trägt «Schon gelöscht. Du kannst die Meldung nur noch verwerfen.»
+
+### Fehler beim Bauen gefunden
+
+- Der erste Entwurf nahm Bilder gesperrter Nachrichten ganz aus der Zugriffsprüfung. Das gab 403 statt «nicht gefunden» und verriet, dass es das Bild gibt. Jetzt tragen sie wie im Postfach das Kennzeichen `locked`, und die eine Zugriffsprüfung antwortet für alle gleich.
+- Eine Meldung an Aera braucht eine veröffentlichte Seite (`reportable()`); der erste Datenbank-Test lief gegen einen Entwurf und bekam «nicht gefunden». Der Test legt jetzt eine veröffentlichte Seite an; das Verhalten ist gewollt.
+
+### Entscheide in diesem Teil
+
+Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen (auch in F-98 eingetragen):
+- Die Karte «Moderation» steht im Studio unter «Kanäle» rechts unter der Liste der Kanäle, nicht im Forum. Schalter und Wortliste (7c-2) und die Liste der Stummgeschalteten und Gesperrten (7c-3) kommen in dieselbe Karte.
+- Entfernen braucht immer eine Begründung, auch ohne Meldung, wie im Forum.
+- Eine von Aera gesperrte Nachricht wird in den Kanälen wie eine entfernte gezeigt. Ein Hinweis «gesperrt» wie bei Beiträgen hätte im Chat keinen Platz und keinen Nutzen.
+- Meldungen an das Team bleiben offen, wenn Aera die Nachricht sperrt; die Warteschlange zeigt sie als «Schon gelöscht», und das Team verwirft sie (wie im Forum).
+- Meldegründe wie im Forum: «Verstösst gegen die Regeln der Seite» und «Rechtswidrig».
+- Eine Markierung «Gemeldet» an der Nachricht im Kanal gibt es nicht. Nachrichten laufen im Chat schnell weg; das Team findet Meldungen in der Warteschlange.
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **7c-2:** Wortliste mit Freigabe in Kanälen. Die Ansicht der Karte liefert den Wortfilter schon mit, zeigt ihn aber noch nicht.
+- **7c-3:** «Stummschalten» und «Sperren» direkt an einer Nachricht und die Liste in der Karte. Bis dahin gelten Sperre und Stummschalten aus dem Forum wie seit 7a auch in den Kanälen.
+
+### Fotos
+
+`docs/berichte/bilder/31-studio/`, je bei 390 und 1440 px:
+- `kanaele-melden-…` (neu): Dialog «Nachricht melden» über einer Nachricht im Kanal.
+- `kanaele-meldungen-…` (neu): Warteschlange «Meldungen prüfen» im Studio mit einer offenen Meldung.
+- `kanaele-studio-…`, `kanaele-bilder-…`, `kanaele-erwaehnen-…`, `kanaele-fan-…`, `kanaele-gesperrt-…`: neu aufgenommen; neu sind die Karte «Moderation» und die Knöpfe «Melden» und «Entfernen».
+
+### Tests
+
+- `db`: `test/chat.test.ts` 32 von 32, davon neu «reports to the team» (2 Tests: eine offene Meldung je Person auf einer stehenden Nachricht desselben Kanals; einmal schliessen mit Entscheid, nie löschen, danach neu meldbar) und «illegal content in channels» (Meldung an Aera, deren Sperre die Seite nicht aufheben kann; gesperrt ausser Reichweite des Teams und neuer Meldungen; Entsperren).
+- `access`: `test/channels.test.ts` 14 von 14, davon neu 2: Bilder einer gesperrten Nachricht für niemanden, nach dem Entsperren wieder; Bilder einer gemeldeten Nachricht für die Moderation von Aera, andere nicht.
+- `email`: 137 von 137 (`channel_removed` auf Deutsch und Englisch, mit und ohne Text).
+- `api`: `test/channels.test.ts` 46 von 46, davon neu 9: wer melden und wer entfernen darf; Melden an das Team einmal, solange offen, nie die eigene Nachricht, nie als Team; nur was die Person lesen darf und was noch steht; «Verwerfen» (die Nachricht bleibt und lässt sich neu melden); Entfernen einer gemeldeten Nachricht mit Begründung per E-Mail, mit Bildern; Entfernen jeder Nachricht durch das Team, als Zeile, wenn sie Antworten hat, ohne E-Mail für Nachrichten unter dem Namen der Seite; Anfang der Nachricht passt in die E-Mail; «Rechtswidrig» an Aera, die für alle sperrt; Echtzeit beim Sperren und Entsperren durch Aera. Mandantenmatrix mit den 6 neuen Routen und einer Meldung in der Welt (483 von 483).
+- `web`: `channels/model.test.ts` und alle Web-Tests 586 von 586.
+- Browser bei 390 und 1440 px mit axe: `e2e/kanaele.spec.ts` 4 von 4. Neu: Ruth schreibt zwei Nachrichten und kann die eigenen nicht melden. Noah meldet die erste an das Team, eine zweite Meldung wird abgewiesen («Du hast das schon gemeldet.»), Fans sehen kein «Entfernen». Das Team sieht «1 Meldung offen», die Warteschlange zeigt die Meldung ohne Noahs Namen, entfernt sie mit Begründung (ohne Begründung abgewiesen), und die Nachricht verschwindet sofort bei allen dreien. Danach entfernt das Team die zweite Nachricht direkt im Kanal.
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün (vor den zwei neuen Zugriffs-Tests).
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 771 |
+  | api | 1386 |
+  | worker | 339 |
+  | domain | 726 |
+  | access | 133 (danach 135) |
+  | email | 137 |
+  | web | 586 |
+
+  `pnpm format:check` ist sauber.
+- Nicht gelaufen: die Browser-Tests der übrigen Bereiche.

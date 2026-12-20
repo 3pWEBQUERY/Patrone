@@ -191,6 +191,9 @@ export interface World {
     /** A member's open report on the fan's answer, for A's team (F-95). */
     readonly forumReportId: string;
     readonly forumReportDescription: string;
+    /** A member's open report on the fan's channel message, for A's team (F-98). */
+    readonly channelReportId: string;
+    readonly channelReportDescription: string;
     /** A's word filter and an answer of A's fan that waits for A's team (F-95). */
     readonly forumFilterWord: string;
     readonly forumHeldReplyId: string;
@@ -907,6 +910,16 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
       description: 'Geheime-Forummeldung-A',
     },
   });
+  // A member's open report on the fan's channel message, for A's team (F-98 point 4).
+  const channelReport = await tenantA.chatReport.create({
+    data: {
+      creatorId: creatorA.id,
+      channelId: chatChannel.id,
+      messageId: chatMessage.id,
+      reporterId: paidMember.id,
+      description: 'Geheime-Kanalmeldung-A',
+    },
+  });
 
   // The bell (F-96 point 2): the team was named, and the fan got an answer.
   await ringForMentions(tenantA, {
@@ -1070,6 +1083,8 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     forumRule: 'Geheime-Forumregel-A',
     forumReportId: forumReport.id,
     forumReportDescription: 'Geheime-Forummeldung-A',
+    channelReportId: channelReport.id,
+    channelReportDescription: 'Geheime-Kanalmeldung-A',
     bellMentionId: bellMention.id,
     bellAnswerId: bellAnswer.id,
     forumFilterWord: 'Geheimes-Filterwort-A',

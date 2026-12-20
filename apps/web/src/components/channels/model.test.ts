@@ -32,6 +32,8 @@ function message(id: string, createdAt: string, extra: Partial<ChatMessageView> 
     mine: false,
     canEdit: false,
     canDelete: false,
+    canReport: false,
+    canRemove: false,
     canReply: true,
     reactions: [],
     canReact: true,

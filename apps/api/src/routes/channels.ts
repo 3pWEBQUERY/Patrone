@@ -4,8 +4,11 @@ import type { FastifyRequest } from 'fastify';
 import type { WebSocket } from '@fastify/websocket';
 import type { ApiConfig } from '@aera/config';
 import {
+  DbRuleViolation,
+  isUniqueViolation,
   isUuid,
   markChannelBellRead,
+  translateDbError,
   ringForChannelMentions,
   ringForThreadAnswer,
   type Database,
@@ -16,7 +19,10 @@ import {
   CHANNEL_NAME_MAX_LENGTH,
   CHANNEL_REACTIONS,
   CHANNELS_MAX,
+  DECISION_MAX_LENGTH,
   FORUM_AUDIENCES,
+  FORUM_REPORT_GROUNDS,
+  REPORT_TEXT_MAX_LENGTH,
   FORUM_MENTIONS_MAX,
   MENTION_QUERY_MAX_LENGTH,
   MENTION_SUGGESTIONS_MAX,
@@ -27,6 +33,7 @@ import {
   channelAccessProblem,
   channelDescriptionProblem,
   channelNameProblem,
+  decisionProblem,
   hasNews,
   isChannelLocked,
   isChannelReaction,
@@ -35,7 +42,10 @@ import {
   normalizeChannelDescription,
   normalizeChannelName,
   normalizeMessage,
+  normalizeModerationText,
   reactionCounts,
+  reportDueAt,
+  reportTextProblem,
   showsDeleted,
   singleLine,
   TEAM_MENTION,
@@ -50,6 +60,7 @@ import { uploadKey, type Storage } from '@aera/storage';
 import { viewerFor, type AccessResult, type ChannelRights } from '@aera/access';
 import { withinLimit, type Limiter } from '../auth/limiter.js';
 import { isPlatformOrigin, sessionStillActive, viewerOf } from '../auth/session.js';
+import type { EmailOutbox } from '../email-outbox.js';
 import { ApiError, TooManyAttemptsError } from '../errors.js';
 import type { ChannelChanged, ChannelEvents } from '../channel-events.js';
 import { followLive } from '../inbox-follow.js';
@@ -98,6 +109,13 @@ import { requireSwitchOn } from '../switches.js';
  *   with the message.
  * - A socket tells an open page which message changed, as it happens; the
  *   page reads it again through the access check. Only ids go over it.
+ * - Moderation together with the forum (part 7c, F-98 point 4): whoever may
+ *   read a channel reports a message to the page's team, against its rules,
+ *   or to the moderation of Aera, as illegal. The team works through its
+ *   queue: it removes the message with a reason told to its author, or
+ *   dismisses the report; who reported is not told to it. The team removes
+ *   any message in its channels the same way, reported or not. A message
+ *   the moderation of Aera locked is gone for everyone, as a deleted one.
  */
 
 export interface ChannelRouteDeps {
@@ -107,6 +125,8 @@ export interface ChannelRouteDeps {
   channelEvents: ChannelEvents;
   storage: Storage;
   jobs: MediaJobs;
+  /** Tells an author that the team removed their message (F-98 point 4). */
+  emails: EmailOutbox;
   /** CHANNEL_RECHECK_MS; tests shorten it. */
   recheckMs: number;
   /** CHANNEL_LIFETIME_MS; tests shorten it. */
@@ -236,6 +256,10 @@ const messageView = z.object({
   mine: z.boolean(),
   canEdit: z.boolean(),
   canDelete: z.boolean(),
+  /** The team removes it, with a reason told to its author (F-98 point 4). */
+  canRemove: z.boolean(),
+  /** A signed-in fan reports it to the team or the moderation of Aera. */
+  canReport: z.boolean(),
   /** Whoever may write in the channel answers a message that is not deleted. */
   canReply: z.boolean(),
   /** The reactions it got, in the fixed order; none once deleted (F-98 point 3). */
@@ -301,6 +325,62 @@ const mentionsView = z.object({
   ),
 });
 
+const reportBody = z.object({
+  /** Against the rules of the page, to its team; or illegal, to the moderation of Aera. */
+  ground: z.enum(FORUM_REPORT_GROUNDS),
+  description: z.string().max(REPORT_TEXT_MAX_LENGTH * 4),
+});
+
+const removeBody = z.object({
+  /** Told to the author by e-mail (F-98 point 4). */
+  reason: z.string().max(DECISION_MAX_LENGTH * 4),
+});
+
+const reportParams = creatorParams.extend({ reportId: z.string() });
+
+/** Open reports the team sees at once; the rest after it dealt with these. */
+const CHANNEL_REPORTS_PAGE_SIZE = 50;
+
+/** A report in the team's queue: the message it names, as the team sees it now. */
+const queuedReport = z.object({
+  id: z.string(),
+  target: z.object({
+    channelId: z.string(),
+    channelName: z.string(),
+    messageId: z.string(),
+    /** The message whose thread it answers; null in the channel. */
+    parentId: z.string().nullable(),
+    /** The start of its words; null once gone, or for pictures only. */
+    excerpt: z.string().nullable(),
+    /** How many pictures it shows; 0 once gone. */
+    pictures: z.number().int(),
+    /** Its author: the display name, or the page's name for the team; null once gone. */
+    authorName: z.string().nullable(),
+    /** Deleted since, or locked by the moderation of Aera: only dismissing is left. */
+    removed: z.boolean(),
+  }),
+  /** What the person saw. Who reported it is not told to the team. */
+  description: z.string(),
+  createdAt: z.date(),
+});
+
+const reportsView = z.object({
+  /** Open reports, oldest first. */
+  reports: z.array(queuedReport),
+  /** All open reports, also those past this page. */
+  total: z.number().int(),
+});
+
+/** The card «Moderation» beside the channels; filter and people are the forum's too. */
+const moderationView = z.object({
+  openReports: z.number().int(),
+  /** Blocked on the page or muted now (F-95 point 4), in forum and channels alike. */
+  restrained: z.number().int(),
+  /** The word filter of forum and channels (F-98 point 4). */
+  filter: z.boolean(),
+  words: z.array(z.string()),
+});
+
 const editedMessage = z.object({ body: z.string().max(MESSAGE_MAX_LENGTH * 4) });
 
 const MESSAGE_SELECT = {
@@ -314,6 +394,7 @@ const MESSAGE_SELECT = {
   lastReplyAt: true,
   editedAt: true,
   removedAt: true,
+  lockedAt: true,
   createdAt: true,
   author: { select: { displayName: true } },
   pictures: {
@@ -335,6 +416,7 @@ interface MessageRow {
   readonly lastReplyAt: Date | null;
   readonly editedAt: Date | null;
   readonly removedAt: Date | null;
+  readonly lockedAt: Date | null;
   readonly createdAt: Date;
   readonly author: { readonly displayName: string | null };
   readonly pictures: readonly {
@@ -346,6 +428,28 @@ interface MessageRow {
       readonly deletedAt: Date | null;
     };
   }[];
+}
+
+/**
+ * Deleted by its author, removed by the team or with the account, or locked
+ * by the moderation of Aera (F-98 point 4): its words are shown to nobody.
+ */
+function gone(row: { readonly removedAt: Date | null; readonly lockedAt: Date | null }): boolean {
+  return row.removedAt !== null || row.lockedAt !== null;
+}
+
+/** A message whose words are shown: neither deleted nor locked. */
+const SHOWN = { removedAt: null, lockedAt: null } as const;
+
+const EXCERPT_LENGTH = 200;
+
+/** The start of a text, cut at a word where it is long; at most EXCERPT_LENGTH characters. */
+function excerptOf(text: string): string {
+  const chars = [...text.replace(/\s+/g, ' ').trim()];
+  if (chars.length <= EXCERPT_LENGTH) return chars.join('');
+  const cut = chars.slice(0, EXCERPT_LENGTH - 1).join('');
+  const space = cut.lastIndexOf(' ');
+  return `${(space > EXCERPT_LENGTH / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 /** The pictures a message shows: ready and not in the trash. */
@@ -400,7 +504,8 @@ function beyond(cursor: { createdAt: Date; id: string }, direction: 'lt' | 'gt')
 }
 
 export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app, deps) => {
-  const { config, db, limiter, channelEvents, storage, jobs, recheckMs, lifetimeMs, now } = deps;
+  const { config, db, limiter, channelEvents, storage, jobs, emails, recheckMs, lifetimeMs, now } =
+    deps;
   const conflict = (code: string, message: string) => new ApiError(409, code, message);
   const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
   const open = new Map<string, number>();
@@ -537,7 +642,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
     rights: ChannelRights,
     page: string | null,
   ): Promise<z.infer<typeof messageView>[]> {
-    const standing = rows.filter((row) => row.removedAt === null).map((row) => row.id);
+    const standing = rows.filter((row) => !gone(row)).map((row) => row.id);
     const [reactions, mentioned] = await Promise.all([
       reactionsOf(reader, standing),
       mentionNames(reader.tenant, standing),
@@ -566,7 +671,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
     reactions: readonly ReactionCount[],
     mentions: readonly string[],
   ): z.infer<typeof messageView> {
-    const removed = row.removedAt !== null;
+    const removed = gone(row);
     const mine = reader.userId !== null && row.authorId === reader.userId;
     const writes = rights.write.allowed;
     return {
@@ -586,6 +691,10 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       mine,
       canEdit: mine && !removed && writes,
       canDelete: mine && !removed,
+      // The team removes any message with a reason; its own it deletes.
+      canRemove: reader.team && !mine && !removed,
+      // Whoever reads reports what others wrote; the team removes it itself.
+      canReport: reader.userId !== null && !reader.team && !mine && !removed,
       canReply: row.parentId === null && !removed && writes,
       reactions: removed ? [] : [...reactions],
       canReact: !removed && writes,
@@ -957,7 +1066,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
           channelId,
           parentId: null,
           // A deleted message stays as a line only where its thread has answers.
-          OR: [{ removedAt: null }, { replyCount: { gt: 0 } }],
+          OR: [SHOWN, { replyCount: { gt: 0 } }],
           ...(cursor === null ? {} : { AND: [beyond(cursor, 'lt')] }),
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -1015,7 +1124,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       require(rights.read);
       const head = await messageOf(reader, channelId, messageId);
       if (head.parentId !== null) throw notFound();
-      if (head.removedAt !== null && !showsDeleted(head)) throw notFound();
+      if (gone(head) && !showsDeleted(head)) throw notFound();
       const { after } = request.query;
       let cursor: { createdAt: Date; id: string } | null = null;
       if (after !== undefined) {
@@ -1026,7 +1135,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       const rows = await reader.tenant.chatMessage.findMany({
         where: {
           parentId: head.id,
-          removedAt: null,
+          ...SHOWN,
           ...(cursor === null ? {} : { AND: [beyond(cursor, 'gt')] }),
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -1102,7 +1211,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
         if (parent.parentId !== null) {
           throw unprocessable('message_parent_answer', 'Answer the message the thread starts with');
         }
-        if (parent.removedAt !== null) {
+        if (gone(parent)) {
           throw conflict('message_parent_deleted', 'The message was deleted');
         }
       }
@@ -1201,7 +1310,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       requireWrite(rights);
       await requireSwitchOn(db, 'channels');
       const found = await messageOf(reader, channelId, messageId);
-      if (found.authorId !== userId || found.removedAt !== null) throw notFound();
+      if (found.authorId !== userId || gone(found)) throw notFound();
       // Its pictures stay; beside them the text may go.
       const problem = messageProblem(request.body.body, found.pictures.length);
       if (problem !== null) throw unprocessable(`message_${problem}`, 'Check the message');
@@ -1270,6 +1379,374 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
     },
   );
 
+  // ── Moderation (part 7c, F-98 point 4) ─────────────────────────────
+
+  /**
+   * Removes a message for the team: its words and pictures go, as when its
+   * author deletes it, and every open report on it closes as removed with
+   * the team's reason. What to tell its author, null for the team's own.
+   */
+  async function removeForTeam(
+    tenant: TenantDb,
+    target: { channelId: string; messageId: string },
+    reason: string,
+    actor: string,
+    at: Date,
+  ) {
+    return tenant.transaction(async (tx) => {
+      const found = await tx.chatMessage.findFirst({
+        where: { id: target.messageId, channelId: target.channelId, ...SHOWN },
+        select: {
+          id: true,
+          parentId: true,
+          body: true,
+          asCreator: true,
+          channel: { select: { name: true } },
+          author: { select: { email: true, locale: true, anonymizedAt: true } },
+          pictures: { select: { mediaId: true } },
+        },
+      });
+      if (found === null) return null;
+      await tx.chatMessage.update({
+        where: { id: found.id },
+        data: { removedAt: at, body: null },
+      });
+      const trashed: string[] = [];
+      for (const { mediaId } of found.pictures) {
+        const moved = await tx.media.updateMany({
+          where: { id: mediaId, deletedAt: null },
+          data: { deletedAt: at },
+        });
+        if (moved.count > 0) trashed.push(mediaId);
+      }
+      const closed = await tx.chatReport.updateMany({
+        where: { messageId: found.id, status: 'open' },
+        data: { status: 'removed', decision: reason, closedBy: actor, closedAt: at },
+      });
+      return { found, trashed, closed: closed.count };
+    });
+  }
+
+  /** After a removal: pictures to their place in the trash, pages told, the author told. */
+  async function afterRemoval(
+    request: FastifyRequest,
+    creatorId: string,
+    channelId: string,
+    removal: NonNullable<Awaited<ReturnType<typeof removeForTeam>>>,
+    reason: string,
+  ): Promise<void> {
+    const { found, trashed } = removal;
+    for (const mediaId of trashed) {
+      await jobs.enqueue({ kind: 'relocate', creatorId, mediaId });
+    }
+    await tell(request, { creatorId, channelId, messageId: found.id, parentId: found.parentId });
+    // What the team wrote under the page's name needs no e-mail; nor does a
+    // deleted account. A failed e-mail does not undo the removal.
+    if (found.asCreator || found.author.anonymizedAt !== null) return;
+    try {
+      const name = await pageName(db.forCreator(creatorId), creatorId);
+      if (name === null) return;
+      await emails.send({
+        kind: 'channel_removed',
+        to: found.author.email,
+        locale: found.author.locale === 'en' ? 'en' : 'de-CH',
+        pageName: name,
+        channelName: found.channel.name,
+        excerpt: found.body === null || found.body === '' ? null : excerptOf(found.body),
+        outcome: 'removed',
+        reason,
+      });
+    } catch (error) {
+      request.log.error({ err: error, creatorId, messageId: found.id }, 'author not told');
+    }
+  }
+
+  /** The team's reason, checked; told to the author. */
+  function checkedDecision(text: string): string {
+    const problem = decisionProblem(text);
+    if (problem !== null) throw unprocessable(problem, 'Give a reason');
+    return normalizeModerationText(text);
+  }
+
+  app.post(
+    '/v1/creators/:creatorId/channels/:channelId/messages/:messageId/report',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Reports a message to the team, or as illegal to the moderation (F-98, F-49)',
+        params: messageParams,
+        body: reportBody,
+        response: { 201: z.object({ id: z.string() }) },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, channelId, messageId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const rights = await rightsOf(reader, creatorId, channelId);
+      require(rights.read);
+      const found = await messageOf(reader, channelId, messageId);
+      if (gone(found)) throw notFound();
+      // The team removes what breaks its rules itself; nobody reports themselves.
+      if (reader.team || found.authorId === userId) {
+        throw new ApiError(403, 'channel_report_not_allowed', 'You cannot report this');
+      }
+      const problem = reportTextProblem(request.body.description);
+      if (problem !== null) throw unprocessable(problem, 'Check the report');
+      await withinLimit(limiter, `report:${userId}`, config.moderation.reportsPerUserPerHour);
+      const description = normalizeModerationText(request.body.description);
+      const at = now();
+      if (request.body.ground === 'illegal') {
+        const result = await db.moderation.report({
+          target: { type: 'channel_message', creatorId, id: found.id },
+          kind: 'report',
+          reason: 'illegal',
+          reporterUserId: userId,
+          description,
+          now: at,
+          dueAt: reportDueAt('report', at, {
+            reportHours: config.moderation.reportDueHours,
+            spotCheckHours: config.moderation.spotCheckDueHours,
+          }),
+        });
+        switch (result.status) {
+          case 'not_found':
+            throw notFound();
+          case 'already_open':
+            throw conflict('already_reported', 'Your report on this is still open');
+          case 'created':
+            return reply.code(201).send({ id: result.id });
+        }
+      }
+      try {
+        const created = await reader.tenant.chatReport.create({
+          data: {
+            creatorId,
+            channelId,
+            messageId: found.id,
+            reporterId: userId,
+            description,
+            createdAt: at,
+          },
+          select: { id: true },
+        });
+        return reply.code(201).send({ id: created.id });
+      } catch (error) {
+        if (isUniqueViolation(error, 'channel_reports_open')) {
+          throw conflict('already_reported', 'Your report on this is still open');
+        }
+        // Deleted or locked meanwhile: the guard finds nothing shown.
+        if (translateDbError(error) instanceof DbRuleViolation) throw notFound();
+        throw error;
+      }
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/channels/:channelId/messages/:messageId/remove',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'The team removes a message, with a reason told to its author (F-98 point 4)',
+        params: messageParams,
+        body: removeBody,
+        response: { 200: z.object({ closed: z.number().int() }) },
+      },
+    },
+    async (request) => {
+      const { creatorId, channelId, messageId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      if (!isUuid(channelId) || !isUuid(messageId)) throw notFound();
+      const reason = checkedDecision(request.body.reason);
+      const removal = await removeForTeam(
+        tenant,
+        { channelId, messageId },
+        reason,
+        viewerOf(request).user.id,
+        now(),
+      );
+      if (removal === null) throw notFound();
+      await afterRemoval(request, creatorId, channelId, removal, reason);
+      return { closed: removal.closed };
+    },
+  );
+
+  /** The people kept out of writing now: blocked on the page, or muted (F-95 point 4). */
+  async function restrainedCount(tenant: TenantDb, at: Date): Promise<number> {
+    const [blocks, mutes] = await Promise.all([
+      tenant.inboxBlock.findMany({ select: { userId: true } }),
+      tenant.forumMute.findMany({ where: { mutedUntil: { gt: at } }, select: { userId: true } }),
+    ]);
+    return new Set([...blocks, ...mutes].map((row) => row.userId)).size;
+  }
+
+  app.get(
+    '/v1/creators/:creatorId/studio/channels/moderation',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'The card «Moderation» beside the channels: queues and the shared filter',
+        params: creatorParams,
+        response: { 200: moderationView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const [openReports, restrained, settings] = await Promise.all([
+        tenant.chatReport.count({ where: { status: 'open' } }),
+        restrainedCount(tenant, now()),
+        tenant.forumSettings.findUnique({
+          where: { creatorId },
+          select: { filterOn: true, filterWords: true },
+        }),
+      ]);
+      return {
+        openReports,
+        restrained,
+        filter: settings?.filterOn ?? false,
+        words: settings?.filterWords ?? [],
+      };
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/studio/channels/reports',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'The open reports on channel messages, oldest first (F-98 point 4)',
+        params: creatorParams,
+        response: { 200: reportsView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const [rows, total, name] = await Promise.all([
+        tenant.chatReport.findMany({
+          where: { status: 'open' },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: CHANNEL_REPORTS_PAGE_SIZE,
+          select: {
+            id: true,
+            description: true,
+            createdAt: true,
+            message: {
+              select: {
+                id: true,
+                channelId: true,
+                parentId: true,
+                body: true,
+                asCreator: true,
+                removedAt: true,
+                lockedAt: true,
+                author: { select: { displayName: true } },
+                channel: { select: { name: true } },
+                pictures: { select: { mediaId: true } },
+              },
+            },
+          },
+        }),
+        tenant.chatReport.count({ where: { status: 'open' } }),
+        pageName(tenant, creatorId),
+      ]);
+      return {
+        reports: rows.map((row) => {
+          const { message } = row;
+          // Deleted, or locked by the moderation of Aera: gone for the team too.
+          const removed = gone(message);
+          return {
+            id: row.id,
+            target: {
+              channelId: message.channelId,
+              channelName: message.channel.name,
+              messageId: message.id,
+              parentId: message.parentId,
+              excerpt:
+                removed || message.body === null || message.body === ''
+                  ? null
+                  : excerptOf(message.body),
+              pictures: removed ? 0 : message.pictures.length,
+              authorName: removed ? null : message.asCreator ? name : message.author.displayName,
+              removed,
+            },
+            description: row.description,
+            createdAt: row.createdAt,
+          };
+        }),
+        total,
+      };
+    },
+  );
+
+  /** An open report of the team's queue, by its id. */
+  async function openReportOf(tenant: TenantDb, reportId: string) {
+    const found = isUuid(reportId)
+      ? await tenant.chatReport.findFirst({
+          where: { id: reportId, status: 'open' },
+          select: { channelId: true, messageId: true },
+        })
+      : null;
+    if (found === null) throw notFound();
+    return found;
+  }
+
+  app.post(
+    '/v1/creators/:creatorId/studio/channels/reports/:reportId/remove',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Removes the message a report names, with a reason told to its author (F-98)',
+        params: reportParams,
+        body: removeBody,
+        response: { 200: z.object({ closed: z.number().int() }) },
+      },
+    },
+    async (request) => {
+      const { creatorId, reportId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const reason = checkedDecision(request.body.reason);
+      const target = await openReportOf(tenant, reportId);
+      const removal = await removeForTeam(tenant, target, reason, viewerOf(request).user.id, now());
+      if (removal === null) throw conflict('channel_report_gone', 'It is deleted already');
+      await afterRemoval(request, creatorId, target.channelId, removal, reason);
+      return { closed: removal.closed };
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/studio/channels/reports/:reportId/dismiss',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Kanäle'],
+        summary: 'Dismisses the reports on the message this one names: it stays (F-98)',
+        params: reportParams,
+        response: { 200: z.object({ closed: z.number().int() }) },
+      },
+    },
+    async (request) => {
+      const { creatorId, reportId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const actor = viewerOf(request).user.id;
+      const target = await openReportOf(tenant, reportId);
+      // The team decides about the message, not about each report.
+      const { count } = await tenant.chatReport.updateMany({
+        where: { messageId: target.messageId, status: 'open' },
+        data: { status: 'dismissed', decision: null, closedBy: actor, closedAt: now() },
+      });
+      return { closed: count };
+    },
+  );
+
   // ── Reactions (part 7b, F-98 point 3) ──────────────────────────────
 
   /** Gives or takes back one of the six reactions; the message as it now shows. */
@@ -1283,7 +1760,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
     requireWrite(rights);
     await requireSwitchOn(db, 'channels');
     const found = await messageOf(reader, channelId, messageId);
-    if (found.removedAt !== null) throw conflict('message_deleted', 'The message was deleted');
+    if (gone(found)) throw conflict('message_deleted', 'The message was deleted');
     if (!isChannelReaction(reaction)) {
       throw unprocessable('reaction_unknown', 'Choose one of the six reactions');
     }

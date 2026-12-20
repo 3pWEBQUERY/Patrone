@@ -19,6 +19,7 @@ import { callApi } from '../../auth/api';
 import { AudienceField, audiencesFor } from '../forum/StudioForum';
 import { useGeneralError } from '../onboarding/steps/common';
 import { ChannelBoard } from './Channels';
+import { ChannelModerationCard, ChannelReportQueue } from './ChannelModeration';
 import {
   channelAccessBody,
   channelPaths,
@@ -51,6 +52,7 @@ export function StudioChannelsPanel({
   const [channels, setChannels] = useState<readonly StudioChannel[] | null>(null);
   const [version, setVersion] = useState(0);
   const [editing, setEditing] = useState<StudioChannel | 'new' | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   const [note, setNote] = useState('');
 
   useEffect(() => {
@@ -96,11 +98,26 @@ export function StudioChannelsPanel({
           onEdit: (channelId) =>
             setEditing(channels?.find((entry) => entry.id === channelId) ?? null),
           onMove: (channelId, delta) => void move(channelId, delta),
+          side: (
+            <ChannelModerationCard
+              creatorId={creatorId}
+              version={version}
+              onReview={() => setReviewing(true)}
+            />
+          ),
         }}
       />
       <p className="sr-only" role="status" aria-live="polite">
         {note}
       </p>
+      {reviewing && (
+        <ChannelReportQueue
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          onClose={() => setReviewing(false)}
+          onDone={changed}
+        />
+      )}
       {editing !== null && (
         <ChannelDialog
           creatorId={creatorId}

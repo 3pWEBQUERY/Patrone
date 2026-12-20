@@ -1702,6 +1702,49 @@ describe('appeals and the answer to reports (F-49, points 5 and 6)', () => {
       'The team of Mira Vale did not release your topic “Deal” because it breaks the rules of the page.',
     );
   });
+
+  it('tells the author that the team removed a channel message (F-98)', () => {
+    const job = {
+      kind: 'channel_removed' as const,
+      to: 'fan@example.test',
+      locale: 'de-CH' as const,
+      pageName: 'Mira Vale',
+      channelName: 'Allgemein',
+      excerpt: 'Kauf hier billig',
+      outcome: 'removed' as const,
+      reason: 'Keine Werbung im Kanal.\n\nSiehe Regel 2.',
+    };
+    expect(emailJob.safeParse(job).success).toBe(true);
+    const de = renderEmail(job);
+    expect(de.subject).toBe('Deine Nachricht in #Allgemein bei Mira Vale wurde entfernt');
+    expect(de.text).toContain(
+      'Das Team von Mira Vale hat deine Nachricht «Kauf hier billig» aus dem Kanal #Allgemein entfernt, weil sie gegen die Regeln der Seite verstösst.',
+    );
+    expect(de.text).toContain('Begründung des Teams:\nKeine Werbung im Kanal.');
+    expect(de.html).toContain('Siehe Regel 2.');
+    // A message of pictures only is named by its channel alone.
+    const pictures = renderEmail({ ...job, excerpt: null });
+    expect(pictures.text).toContain(
+      'Das Team von Mira Vale hat deine Nachricht aus dem Kanal #Allgemein entfernt,',
+    );
+    const declined = renderEmail({ ...job, outcome: 'declined' });
+    expect(declined.subject).toBe(
+      'Deine Nachricht in #Allgemein bei Mira Vale wurde nicht freigegeben',
+    );
+    expect(declined.text).toContain('«Kauf hier billig» im Kanal #Allgemein nicht freigegeben');
+    const en = renderEmail({ ...job, locale: 'en', excerpt: 'Buy <b>now</b>' });
+    expect(en.subject).toBe('Your message in #Allgemein on Mira Vale was removed');
+    expect(en.text).toContain(
+      'The team of Mira Vale removed your message “Buy <b>now</b>” from the channel #Allgemein',
+    );
+    expect(en.html).not.toContain('<b>now</b>');
+    const enDeclined = renderEmail({ ...job, locale: 'en', outcome: 'declined' });
+    expect(enDeclined.text).toContain(
+      'did not release your message “Kauf hier billig” in the channel #Allgemein',
+    );
+    expect(emailJob.safeParse({ ...job, reason: '' }).success).toBe(false);
+    expect(emailJob.safeParse({ ...job, channelName: '' }).success).toBe(false);
+  });
 });
 
 describe('the kinds of e-mail one can end (F-6, section 24)', () => {

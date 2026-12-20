@@ -123,7 +123,12 @@ export const channelResolvers: ResourceResolvers = {
 export const channelMediaHolders: MediaHolders = async (tenant, mediaId) => {
   const rows = await tenant.chatMessageMedia.findMany({
     where: { mediaId, message: { removedAt: null } },
-    select: { channelId: true },
+    select: { channelId: true, message: { select: { lockedAt: true } } },
   });
-  return rows.map((row) => ({ type: 'channel' as const, id: row.channelId }));
+  // Those of a message the moderation locked are seen by nobody (A-4).
+  return rows.map((row) => ({
+    type: 'channel' as const,
+    id: row.channelId,
+    locked: row.message.lockedAt !== null,
+  }));
 };

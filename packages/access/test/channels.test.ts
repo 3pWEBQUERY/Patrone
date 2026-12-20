@@ -338,6 +338,71 @@ describe('pictures in channels (F-98: up to 4 per message)', () => {
       reason: 'not_found',
     });
   });
+
+  async function platformUser(role: 'admin' | 'moderator') {
+    return (
+      await client.user.create({
+        data: { email: `${unique(role)}@example.test`, platformRole: role },
+      })
+    ).id;
+  }
+
+  it('shows the pictures of a message the moderation locked to nobody, the team included (A-4)', async () => {
+    const page = await channelPage();
+    const open = await page.channel({ read: 'public' });
+    const { messageId, file } = await picture(page, open);
+    const other = await picture(page, open);
+    const done = await db.moderation.lock({
+      target: { type: 'channel_message', creatorId: page.creatorId, id: messageId },
+      reason: 'Verstoss gegen die Regeln der Plattform.',
+      actorUserId: await platformUser('admin'),
+      now: new Date(),
+    });
+    expect(done).toMatchObject({ status: 'done' });
+    for (const viewer of [ANONYMOUS, user(page.atelierMember), user(page.owner)]) {
+      expect(await access.canAccessMedia(viewer, file)).toEqual({
+        allowed: false,
+        reason: 'locked',
+      });
+    }
+    // The pictures of another message are not touched.
+    expect((await access.canAccessMedia(ANONYMOUS, other.file)).allowed).toBe(true);
+    const undone = await db.moderation.unlock({
+      target: { type: 'channel_message', creatorId: page.creatorId, id: messageId },
+      reason: 'Doch kein Verstoss.',
+      actorUserId: await platformUser('admin'),
+      now: new Date(),
+    });
+    expect(undone).toMatchObject({ status: 'done' });
+    expect((await access.canAccessMedia(ANONYMOUS, file)).allowed).toBe(true);
+  });
+
+  it('shows a reported message’s pictures to the moderation of Aera, and no others', async () => {
+    const page = await channelPage();
+    const open = await page.channel({ read: 'tiers' }, [page.tiers.atelier]);
+    const { messageId, file } = await picture(page, open);
+    const other = await picture(page, open);
+    const moderator = await platformUser('moderator');
+    expect(await access.reviewMedia(user(moderator), file)).toEqual({
+      allowed: false,
+      reason: 'not_found',
+    });
+    const made = await db.moderation.report({
+      target: { type: 'channel_message', creatorId: page.creatorId, id: messageId },
+      kind: 'report',
+      reason: 'illegal',
+      reporterUserId: page.atelierMember,
+      description: 'Das ist rechtswidrig.',
+      now: new Date(),
+      dueAt: new Date(Date.now() + 24 * HOUR),
+    });
+    expect(made).toMatchObject({ status: 'created' });
+    expect(await access.reviewMedia(user(moderator), file)).toEqual({
+      allowed: true,
+      via: 'moderation',
+    });
+    expect((await access.reviewMedia(user(moderator), other.file)).allowed).toBe(false);
+  });
 });
 
 describe('kept out of the channels with the forum (F-98 point 4)', () => {

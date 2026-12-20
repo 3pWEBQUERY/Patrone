@@ -54,6 +54,8 @@ import {
   type ThreadView,
 } from './model';
 import { useChannelsLive } from './useChannelsLive';
+import { ChannelRemoveDialog } from './ChannelModeration';
+import { ReportDialog } from '../forum/ForumModeration';
 import styles from './Channels.module.css';
 
 /** Where the channels are shown: on the page for a fan, or in the studio. */
@@ -72,6 +74,8 @@ export interface ChannelTools {
   readonly onAdd: () => void;
   readonly onEdit: (channelId: string) => void;
   readonly onMove: (channelId: string, delta: -1 | 1) => void;
+  /** What stands below the list of channels: the card «Moderation». */
+  readonly side?: ReactNode;
 }
 
 function useChannelError() {
@@ -327,80 +331,83 @@ export function ChannelBoard({
       data-channels-board=""
       data-thread={threadOf === null ? undefined : ''}
     >
-      <section className={styles.list} aria-labelledby={`${creatorId}-channels`}>
-        <h3 id={`${creatorId}-channels`}>{t('list')}</h3>
-        {view.channels.length === 0 ? (
-          <p className={styles.note}>{tools === undefined ? t('none') : t('noneStudio')}</p>
-        ) : (
-          <ul className={styles.channels}>
-            {view.channels.map((entry, index) => (
-              <li key={entry.id} className={styles.channelRow}>
-                <button
-                  type="button"
-                  className={styles.channel}
-                  aria-pressed={entry.id === channelId}
-                  data-channel={entry.name}
-                  onClick={() => choose(entry.id)}
-                >
-                  <span className={styles.hash} aria-hidden="true">
-                    #
-                  </span>
-                  <span className={styles.channelName}>{entry.name}</span>
-                  {entry.read !== null && (
-                    <>
-                      <Icon name="lock" />
-                      <span className="sr-only">, {t('locked')}</span>
-                    </>
+      <div className={styles.side}>
+        <section className={styles.list} aria-labelledby={`${creatorId}-channels`}>
+          <h3 id={`${creatorId}-channels`}>{t('list')}</h3>
+          {view.channels.length === 0 ? (
+            <p className={styles.note}>{tools === undefined ? t('none') : t('noneStudio')}</p>
+          ) : (
+            <ul className={styles.channels}>
+              {view.channels.map((entry, index) => (
+                <li key={entry.id} className={styles.channelRow}>
+                  <button
+                    type="button"
+                    className={styles.channel}
+                    aria-pressed={entry.id === channelId}
+                    data-channel={entry.name}
+                    onClick={() => choose(entry.id)}
+                  >
+                    <span className={styles.hash} aria-hidden="true">
+                      #
+                    </span>
+                    <span className={styles.channelName}>{entry.name}</span>
+                    {entry.read !== null && (
+                      <>
+                        <Icon name="lock" />
+                        <span className="sr-only">, {t('locked')}</span>
+                      </>
+                    )}
+                    {entry.news && entry.id !== channelId && (
+                      <>
+                        <span className={styles.dot} aria-hidden="true" data-channel-news="" />
+                        <span className="sr-only">, {t('news')}</span>
+                      </>
+                    )}
+                  </button>
+                  {tools !== undefined && (
+                    <span className={styles.tools}>
+                      <button
+                        type="button"
+                        className={styles.tool}
+                        disabled={index === 0}
+                        aria-label={t('moveUp', { name: entry.name })}
+                        onClick={() => tools.onMove(entry.id, -1)}
+                      >
+                        <Icon name="up" />
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.tool}
+                        disabled={index === view.channels.length - 1}
+                        aria-label={t('moveDown', { name: entry.name })}
+                        onClick={() => tools.onMove(entry.id, 1)}
+                      >
+                        <Icon name="down" />
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.tool}
+                        aria-label={t('editChannel', { name: entry.name })}
+                        data-channel-edit={entry.name}
+                        onClick={() => tools.onEdit(entry.id)}
+                      >
+                        <Icon name="pen" />
+                      </button>
+                    </span>
                   )}
-                  {entry.news && entry.id !== channelId && (
-                    <>
-                      <span className={styles.dot} aria-hidden="true" data-channel-news="" />
-                      <span className="sr-only">, {t('news')}</span>
-                    </>
-                  )}
-                </button>
-                {tools !== undefined && (
-                  <span className={styles.tools}>
-                    <button
-                      type="button"
-                      className={styles.tool}
-                      disabled={index === 0}
-                      aria-label={t('moveUp', { name: entry.name })}
-                      onClick={() => tools.onMove(entry.id, -1)}
-                    >
-                      <Icon name="up" />
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.tool}
-                      disabled={index === view.channels.length - 1}
-                      aria-label={t('moveDown', { name: entry.name })}
-                      onClick={() => tools.onMove(entry.id, 1)}
-                    >
-                      <Icon name="down" />
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.tool}
-                      aria-label={t('editChannel', { name: entry.name })}
-                      data-channel-edit={entry.name}
-                      onClick={() => tools.onEdit(entry.id)}
-                    >
-                      <Icon name="pen" />
-                    </button>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {tools !== undefined && view.channels.length < CHANNELS_MAX && (
-          <TextButton className={styles.add} onClick={tools.onAdd} data-channel-add="">
-            <Icon name="plus" />
-            {t('addChannel')}
-          </TextButton>
-        )}
-      </section>
+                </li>
+              ))}
+            </ul>
+          )}
+          {tools !== undefined && view.channels.length < CHANNELS_MAX && (
+            <TextButton className={styles.add} onClick={tools.onAdd} data-channel-add="">
+              <Icon name="plus" />
+              {t('addChannel')}
+            </TextButton>
+          )}
+        </section>
+        {tools?.side}
+      </div>
 
       {channel !== null && (
         <section className={styles.main} aria-labelledby={`${creatorId}-channel-name`}>
@@ -757,6 +764,8 @@ function MessageItem({
   const error = useChannelError();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [picking, setPicking] = useState(false);
   const reactRef = useRef<HTMLButtonElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -914,10 +923,55 @@ function MessageItem({
               {t('delete')}
             </button>
           )}
+          {message.canReport && (
+            <button
+              type="button"
+              className={styles.action}
+              aria-label={t('reportLabel', { name })}
+              data-message-report=""
+              onClick={() => setReporting(true)}
+            >
+              {t('report')}
+            </button>
+          )}
+          {message.canRemove && csrfToken !== null && (
+            <button
+              type="button"
+              className={styles.action}
+              aria-label={t('removeLabel', { name })}
+              data-message-remove=""
+              onClick={() => setRemoving(true)}
+            >
+              {t('remove')}
+            </button>
+          )}
         </div>
       )}
       {deleting && (
         <DeleteDialog onCancel={() => setDeleting(false)} onConfirm={() => void remove()} />
+      )}
+      {reporting && (
+        <ReportDialog
+          csrfToken={csrfToken}
+          signInUrl={place.signInUrl}
+          path={channelPaths.report(place.creatorId, channelId, message.id)}
+          title={t('reportTitle')}
+          name={t('reportSubject', { name })}
+          onClose={() => setReporting(false)}
+        />
+      )}
+      {removing && csrfToken !== null && (
+        <ChannelRemoveDialog
+          csrfToken={csrfToken}
+          path={channelPaths.remove(place.creatorId, channelId, message.id)}
+          author={message.author.creator ? 'creator' : 'fan'}
+          onClose={() => setRemoving(false)}
+          onDone={(text) => {
+            setRemoving(false);
+            onNote(text);
+            onDeleted(message);
+          }}
+        />
       )}
     </li>
   );

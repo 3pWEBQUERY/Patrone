@@ -65,6 +65,10 @@ export interface ChatMessageView {
   readonly canEdit: boolean;
   readonly canDelete: boolean;
   readonly canReply: boolean;
+  /** «Melden»: signed in, not on the team, not one's own (F-98 point 4). */
+  readonly canReport: boolean;
+  /** «Entfernen»: the team, on anyone else's message (F-98 point 4). */
+  readonly canRemove: boolean;
   /** The reactions given, in a fixed order, with their count; never who gave them. */
   readonly reactions: readonly ReactionView[];
   readonly canReact: boolean;
@@ -93,6 +97,40 @@ export interface ThreadView {
   readonly replies: readonly ChatMessageView[];
   /** Newer answers are left; read on with `after`. */
   readonly more: boolean;
+}
+
+/** The card «Moderation» beside the channels in the studio (F-98 point 4). */
+export interface ChannelModerationView {
+  readonly openReports: number;
+  /** Blocked on the page or muted now, in forum and channels alike. */
+  readonly restrained: number;
+  /** The word filter of forum and channels. */
+  readonly filter: boolean;
+  readonly words: readonly string[];
+}
+
+/** A report in the team's queue: the message it names, as the team sees it now. */
+export interface ChannelQueuedReport {
+  readonly id: string;
+  readonly target: {
+    readonly channelId: string;
+    readonly channelName: string;
+    readonly messageId: string;
+    readonly parentId: string | null;
+    /** Null once gone, or for pictures only. */
+    readonly excerpt: string | null;
+    readonly pictures: number;
+    /** Null once gone. */
+    readonly authorName: string | null;
+    readonly removed: boolean;
+  };
+  readonly description: string;
+  readonly createdAt: string;
+}
+
+export interface ChannelReportsView {
+  readonly reports: readonly ChannelQueuedReport[];
+  readonly total: number;
 }
 
 /** A channel as the team sees it in the studio. */
@@ -140,6 +178,18 @@ export const channelPaths = {
   picture: (creatorId: string, mediaId: string, variant: 'w480' | 'w960' | 'w1600') =>
     `${page(creatorId)}/media/${encodeURIComponent(mediaId)}/files/${variant}`,
   live: (creatorId: string) => `${page(creatorId)}/channels/live`,
+  /** «Melden» (F-98 point 4). */
+  report: (creatorId: string, channelId: string, messageId: string) =>
+    `${one(creatorId, channelId)}/messages/${encodeURIComponent(messageId)}/report`,
+  /** «Entfernen» by the team, with a reason. */
+  remove: (creatorId: string, channelId: string, messageId: string) =>
+    `${one(creatorId, channelId)}/messages/${encodeURIComponent(messageId)}/remove`,
+  moderation: (creatorId: string) => `${page(creatorId)}/studio/channels/moderation`,
+  reports: (creatorId: string) => `${page(creatorId)}/studio/channels/reports`,
+  removeReported: (creatorId: string, reportId: string) =>
+    `${page(creatorId)}/studio/channels/reports/${encodeURIComponent(reportId)}/remove`,
+  dismissReport: (creatorId: string, reportId: string) =>
+    `${page(creatorId)}/studio/channels/reports/${encodeURIComponent(reportId)}/dismiss`,
   studio: (creatorId: string) => `${page(creatorId)}/studio/channels`,
   studioOrder: (creatorId: string) => `${page(creatorId)}/studio/channels/order`,
   studioChannel: (creatorId: string, channelId: string) =>
