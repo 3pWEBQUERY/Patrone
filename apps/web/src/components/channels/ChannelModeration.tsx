@@ -46,6 +46,7 @@ export function ChannelModerationCard({
   version,
   onReview,
   onReviewHeld,
+  onReviewPeople,
   onEditWords,
   onChanged,
 }: {
@@ -55,6 +56,8 @@ export function ChannelModerationCard({
   version: number;
   onReview: () => void;
   onReviewHeld: () => void;
+  /** «Ansehen»: whom the team keeps from writing now. */
+  onReviewPeople: () => void;
   /** «Wörter bearbeiten», with the list as it is now. */
   onEditWords: (words: readonly string[]) => void;
   /** The switch was saved: the card follows. */
@@ -103,6 +106,7 @@ export function ChannelModerationCard({
 
   const open = view?.openReports ?? 0;
   const held = view?.held ?? 0;
+  const restrained = view?.restrained ?? 0;
   const words = view?.words.length ?? 0;
   return (
     <section
@@ -138,6 +142,20 @@ export function ChannelModerationCard({
                 data-held-review=""
               >
                 {t('review')}
+              </Button>
+            </p>
+          )}
+          {restrained > 0 && (
+            <p className={forumStyles.sideRow}>
+              <span data-restrained={restrained}>{t('restrained', { count: restrained })}</span>
+              <Button
+                variant="line"
+                size="small"
+                aria-label={t('showRestrained')}
+                onClick={onReviewPeople}
+                data-restrained-show=""
+              >
+                {t('show')}
               </Button>
             </p>
           )}

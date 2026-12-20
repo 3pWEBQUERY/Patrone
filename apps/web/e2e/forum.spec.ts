@@ -792,12 +792,14 @@ test.describe('Forum (F-94, F-95)', () => {
     await dialog.getByRole('button', { name: 'Stummschalten' }).click();
     await expect(dialog.getByText('Wähl aus, wie lange.')).toBeVisible();
     await dialog.getByRole('radio', { name: '7 Tage' }).check();
-    await expect(dialog).toContainText('Nur im Forum.');
+    await expect(dialog).toContainText('Nur im Forum und in den Kanälen.');
     await expectNoBlockingFindings(page);
     await dialog.getByRole('button', { name: 'Stummschalten' }).click();
     await expect(dialog).toBeHidden();
     await expect(
-      page.getByRole('status').filter({ hasText: 'Max: Im Forum stummgeschaltet bis' }),
+      page
+        .getByRole('status')
+        .filter({ hasText: 'Max: Im Forum und in den Kanälen stummgeschaltet bis' }),
     ).toHaveCount(1);
     await expect(moderation).toContainText('1 Person stummgeschaltet oder gesperrt');
 
@@ -818,7 +820,7 @@ test.describe('Forum (F-94, F-95)', () => {
     await answer.getByRole('button', { name: 'Max stummschalten oder sperren' }).click();
     dialog = page.getByRole('dialog', { name: 'Max stummschalten' });
     await expect(dialog.locator('[data-restraint-state="muted"]')).toContainText(
-      'Im Forum stummgeschaltet bis',
+      'Im Forum und in den Kanälen stummgeschaltet bis',
     );
     await dialog.getByRole('radio', { name: 'Sperren' }).check();
     await expect(dialog).toContainText('Die Sperre gilt für die ganze Seite, auch im Postfach');

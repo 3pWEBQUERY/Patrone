@@ -1311,19 +1311,23 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
   }
 
   /**
-   * A fan of this page's forum, as the team sees them: someone who wrote
-   * in it as a fan, or whom the team keeps out already. Anyone else, the
-   * team and deleted accounts are not found.
+   * A fan of this page's forum and channels, as the team sees them:
+   * someone who wrote in either as a fan, or whom the team keeps out
+   * already. Anyone else, the team and deleted accounts are not found.
    */
   async function forumPerson(tenant: TenantDb, creatorId: string, userId: string) {
     if (!isUuid(userId)) throw notFound();
     const account = { select: { displayName: true, email: true, anonymizedAt: true } } as const;
-    const [wrote, answered, block, mute, team] = await Promise.all([
+    const [wrote, answered, chatted, block, mute, team] = await Promise.all([
       tenant.forumTopic.findFirst({
         where: { authorId: userId, asCreator: false },
         select: { author: account },
       }),
       tenant.forumReply.findFirst({
+        where: { authorId: userId, asCreator: false },
+        select: { author: account },
+      }),
+      tenant.chatMessage.findFirst({
         where: { authorId: userId, asCreator: false },
         select: { author: account },
       }),
@@ -1334,7 +1338,8 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       }),
       app.access.actsFor({ kind: 'user', userId }, creatorId),
     ]);
-    const found = wrote?.author ?? answered?.author ?? block?.user ?? mute?.user ?? null;
+    const found =
+      wrote?.author ?? answered?.author ?? chatted?.author ?? block?.user ?? mute?.user ?? null;
     if (found === null || found.anonymizedAt !== null || team !== null) throw notFound();
     return {
       id: userId,
@@ -3671,7 +3676,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       schema: {
         tags: ['Forum'],
         summary:
-          'Mutes a fan in the forum for 1, 7 or 30 days, or blocks them on the page (F-95 point 4)',
+          'Mutes a fan in forum and channels for 1, 7 or 30 days, or blocks them on the page (F-95, F-98 point 4)',
         params: personParams,
         body: restraintBody,
         response: { 200: personView },

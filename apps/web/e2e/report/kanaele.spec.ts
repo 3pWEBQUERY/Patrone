@@ -14,7 +14,7 @@ import { photoFolder, repo } from './prototypes';
  * pictures, one more waiting in the composer; part 7c the card
  * «Moderation» beside the channels with its queue, «Melden» on a message,
  * and the word filter: the queue «Nachrichten freigeben» and a message that
- * waits, as its author sees it. There is no image of
+ * waits, as its author sees it; «Stummschalten» from a message. There is no image of
  * the channels; the forum's look is the model. Run with
  * `pnpm --filter @aera/web report:photos kanaele`.
  */
@@ -350,4 +350,22 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
     caret: 'initial',
   });
   await fan.page.context().close();
+
+  // «Stummschalten» from Noah's message in the studio (part 7c-3).
+  await page.reload();
+  await page
+    .locator('[data-channel-log] li', { hasText: 'Tickets für Bern' })
+    .getByRole('button', { name: 'Noah stummschalten oder sperren' })
+    .click();
+  const restrain = page.getByRole('dialog', { name: 'Noah stummschalten' });
+  await restrain.getByRole('radio', { name: '7 Tage' }).check();
+  await expect(restrain).toContainText('Nur im Forum und in den Kanälen.');
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}kanaele-stummschalten-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: false,
+    caret: 'initial',
+  });
 });

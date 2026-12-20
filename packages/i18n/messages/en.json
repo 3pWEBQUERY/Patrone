@@ -5016,9 +5016,9 @@
       "show": "View",
       "showRestrained": "View muted and blocked people",
       "stateBlocked": "Blocked on the whole page.",
-      "stateMuted": "Muted in the forum until {date}.",
+      "stateMuted": "Muted in the forum and the channels until {date}.",
       "restrainTitle": "Mute {name}",
-      "restrainLede": "The person still reads the forum but no longer writes, rates or votes. They can still report and delete their own posts.",
+      "restrainLede": "The person still reads the forum and the channels but no longer writes, reacts, rates or votes. They can still report and delete what they wrote.",
       "restrainHow": "For how long?",
       "choices": {
         "1": "1 day",
@@ -5026,7 +5026,7 @@
         "30": "30 days",
         "blocked": "Block"
       },
-      "muteNote": "Only in the forum. Afterwards the person can write again on their own.",
+      "muteNote": "Only in the forum and the channels. Afterwards the person can write again on their own.",
       "blockNote": "The block holds on the whole page, in the inbox too, until you lift it.",
       "restrainMissing": "Choose for how long.",
       "mute": "Mute",
@@ -5037,7 +5037,7 @@
       "restrainDone": "{name}: {state}",
       "lifted": "{name} can write again.",
       "restrainedTitle": "Muted and blocked",
-      "restrainedLede": "These people still read the forum but write nothing. Newest first.",
+      "restrainedLede": "These people still read the forum and the channels but write nothing. Newest first.",
       "restrainedEmpty": "Nobody is muted or blocked.",
       "restrainedMore": "{count, plural, one {# more person follows} other {# more people follow}} once you let someone here write again."
     },
@@ -5243,7 +5243,9 @@
       "reportSubject": "Message by {name}",
       "held": "In review",
       "heldMine": "Everyone sees it once the team releases it. Until then, answers and reactions are not possible.",
-      "heldTeam": "Waits for release. You decide in the studio under «Moderation»."
+      "heldTeam": "Waits for release. You decide in the studio under «Moderation».",
+      "restrain": "Mute",
+      "restrainLabel": "Mute or block {name}"
     },
     "reactions": {
       "given": "Reactions",
@@ -5371,7 +5373,10 @@
       "declined": "Message declined. The person gets your reason by e-mail.",
       "declineTitle": "Decline message",
       "declineLede": "The message is deleted with its pictures and never shown. The person gets your reason by e-mail.",
-      "declineConfirm": "Decline message"
+      "declineConfirm": "Decline message",
+      "restrained": "{count, plural, one {# person muted or blocked} other {# people muted or blocked}}",
+      "show": "View",
+      "showRestrained": "View muted and blocked people"
     }
   }
 }

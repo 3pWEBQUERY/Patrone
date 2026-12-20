@@ -265,7 +265,7 @@ interface Message {
   id: string;
   channelId: string;
   parentId: string | null;
-  author: { name: string | null; creator: boolean };
+  author: { name: string | null; creator: boolean; person?: string | null };
   body: string | null;
   editedAt: string | null;
   removed: boolean;
@@ -458,7 +458,11 @@ describe('who reads a channel and writes in it (C-1, F-98 points 1 and 2)', () =
     const paying = await member(page, 'Noah');
     const read = await ok<{ messages: Message[] }>(paying.who, 'GET', messages(page, locked.id));
     expect(read.messages.map((entry) => entry.body)).toEqual(['Nur für Mitglieder']);
-    expect(read.messages[0]?.author).toEqual({ name: 'Mara Lindqvist', creator: true });
+    expect(read.messages[0]?.author).toEqual({
+      name: 'Mara Lindqvist',
+      creator: true,
+      person: null,
+    });
   });
 
   it('shows nothing of a draft page, nor of channels switched off, but to the team', async () => {
@@ -534,7 +538,7 @@ describe('who reads a channel and writes in it (C-1, F-98 points 1 and 2)', () =
       canReply: true,
     });
     const team = await write(page.who, page, open.id, 'Willkommen!');
-    expect(team.author).toEqual({ name: 'Mara Lindqvist', creator: true });
+    expect(team.author).toEqual({ name: 'Mara Lindqvist', creator: true, person: null });
     await refused(
       paying.who,
       'POST',
@@ -2484,5 +2488,87 @@ describe('moderation in channels (F-98 point 4, as in the forum)', () => {
     await ok(page.who, 'PUT', url(team.id), { body: 'Werbung vom Team' });
     await ok(page.who, 'PUT', filterUrl(page), { filter: false });
     await ok(lina.who, 'PUT', url(said.id), { body: 'Hallo Werbung' });
+  });
+
+  // ── Muting and blocking from a message (part 7c-3, as in the forum) ──
+
+  it('lets the team mute or block whoever wrote a message, as in the forum', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public' }, 'Allgemein');
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah');
+    const quiet = await follower(page, 'Mia');
+    const said = await write(lina.who, page, open.id, 'Hallo zusammen');
+    await write(page.who, page, open.id, 'Willkommen');
+    const people = `${page.base}/studio/forum/people`;
+    const restraint = `${people}/${lina.userId}/restraint`;
+    // Only the team learns who wrote a fan's message; never on the page's own.
+    const authors = async (who: Identity) =>
+      (await listOf(who, page, open.id)).map((message) => message.author.person);
+    expect(await authors(page.who)).toEqual([lina.userId, null]);
+    expect(await authors(noah.who)).toEqual([null, null]);
+    expect(await authors(lina.who)).toEqual([null, null]);
+    expect(await authors(ANONYMOUS)).toEqual([null, null]);
+    // A fan who wrote in the channels only is found; one who never wrote is not.
+    expect(await ok(page.who, 'GET', `${people}/${lina.userId}`)).toEqual({
+      id: lina.userId,
+      name: 'Lina',
+      restraint: null,
+    });
+    await refused(page.who, 'GET', `${people}/${quiet.userId}`, undefined, 404, 'not_found');
+    await refused(noah.who, 'GET', `${people}/${lina.userId}`, undefined, 404, 'not_found');
+    await refused(noah.who, 'PUT', restraint, { kind: 'muted', days: 1 }, 404, 'not_found');
+
+    // Muted: reads on, writes and reacts no more, in the channels too.
+    const muted = await ok<{ restraint: { kind: string } }>(page.who, 'PUT', restraint, {
+      kind: 'muted',
+      days: 7,
+    });
+    expect(muted.restraint.kind).toBe('muted');
+    expect(await listOf(lina.who, page, open.id)).toHaveLength(2);
+    await refused(
+      lina.who,
+      'POST',
+      messages(page, open.id),
+      { body: 'Und?' },
+      403,
+      'channel_muted',
+    );
+    await refused(
+      lina.who,
+      'PUT',
+      `${messages(page, open.id)}/${said.id}/reactions/heart`,
+      undefined,
+      403,
+      'channel_muted',
+    );
+    expect(await ok(page.who, 'GET', summaryUrl(page))).toMatchObject({ restrained: 1 });
+    const list = await ok<{ people: { id: string; restraint: { kind: string } }[] }>(
+      page.who,
+      'GET',
+      people,
+    );
+    expect(list.people.map((person) => [person.id, person.restraint.kind])).toEqual([
+      [lina.userId, 'muted'],
+    ]);
+    // Blocked on the page.
+    await ok(page.who, 'PUT', restraint, { kind: 'blocked' });
+    await refused(
+      lina.who,
+      'POST',
+      messages(page, open.id),
+      { body: 'Und?' },
+      403,
+      'channel_blocked',
+    );
+    // Lifted: writes again.
+    await ok(page.who, 'DELETE', restraint);
+    await write(lina.who, page, open.id, 'Wieder da');
+    expect(await ok(page.who, 'GET', summaryUrl(page))).toMatchObject({ restrained: 0 });
+    // A message removed by the team says no more who wrote it.
+    await ok(page.who, 'POST', `${messages(page, open.id)}/${said.id}/remove`, {
+      reason: 'Bitte nicht.',
+    });
+    expect((await authors(page.who)).filter((person) => person !== null)).toEqual([lina.userId]);
   });
 });

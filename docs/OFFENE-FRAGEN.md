@@ -1877,3 +1877,6 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Das Team entscheidet in der Warteschlange «Nachrichten freigeben» mit «Freigeben» oder «Ablehnen» (Begründung per E-Mail), nicht mit «Entfernen» im Kanal.
   - Eine Änderung an einer gezeigten Nachricht, die ein neues Wort der Liste bringt, wird abgewiesen. Eine gezeigte Nachricht geht nie zurück in die Prüfung.
   - Eine freigegebene Nachricht behält die Zeit, zu der sie geschrieben wurde.
+- **Festlegungen (Claude) zu 7c-3, 20.12.2026** (Alexander kann sie jederzeit ändern):
+  - «Stummschalten» steht für das Team an jeder Nachricht eines Fans, auch an zurückgehaltenen, nicht an entfernten und nicht an Nachrichten unter dem Namen der Seite.
+  - Stummschalten (1, 7 oder 30 Tage) und Sperren bleiben eine Einstellung für Forum und Kanäle gemeinsam. Die Texte sagen jetzt «im Forum und in den Kanälen».

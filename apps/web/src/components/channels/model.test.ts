@@ -22,7 +22,7 @@ function message(id: string, createdAt: string, extra: Partial<ChatMessageView> 
     id,
     channelId: 'k1',
     parentId: null,
-    author: { name: 'Lina', creator: false },
+    author: { name: 'Lina', creator: false, person: null },
     body: `Text ${id}`,
     createdAt,
     editedAt: null,

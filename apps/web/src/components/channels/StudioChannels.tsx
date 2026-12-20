@@ -16,7 +16,7 @@ import { Button, Dialog, TextAreaField, TextField } from '@aera/ui';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { callApi } from '../../auth/api';
-import { WordsDialog } from '../forum/ForumModeration';
+import { RestrainedList, WordsDialog } from '../forum/ForumModeration';
 import { AudienceField, audiencesFor } from '../forum/StudioForum';
 import { useGeneralError } from '../onboarding/steps/common';
 import { ChannelBoard } from './Channels';
@@ -53,7 +53,7 @@ export function StudioChannelsPanel({
   const [channels, setChannels] = useState<readonly StudioChannel[] | null>(null);
   const [version, setVersion] = useState(0);
   const [editing, setEditing] = useState<StudioChannel | 'new' | null>(null);
-  const [reviewing, setReviewing] = useState<'reports' | 'held' | null>(null);
+  const [reviewing, setReviewing] = useState<'reports' | 'held' | 'people' | null>(null);
   const [words, setWords] = useState<readonly string[] | null>(null);
   const [note, setNote] = useState('');
 
@@ -93,7 +93,7 @@ export function StudioChannelsPanel({
   return (
     <>
       <ChannelBoard
-        place={{ creatorId, csrfToken, signInUrl: null }}
+        place={{ creatorId, csrfToken, signInUrl: null, onModerated: changed }}
         version={version}
         tools={{
           onAdd: () => setEditing('new'),
@@ -107,6 +107,7 @@ export function StudioChannelsPanel({
               version={version}
               onReview={() => setReviewing('reports')}
               onReviewHeld={() => setReviewing('held')}
+              onReviewPeople={() => setReviewing('people')}
               onEditWords={setWords}
               onChanged={changed}
             />
@@ -126,6 +127,14 @@ export function StudioChannelsPanel({
       )}
       {reviewing === 'held' && (
         <ChannelHeldQueue
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          onClose={() => setReviewing(null)}
+          onDone={changed}
+        />
+      )}
+      {reviewing === 'people' && (
+        <RestrainedList
           creatorId={creatorId}
           csrfToken={csrfToken}
           onClose={() => setReviewing(null)}

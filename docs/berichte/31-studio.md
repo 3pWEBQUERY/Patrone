@@ -2086,3 +2086,46 @@ Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen (a
 
   `pnpm format:check` ist sauber.
 - Nicht gelaufen: die Browser-Tests der übrigen Bereiche.
+
+## Teil 7c-3: Stummschalten und Sperren aus dem Kanal (20.12.2026)
+
+### Was gebaut ist
+
+Das Team schaltet eine Person jetzt direkt an ihrer Nachricht im Kanal stumm oder sperrt sie für die ganze Seite. Stummschalten und Sperre sind dieselben wie im Forum (F-98 Punkt 4: «Wie im Forum gemeinsam») und galten seit 7a schon in den Kanälen. Neu ist, dass das Team sie aus dem Kanal setzt und in der Karte sieht.
+
+- **API:**
+  - Die Nachricht trägt für das Team bei Nachrichten von Fans `author.person`, die Konto-ID, an der «Stummschalten» ansetzt. Fans, Angemeldete ohne Team und Besucher bekommen nie eine ID, auch nicht für die eigene Nachricht, und für Nachrichten unter dem Namen der Seite und für entfernte gibt es keine.
+  - Die Personen-Routen des Forums (`…/studio/forum/people/:userId` und `…/restraint`) finden jetzt auch Fans, die nur in den Kanälen geschrieben haben. Wer nirgends geschrieben hat, bleibt «nicht gefunden». Es gibt keine neuen Routen.
+- **Web:**
+  - An jeder Nachricht eines Fans steht für das Team «Stummschalten» (vorgelesen «{Name} stummschalten oder sperren»). Der Dialog ist der des Forums mit 1, 7 oder 30 Tagen oder «Sperren» und mit «Aufheben», wo die Person schon gesperrt oder stummgeschaltet ist.
+  - Die Karte «Moderation» unter «Community › Kanäle» zeigt «N Personen stummgeschaltet oder gesperrt» mit «Ansehen». Das öffnet die Liste des Forums mit «Aufheben».
+  - Nach «Entfernen» und «Stummschalten» im Kanal liest die Karte neu. Vorher blieb die Zahl offener Meldungen nach einem «Entfernen» im Kanal bis zum Neuladen stehen.
+  - Die Texte des Forums sagten «Im Forum stummgeschaltet» und «Nur im Forum». Seit 7a stimmt das nicht mehr, denn Stummschalten gilt auch in den Kanälen. Sie heissen jetzt «Im Forum und in den Kanälen …», auch im Forum.
+
+### Fehler beim Bauen gefunden
+
+- Ein stummgeschalteter oder gesperrter Fan sah im Kanal «In diesem Kanal schreiben nur bestimmte Mitglieder.» mit «Mitglied werden» statt des Hinweises «Du bist bis … stummgeschaltet. Lesen kannst du weiter.». Die Zugriffsprüfung verweigert in diesem Fall das Schreiben, und das Feld prüfte das vor dem Grund. Das war seit 7a so. Jetzt kommt der Hinweis zuerst.
+
+### Entscheide in diesem Teil
+
+Claude hat diese Punkte festgelegt (auch in F-98 eingetragen):
+- «Stummschalten» steht nur an Nachrichten von Fans, auch an zurückgehaltenen, nicht an entfernten.
+- Stummschalten und Sperre bleiben eine Einstellung für Forum und Kanäle gemeinsam. Es gibt kein Stummschalten nur im Kanal.
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- Teil 7c ist damit fertig. Die Fotos des Forums (`forum-…`) zeigen noch den alten Text «Nur im Forum». Sie werden beim nächsten Neuaufnehmen des Forums erneuert.
+- Wer stummgeschaltet wird, während der Kanal offen ist, erfährt es beim nächsten Senden (403 mit Hinweis) oder beim Neuladen, nicht sofort (wie im Forum).
+
+### Fotos
+
+`docs/berichte/bilder/31-studio/`, je bei 390 und 1440 px:
+- `kanaele-stummschalten-…` (neu): Dialog «Noah stummschalten», aus seiner Nachricht im Studio geöffnet, mit «7 Tage» gewählt.
+- Die übrigen Fotos der Kanäle sind neu aufgenommen.
+
+### Tests
+
+- `api`: `test/channels.test.ts` 51 von 51, neu: Nur das Team sieht, wer eine Nachricht eines Fans geschrieben hat. Wer nur in Kanälen schrieb, wird gefunden, wer nie schrieb, nicht. Fans setzen niemanden. Nach dem Stummschalten liest die Person weiter, schreibt und reagiert nicht mehr (`channel_muted`), die Karte zählt 1 und die Liste nennt sie. Nach dem Sperren gilt `channel_blocked`. Nach «Aufheben» schreibt sie wieder. Eine entfernte Nachricht nennt niemanden mehr. `test/forum.test.ts` und Mandantenmatrix unverändert grün (zusammen 584).
+- Browser bei 390 und 1440 px mit axe: `e2e/kanaele.spec.ts` 8 von 8 und `e2e/forum.spec.ts` 16 von 16 (mit den neuen Texten). Neu: Fans sehen kein «Stummschalten». Das Team schaltet Ruth an ihrer Nachricht 7 Tage stumm, die Karte zeigt «1 Person stummgeschaltet oder gesperrt». Ruth liest weiter und sieht den Hinweis statt des Schreibfelds. Das Team sperrt sie danach und sieht im Dialog den bisherigen Stand. Ruth sieht «Die Seite hat dich gesperrt.». In der Liste hebt das Team die Sperre auf, und Ruth kann wieder schreiben.
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün (db 775, api 1395, domain 728, access 136, web 586 und die übrigen wie in 7c-2). `pnpm format:check` ist sauber.
+- Nicht gelaufen: die Browser-Tests der übrigen Bereiche.

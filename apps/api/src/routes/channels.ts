@@ -257,6 +257,11 @@ const messageView = z.object({
     /** The page's name for the team; null once deleted. */
     name: z.string().nullable(),
     creator: z.boolean(),
+    /**
+     * Who wrote it, for the team only and only on a fan's standing message:
+     * the person «Stummschalten» and «Sperren» act on (F-98 point 4).
+     */
+    person: z.string().nullable(),
   }),
   /** Null once deleted. */
   body: z.string().nullable(),
@@ -756,6 +761,7 @@ export const channelRoutes: FastifyPluginAsyncZod<ChannelRouteDeps> = async (app
       parentId: row.parentId,
       author: {
         name: removed ? null : row.asCreator ? page : row.author.displayName,
+        person: reader.team && !row.asCreator && !removed ? row.authorId : null,
         creator: row.asCreator,
       },
       body: removed ? null : row.body,

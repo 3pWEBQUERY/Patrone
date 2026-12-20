@@ -54,6 +54,7 @@ import {
   type ThreadView,
 } from './model';
 import { useChannelsLive } from './useChannelsLive';
+import { RestrainDialog } from '../forum/ForumModeration';
 import { ChannelRemoveDialog } from './ChannelModeration';
 import { ReportDialog } from '../forum/ForumModeration';
 import styles from './Channels.module.css';
@@ -67,6 +68,11 @@ export interface ChannelPlace {
   readonly signInUrl: string | null;
   /** «Mitglied werden» beside a lock, where the page has tiers. */
   readonly join?: ReactNode;
+  /**
+   * The team removed a message or kept its author from writing: in the
+   * studio, the card «Moderation» reads again and says what was done.
+   */
+  readonly onModerated?: (text: string) => void;
 }
 
 /** The studio's tools on the list of channels. */
@@ -768,6 +774,7 @@ function MessageItem({
   const [deleting, setDeleting] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [restraining, setRestraining] = useState(false);
   const [picking, setPicking] = useState(false);
   const reactRef = useRef<HTMLButtonElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -958,6 +965,17 @@ function MessageItem({
               {t('remove')}
             </button>
           )}
+          {message.author.person !== null && csrfToken !== null && (
+            <button
+              type="button"
+              className={styles.action}
+              aria-label={t('restrainLabel', { name })}
+              data-message-restrain=""
+              onClick={() => setRestraining(true)}
+            >
+              {t('restrain')}
+            </button>
+          )}
         </div>
       )}
       {deleting && (
@@ -981,8 +999,20 @@ function MessageItem({
           onClose={() => setRemoving(false)}
           onDone={(text) => {
             setRemoving(false);
-            onNote(text);
+            (place.onModerated ?? onNote)(text);
             onDeleted(message);
+          }}
+        />
+      )}
+      {restraining && message.author.person !== null && csrfToken !== null && (
+        <RestrainDialog
+          creatorId={place.creatorId}
+          csrfToken={csrfToken}
+          subject={{ userId: message.author.person, name }}
+          onClose={() => setRestraining(false)}
+          onDone={(text) => {
+            setRestraining(false);
+            (place.onModerated ?? onNote)(text);
           }}
         />
       )}
@@ -1309,8 +1339,10 @@ function Writing({
     (mediaId) => channelPaths.mediaOne(place.creatorId, channel.id, mediaId),
   );
 
-  if (channel.write !== null) return <Refusal refusal={channel.write} place={place} kind="write" />;
+  // Muted or blocked first: the access check refuses writing for that, and
+  // «Mitglied werden» would not help.
   if (me.restraint !== null && !me.team) return <RestraintNote restraint={me.restraint} />;
+  if (channel.write !== null) return <Refusal refusal={channel.write} place={place} kind="write" />;
   if (csrfToken === null) return <Refusal refusal="sign_in_required" place={place} kind="write" />;
 
   async function add(files: FileList | null) {

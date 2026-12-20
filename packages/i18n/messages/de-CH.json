@@ -5016,9 +5016,9 @@
       "show": "Ansehen",
       "showRestrained": "Stummgeschaltete und gesperrte Personen ansehen",
       "stateBlocked": "Für die ganze Seite gesperrt.",
-      "stateMuted": "Im Forum stummgeschaltet bis {date}.",
+      "stateMuted": "Im Forum und in den Kanälen stummgeschaltet bis {date}.",
       "restrainTitle": "{name} stummschalten",
-      "restrainLede": "Im Forum liest die Person weiter, schreibt, wertet und stimmt aber nicht mehr ab. Melden und eigene Beiträge löschen kann sie weiter.",
+      "restrainLede": "Im Forum und in den Kanälen liest die Person weiter, schreibt, reagiert, wertet und stimmt aber nicht mehr ab. Melden und Eigenes löschen kann sie weiter.",
       "restrainHow": "Wie lange?",
       "choices": {
         "1": "1 Tag",
@@ -5026,7 +5026,7 @@
         "30": "30 Tage",
         "blocked": "Sperren"
       },
-      "muteNote": "Nur im Forum. Danach kann die Person von selbst wieder schreiben.",
+      "muteNote": "Nur im Forum und in den Kanälen. Danach kann die Person von selbst wieder schreiben.",
       "blockNote": "Die Sperre gilt für die ganze Seite, auch im Postfach, bis du sie aufhebst.",
       "restrainMissing": "Wähl aus, wie lange.",
       "mute": "Stummschalten",
@@ -5037,7 +5037,7 @@
       "restrainDone": "{name}: {state}",
       "lifted": "{name} kann wieder schreiben.",
       "restrainedTitle": "Stummgeschaltet und gesperrt",
-      "restrainedLede": "Diese Personen lesen im Forum weiter, schreiben aber nichts. Die neusten zuerst.",
+      "restrainedLede": "Diese Personen lesen im Forum und in den Kanälen weiter, schreiben aber nichts. Die neusten zuerst.",
       "restrainedEmpty": "Niemand ist stummgeschaltet oder gesperrt.",
       "restrainedMore": "{count, plural, one {# weitere Person folgt} other {# weitere Personen folgen}}, sobald du hier jemanden freigibst."
     },
@@ -5243,7 +5243,9 @@
       "reportSubject": "Nachricht von {name}",
       "held": "Wird geprüft",
       "heldMine": "Sobald das Team sie freigibt, sehen sie alle. Bis dahin sind Antworten und Reaktionen nicht möglich.",
-      "heldTeam": "Wartet auf Freigabe. Du entscheidest im Studio unter «Moderation»."
+      "heldTeam": "Wartet auf Freigabe. Du entscheidest im Studio unter «Moderation».",
+      "restrain": "Stummschalten",
+      "restrainLabel": "{name} stummschalten oder sperren"
     },
     "reactions": {
       "given": "Reaktionen",
@@ -5371,7 +5373,10 @@
       "declined": "Nachricht abgelehnt. Die Person bekommt deine Begründung per E-Mail.",
       "declineTitle": "Nachricht ablehnen",
       "declineLede": "Die Nachricht wird mit ihren Bildern gelöscht und nie gezeigt. Die Person bekommt deine Begründung per E-Mail.",
-      "declineConfirm": "Nachricht ablehnen"
+      "declineConfirm": "Nachricht ablehnen",
+      "restrained": "{count, plural, one {# Person stummgeschaltet oder gesperrt} other {# Personen stummgeschaltet oder gesperrt}}",
+      "show": "Ansehen",
+      "showRestrained": "Stummgeschaltete und gesperrte Personen ansehen"
     }
   }
 }

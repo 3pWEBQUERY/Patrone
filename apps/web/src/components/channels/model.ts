@@ -53,7 +53,12 @@ export interface ChatMessageView {
   readonly channelId: string;
   /** The message whose thread it answers; null in the channel. */
   readonly parentId: string | null;
-  readonly author: { readonly name: string | null; readonly creator: boolean };
+  readonly author: {
+    readonly name: string | null;
+    readonly creator: boolean;
+    /** Who wrote it, for the team only, on a fan's message: «Stummschalten» acts on them. */
+    readonly person: string | null;
+  };
   /** Null once deleted. */
   readonly body: string | null;
   readonly createdAt: string;
