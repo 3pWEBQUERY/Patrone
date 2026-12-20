@@ -138,3 +138,17 @@ Alexander hat «Put 7b live» beauftragt.
   - Die neuen Routen für Vorschläge (`…/channels/:id/mentions`), Bilder (`…/channels/:id/media`) und Reaktionen (`…/messages/:id/reactions/:reaction`) antworten ohne Anmeldung mit 401, eine unbekannte Route mit 404 «Route not found». Sie sind also ausgeliefert.
   - Reaktionen, Erwähnungen, Glocke und Bilder habe ich nicht angemeldet durchgeklickt. Auf der Vorschau gibt es für diese Sitzung kein Konto; die Abläufe sind in den Browser-Tests der CI geprüft.
 - **Nach dem Merge korrigiert (`2781747`, kommt mit dem nächsten Merge):** Die Regel für Uploads nimmt jetzt die Seiten unter `PLATFORM_DOMAIN` statt der Subdomains des Web-Ursprungs. Liegt `WEB_ORIGIN` auf `PLATFORM_DOMAIN` selbst, ändert sich nichts.
+
+## Nachtrag 20.12.2026: Kanäle Teil 7c
+
+Alexander hat «Put 7c live» beauftragt.
+- **Merge:** PR #14 (Teil 7c: Meldungen, Entfernen, Wortliste mit Freigabe, Stummschalten und Sperren in Kanälen) ist am 20.12.2026 um 11:08 UTC in `claude/busy-bell-d98a0o` gemergt (`bc5c3ab`). Vorher war die CI zum letzten Stand `0c68ec9` in allen 14 Jobs grün.
+- **Der erste CI-Lauf war rot:** Der Browser-Test der Bibliothek (Chromium, 390 px) mass die Seite 471 und 503 px breit. Ursache war der Test, nicht die Seite: Er las die Breite, sobald die Texte da waren, das Stylesheet vom Entwicklungsserver aber noch nicht; ungestylt läuft die Navigation des eigenen Bereichs seitlich hinaus. Mit um 3 Sekunden verzögertem CSS nachgestellt (alter Test: 471 px, rot). Der Test wartet jetzt, bis jedes Stylesheet geladen ist (`0c68ec9`). Teil 7c hatte an der Bibliothek nichts geändert.
+- **Was der Merge gebaut hat:** api, web, worker, cron-5min, cron-stuendlich und cron-taeglich, alle mit Status «SUCCESS» (11:10 UTC).
+- **Im Log des Ausrollens:**
+  - Die drei Migrationen `20261220090000_kanaele_meldungen_werte`, `20261220090100_kanaele_meldungen` und `20261220100000_kanaele_zurueckhalten` sind angewendet.
+  - `bucket:setup` wie beim letzten Mal: Uploads von der Web-Adresse und ihren Seiten.
+- **Von aussen geprüft:**
+  - `/health`, `/`, `/entdecken` und `/v1/health` antworten mit 200; `/v1/health` meldet Postgres und Redis «ok».
+  - Die neuen Routen für Meldungen (`…/studio/channels/reports`) und zurückgehaltene Nachrichten (`…/studio/channels/held`, `…/held/:id/release`, `…/held/:id/decline`) antworten ohne Anmeldung mit 401, eine unbekannte Route mit 404 «Route not found». Sie sind also ausgeliefert.
+  - Melden, Entfernen, Freigeben und Stummschalten habe ich nicht angemeldet durchgeklickt. Auf der Vorschau gibt es für diese Sitzung kein Konto; die Abläufe sind in den Browser-Tests der CI geprüft.
