@@ -27,7 +27,14 @@ import type { ConvertedView } from '../studio/income';
 export type PlatformRole = 'admin' | 'moderator';
 
 export type ContentType =
-  'page' | 'post' | 'product' | 'message' | 'comment' | 'forum_topic' | 'forum_reply';
+  | 'page'
+  | 'post'
+  | 'product'
+  | 'message'
+  | 'comment'
+  | 'forum_topic'
+  | 'forum_reply'
+  | 'channel_message';
 
 export interface ContentRef {
   readonly type: ContentType;
@@ -205,6 +212,19 @@ export type ReviewView =
       readonly topicId: string;
       /** Null once the topic is deleted. */
       readonly topicTitle: string | null;
+      readonly parentId: string | null;
+      readonly files: readonly ReviewFile[];
+      readonly lockedAt: string | null;
+    }
+  | {
+      /** A message in one of the page's channels (F-98). */
+      readonly type: 'channel_message';
+      readonly author: 'fan' | 'creator';
+      /** Null once deleted, also with the account of its author. */
+      readonly body: string | null;
+      readonly createdAt: string;
+      readonly channelName: string;
+      /** The message whose thread it answers; null in the channel itself. */
       readonly parentId: string | null;
       readonly files: readonly ReviewFile[];
       readonly lockedAt: string | null;

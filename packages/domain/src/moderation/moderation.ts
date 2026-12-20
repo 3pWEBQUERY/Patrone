@@ -43,9 +43,10 @@ export type ReportTarget = (typeof REPORT_TARGETS)[number];
 
 /**
  * Content the moderation reviews and locks: what a page offers, a message
- * with its attachment, a comment under a post (F-46), and a topic or an
- * answer of a forum (F-95). A comment is reported from under its post, a
- * topic or an answer from its forum, where the access check decides who
+ * with its attachment, a comment under a post (F-46), a topic or an
+ * answer of a forum (F-95), and a message in a channel (F-98). A comment is
+ * reported from under its post, a topic or an answer from its forum, a
+ * channel message from its channel, where the access check decides who
  * sees it.
  */
 export const CONTENT_TARGETS = [
@@ -54,6 +55,7 @@ export const CONTENT_TARGETS = [
   'comment',
   'forum_topic',
   'forum_reply',
+  'channel_message',
 ] as const;
 export type ContentTarget = (typeof CONTENT_TARGETS)[number];
 

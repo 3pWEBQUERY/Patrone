@@ -183,6 +183,10 @@ export interface PersonalData {
       readonly createdAt: Date;
       readonly editedAt: Date | null;
       readonly removedAt: Date | null;
+      /** Set while the moderation of Aera locks it (F-98 point 4). */
+      readonly lockedAt: Date | null;
+      /** Set while it waits for the team's release (F-98 point 4). */
+      readonly heldAt: Date | null;
     }[];
     readonly reads: readonly {
       readonly creatorId: string;
@@ -443,6 +447,13 @@ export function createPrivacy(
       ]);
       const topicIds = writtenTopics.map((row) => row.id);
       const replyIds = writtenReplies.map((row) => row.id);
+      // And in channels, for their locks (F-98 point 4).
+      const chatIds = (
+        await client.chatMessage.findMany({
+          where: { authorId: userId, asCreator: false },
+          select: { id: true },
+        })
+      ).map((row) => row.id);
 
       const [
         purchases,
@@ -612,6 +623,9 @@ export function createPrivacy(
               ...(replyIds.length === 0
                 ? []
                 : [{ targetType: 'forum_reply' as const, targetId: { in: replyIds } }]),
+              ...(chatIds.length === 0
+                ? []
+                : [{ targetType: 'channel_message' as const, targetId: { in: chatIds } }]),
             ],
           },
           select: {
@@ -801,6 +815,8 @@ export function createPrivacy(
             createdAt: true,
             editedAt: true,
             removedAt: true,
+            lockedAt: true,
+            heldAt: true,
             // Which of their uploads (under «uploads») the message shows.
             pictures: { select: { mediaId: true, position: true }, orderBy: { position: 'asc' } },
           },

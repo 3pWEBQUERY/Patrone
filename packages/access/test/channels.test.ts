@@ -262,7 +262,7 @@ describe('who reads a channel and writes in it (C-1, F-98 point 1)', () => {
 });
 
 describe('pictures in channels (F-98: up to 4 per message)', () => {
-  async function picture(page: Page, channelId: string) {
+  async function picture(page: Page, channelId: string, held = false) {
     const message = await page.tenant.chatMessage.create({
       data: {
         creatorId: page.creatorId,
@@ -270,6 +270,7 @@ describe('pictures in channels (F-98: up to 4 per message)', () => {
         authorId: page.atelierMember,
         asCreator: false,
         body: 'Schau mal',
+        ...(held ? { heldAt: new Date() } : {}),
       },
     });
     const media = await page.tenant.media.create({
@@ -337,6 +338,90 @@ describe('pictures in channels (F-98: up to 4 per message)', () => {
       allowed: false,
       reason: 'not_found',
     });
+  });
+
+  it('shows the pictures of a message that waits for the team to its author alone (F-98)', async () => {
+    const page = await channelPage();
+    const open = await page.channel({ read: 'public' });
+    const { messageId, file } = await picture(page, open, true);
+    expect((await access.canAccessMedia(user(page.atelierMember), file)).allowed).toBe(true);
+    expect((await access.canAccessMedia(user(page.owner), file)).allowed).toBe(true);
+    expect((await access.canAccessMedia(user(page.passMember), file)).allowed).toBe(false);
+    expect((await access.canAccessMedia(ANONYMOUS, file)).allowed).toBe(false);
+    // The author sees them only as long as they read the channel.
+    const closed = await page.channel({ read: 'tiers' }, [page.tiers.pass]);
+    const elsewhere = await picture(page, closed, true);
+    expect((await access.canAccessMedia(user(page.atelierMember), elsewhere.file)).allowed).toBe(
+      false,
+    );
+    // Released, they are the channel's.
+    await page.tenant.chatMessage.update({ where: { id: messageId }, data: { heldAt: null } });
+    expect((await access.canAccessMedia(ANONYMOUS, file)).allowed).toBe(true);
+  });
+
+  async function platformUser(role: 'admin' | 'moderator') {
+    return (
+      await client.user.create({
+        data: { email: `${unique(role)}@example.test`, platformRole: role },
+      })
+    ).id;
+  }
+
+  it('shows the pictures of a message the moderation locked to nobody, the team included (A-4)', async () => {
+    const page = await channelPage();
+    const open = await page.channel({ read: 'public' });
+    const { messageId, file } = await picture(page, open);
+    const other = await picture(page, open);
+    const done = await db.moderation.lock({
+      target: { type: 'channel_message', creatorId: page.creatorId, id: messageId },
+      reason: 'Verstoss gegen die Regeln der Plattform.',
+      actorUserId: await platformUser('admin'),
+      now: new Date(),
+    });
+    expect(done).toMatchObject({ status: 'done' });
+    for (const viewer of [ANONYMOUS, user(page.atelierMember), user(page.owner)]) {
+      expect(await access.canAccessMedia(viewer, file)).toEqual({
+        allowed: false,
+        reason: 'locked',
+      });
+    }
+    // The pictures of another message are not touched.
+    expect((await access.canAccessMedia(ANONYMOUS, other.file)).allowed).toBe(true);
+    const undone = await db.moderation.unlock({
+      target: { type: 'channel_message', creatorId: page.creatorId, id: messageId },
+      reason: 'Doch kein Verstoss.',
+      actorUserId: await platformUser('admin'),
+      now: new Date(),
+    });
+    expect(undone).toMatchObject({ status: 'done' });
+    expect((await access.canAccessMedia(ANONYMOUS, file)).allowed).toBe(true);
+  });
+
+  it('shows a reported message’s pictures to the moderation of Aera, and no others', async () => {
+    const page = await channelPage();
+    const open = await page.channel({ read: 'tiers' }, [page.tiers.atelier]);
+    const { messageId, file } = await picture(page, open);
+    const other = await picture(page, open);
+    const moderator = await platformUser('moderator');
+    expect(await access.reviewMedia(user(moderator), file)).toEqual({
+      allowed: false,
+      reason: 'not_found',
+    });
+    const made = await db.moderation.report({
+      target: { type: 'channel_message', creatorId: page.creatorId, id: messageId },
+      kind: 'report',
+      reason: 'illegal',
+      reporterUserId: page.atelierMember,
+      description: 'Das ist rechtswidrig.',
+      now: new Date(),
+      dueAt: new Date(Date.now() + 24 * HOUR),
+    });
+    expect(made).toMatchObject({ status: 'created' });
+    expect(await access.reviewMedia(user(moderator), file)).toEqual({
+      allowed: true,
+      via: 'moderation',
+    });
+    expect((await access.reviewMedia(user(moderator), other.file)).allowed).toBe(false);
   });
 });
 

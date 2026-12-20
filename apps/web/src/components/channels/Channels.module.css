@@ -42,6 +42,14 @@
 
 /* ── The list of channels ──────────────────────────────────────────── */
 
+/* The list of channels, and in the studio the card «Moderation» below it. */
+.side {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-width: 0;
+}
+
 .list {
   display: grid;
   gap: 10px;
@@ -264,6 +272,22 @@
   margin: 0;
   color: var(--muted);
   font-style: italic;
+}
+/* Held back by the word filter: for its author and the team alone. */
+.held {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--sky);
+  font-size: 13px;
+  font-weight: 550;
+}
+.heldNote {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
 }
 .actions {
   display: flex;

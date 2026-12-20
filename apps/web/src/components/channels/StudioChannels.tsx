@@ -16,9 +16,11 @@ import { Button, Dialog, TextAreaField, TextField } from '@aera/ui';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { callApi } from '../../auth/api';
+import { RestrainedList, WordsDialog } from '../forum/ForumModeration';
 import { AudienceField, audiencesFor } from '../forum/StudioForum';
 import { useGeneralError } from '../onboarding/steps/common';
 import { ChannelBoard } from './Channels';
+import { ChannelHeldQueue, ChannelModerationCard, ChannelReportQueue } from './ChannelModeration';
 import {
   channelAccessBody,
   channelPaths,
@@ -51,6 +53,8 @@ export function StudioChannelsPanel({
   const [channels, setChannels] = useState<readonly StudioChannel[] | null>(null);
   const [version, setVersion] = useState(0);
   const [editing, setEditing] = useState<StudioChannel | 'new' | null>(null);
+  const [reviewing, setReviewing] = useState<'reports' | 'held' | 'people' | null>(null);
+  const [words, setWords] = useState<readonly string[] | null>(null);
   const [note, setNote] = useState('');
 
   useEffect(() => {
@@ -89,18 +93,67 @@ export function StudioChannelsPanel({
   return (
     <>
       <ChannelBoard
-        place={{ creatorId, csrfToken, signInUrl: null }}
+        place={{ creatorId, csrfToken, signInUrl: null, onModerated: changed }}
         version={version}
         tools={{
           onAdd: () => setEditing('new'),
           onEdit: (channelId) =>
             setEditing(channels?.find((entry) => entry.id === channelId) ?? null),
           onMove: (channelId, delta) => void move(channelId, delta),
+          side: (
+            <ChannelModerationCard
+              creatorId={creatorId}
+              csrfToken={csrfToken}
+              version={version}
+              onReview={() => setReviewing('reports')}
+              onReviewHeld={() => setReviewing('held')}
+              onReviewPeople={() => setReviewing('people')}
+              onEditWords={setWords}
+              onChanged={changed}
+            />
+          ),
         }}
       />
       <p className="sr-only" role="status" aria-live="polite">
         {note}
       </p>
+      {reviewing === 'reports' && (
+        <ChannelReportQueue
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          onClose={() => setReviewing(null)}
+          onDone={changed}
+        />
+      )}
+      {reviewing === 'held' && (
+        <ChannelHeldQueue
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          onClose={() => setReviewing(null)}
+          onDone={changed}
+        />
+      )}
+      {reviewing === 'people' && (
+        <RestrainedList
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          onClose={() => setReviewing(null)}
+          onDone={changed}
+        />
+      )}
+      {words !== null && (
+        <WordsDialog
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          words={words}
+          lede={t('moderation.wordsLede')}
+          onClose={() => setWords(null)}
+          onDone={(text) => {
+            setWords(null);
+            changed(text);
+          }}
+        />
+      )}
       {editing !== null && (
         <ChannelDialog
           creatorId={creatorId}

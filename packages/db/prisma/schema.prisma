@@ -89,6 +89,8 @@ model User {
   chatReactions         ChatReaction[]
   chatMentions          ChatMention[]          @relation("ChatMentionOf")
   chatMentionsWritten   ChatMention[]          @relation("ChatMentionAuthor")
+  chatReports           ChatReport[]           @relation("ChatReportReporter")
+  chatReportsClosed     ChatReport[]           @relation("ChatReportCloser")
   notificationPrefs     NotificationPref[]
   memberNotes           MemberNote[]           @relation("MemberNoteAbout")
   memberNotesBy         MemberNote[]           @relation("MemberNoteBy")
@@ -341,6 +343,7 @@ model Creator {
   chatReads            ChatRead[]
   chatReactions        ChatReaction[]
   chatMentions         ChatMention[]
+  chatReports          ChatReport[]
   chatMessageMedia     ChatMessageMedia[]
   notificationPrefs    NotificationPref[]
   memberNotes          MemberNote[]
@@ -2581,6 +2584,8 @@ enum ModerationTarget {
   /// A topic or an answer in the forum of a page (F-95).
   forum_topic
   forum_reply
+  /// A message in a channel of a page (F-98 point 4).
+  channel_message
 
   @@map("moderation_target")
 }
@@ -4736,6 +4741,14 @@ model ChatMessage {
   lastReplyAt DateTime? @map("last_reply_at") @db.Timestamptz(3)
   editedAt    DateTime? @map("edited_at") @db.Timestamptz(3)
   removedAt   DateTime? @map("removed_at") @db.Timestamptz(3)
+  /// Locked by the platform moderation (A-4, F-98 point 4): gone for
+  /// everyone but the moderation; its place stays for the answers of its
+  /// thread. Changed only with moderation_actions.
+  lockedAt    DateTime? @map("locked_at") @db.Timestamptz(3)
+  /// Held back by the page's word filter (F-98 point 4, shared with the
+  /// forum): shown to its author and the team only, until the team releases
+  /// it (null again, once) or declines it (deleted, still held).
+  heldAt      DateTime? @map("held_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   creator   Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -4747,6 +4760,7 @@ model ChatMessage {
   mentions  ChatMention[]
   bellItems BellItem[]
   pictures  ChatMessageMedia[]
+  reports   ChatReport[]
 
   @@unique([creatorId, id])
   @@unique([id, channelId, creatorId])
@@ -4863,4 +4877,39 @@ model ChatMention {
   @@index([authorId])
   @@index([creatorId])
   @@map("channel_mentions")
+}
+
+/// A report of a channel message to the page's team (F-98 point 4, as
+/// F-95 point 1 in the forum): it breaks the rules of the page. The team
+/// removes the message with a reason told to its author, or dismisses the
+/// report; who reported is not told to the team. Reports stay with their
+/// message, which is never removed (trigger).
+model ChatReport {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  creatorId   String            @map("creator_id") @db.Uuid
+  channelId   String            @map("channel_id") @db.Uuid
+  messageId   String            @map("message_id") @db.Uuid
+  reporterId  String            @map("reporter_id") @db.Uuid
+  /// What the person saw: 1 to 2000 characters (check constraint).
+  description String
+  status      ForumReportStatus @default(open)
+  /// The team's reason for removing, told to the author; set exactly for
+  /// `removed` (check constraint).
+  decision    String?
+  /// Who of the team closed it, and when; set exactly once closed.
+  closedBy    String?           @map("closed_by") @db.Uuid
+  closedAt    DateTime?         @map("closed_at") @db.Timestamptz(3)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator  Creator     @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  message  ChatMessage @relation(fields: [messageId, channelId, creatorId], references: [id, channelId, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  reporter User        @relation("ChatReportReporter", fields: [reporterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  closer   User?       @relation("ChatReportCloser", fields: [closedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([creatorId, id])
+  @@index([creatorId, status, createdAt])
+  @@index([messageId, channelId, creatorId])
+  @@index([reporterId])
+  @@index([closedBy])
+  @@map("channel_reports")
 }

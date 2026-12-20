@@ -53,18 +53,32 @@ export interface ChatMessageView {
   readonly channelId: string;
   /** The message whose thread it answers; null in the channel. */
   readonly parentId: string | null;
-  readonly author: { readonly name: string | null; readonly creator: boolean };
+  readonly author: {
+    readonly name: string | null;
+    readonly creator: boolean;
+    /** Who wrote it, for the team only, on a fan's message: «Stummschalten» acts on them. */
+    readonly person: string | null;
+  };
   /** Null once deleted. */
   readonly body: string | null;
   readonly createdAt: string;
   readonly editedAt: string | null;
   readonly removed: boolean;
+  /**
+   * Held back by the word filter (F-98 point 4): only its author and the
+   * team see it, until the team releases it.
+   */
+  readonly held: boolean;
   readonly replyCount: number;
   readonly lastReplyAt: string | null;
   readonly mine: boolean;
   readonly canEdit: boolean;
   readonly canDelete: boolean;
   readonly canReply: boolean;
+  /** «Melden»: signed in, not on the team, not one's own (F-98 point 4). */
+  readonly canReport: boolean;
+  /** «Entfernen»: the team, on anyone else's message (F-98 point 4). */
+  readonly canRemove: boolean;
   /** The reactions given, in a fixed order, with their count; never who gave them. */
   readonly reactions: readonly ReactionView[];
   readonly canReact: boolean;
@@ -93,6 +107,62 @@ export interface ThreadView {
   readonly replies: readonly ChatMessageView[];
   /** Newer answers are left; read on with `after`. */
   readonly more: boolean;
+}
+
+/** The card «Moderation» beside the channels in the studio (F-98 point 4). */
+export interface ChannelModerationView {
+  readonly openReports: number;
+  /** Messages the word filter holds back for the team. */
+  readonly held: number;
+  /** Blocked on the page or muted now, in forum and channels alike. */
+  readonly restrained: number;
+  /** The word filter of forum and channels. */
+  readonly filter: boolean;
+  readonly words: readonly string[];
+}
+
+/** A report in the team's queue: the message it names, as the team sees it now. */
+export interface ChannelQueuedReport {
+  readonly id: string;
+  readonly target: {
+    readonly channelId: string;
+    readonly channelName: string;
+    readonly messageId: string;
+    readonly parentId: string | null;
+    /** Null once gone, or for pictures only. */
+    readonly excerpt: string | null;
+    readonly pictures: number;
+    /** Null once gone. */
+    readonly authorName: string | null;
+    readonly removed: boolean;
+  };
+  readonly description: string;
+  readonly createdAt: string;
+}
+
+export interface ChannelReportsView {
+  readonly reports: readonly ChannelQueuedReport[];
+  readonly total: number;
+}
+
+/** A message the word filter holds back, in the team's queue. */
+export interface ChannelHeldItem {
+  readonly id: string;
+  readonly channelId: string;
+  readonly channelName: string;
+  readonly parentId: string | null;
+  readonly text: string;
+  readonly pictures: readonly MessagePicture[];
+  /** Null once the account is gone. */
+  readonly authorName: string | null;
+  /** The listed words it holds. */
+  readonly words: readonly string[];
+  readonly createdAt: string;
+}
+
+export interface ChannelHeldView {
+  readonly items: readonly ChannelHeldItem[];
+  readonly total: number;
 }
 
 /** A channel as the team sees it in the studio. */
@@ -140,6 +210,24 @@ export const channelPaths = {
   picture: (creatorId: string, mediaId: string, variant: 'w480' | 'w960' | 'w1600') =>
     `${page(creatorId)}/media/${encodeURIComponent(mediaId)}/files/${variant}`,
   live: (creatorId: string) => `${page(creatorId)}/channels/live`,
+  /** «Melden» (F-98 point 4). */
+  report: (creatorId: string, channelId: string, messageId: string) =>
+    `${one(creatorId, channelId)}/messages/${encodeURIComponent(messageId)}/report`,
+  /** «Entfernen» by the team, with a reason. */
+  remove: (creatorId: string, channelId: string, messageId: string) =>
+    `${one(creatorId, channelId)}/messages/${encodeURIComponent(messageId)}/remove`,
+  moderation: (creatorId: string) => `${page(creatorId)}/studio/channels/moderation`,
+  reports: (creatorId: string) => `${page(creatorId)}/studio/channels/reports`,
+  removeReported: (creatorId: string, reportId: string) =>
+    `${page(creatorId)}/studio/channels/reports/${encodeURIComponent(reportId)}/remove`,
+  dismissReport: (creatorId: string, reportId: string) =>
+    `${page(creatorId)}/studio/channels/reports/${encodeURIComponent(reportId)}/dismiss`,
+  /** What the word filter holds back, with «Freigeben» and «Ablehnen». */
+  held: (creatorId: string) => `${page(creatorId)}/studio/channels/held`,
+  releaseHeld: (creatorId: string, messageId: string) =>
+    `${page(creatorId)}/studio/channels/held/${encodeURIComponent(messageId)}/release`,
+  declineHeld: (creatorId: string, messageId: string) =>
+    `${page(creatorId)}/studio/channels/held/${encodeURIComponent(messageId)}/decline`,
   studio: (creatorId: string) => `${page(creatorId)}/studio/channels`,
   studioOrder: (creatorId: string) => `${page(creatorId)}/studio/channels/order`,
   studioChannel: (creatorId: string, channelId: string) =>
@@ -325,6 +413,8 @@ export const CHANNEL_ERRORS = [
   'message_parent_answer',
   'message_parent_deleted',
   'message_deleted',
+  'message_held',
+  'message_filtered',
   'message_images_too_many',
   'message_images_unknown',
   'upload_wrong_type',

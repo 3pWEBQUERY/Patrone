@@ -1,5 +1,6 @@
 import { singleLine } from '../creator/page';
 import {
+  filterHits,
   gateProblem,
   gateWithin,
   type ForumAccessProblem,
@@ -188,4 +189,38 @@ export function reactionCounts(
     const count = counts.get(reaction) ?? 0;
     return count > 0 ? [{ reaction, count, mine: mine.has(reaction) }] : [];
   });
+}
+
+// ── The word filter (part 7c-2, F-98 point 4) ─────────────────────────
+
+/** The page's word filter, shared by its forum and its channels. */
+export interface ChannelFilter {
+  /** «Automatischer Filter» is on. */
+  readonly on: boolean;
+  readonly words: readonly string[];
+}
+
+/**
+ * Whether a message waits for the team's release before others see it: a
+ * word of the filter in it, with the filter on, as in the forum. What the
+ * team writes never waits. Channels have no review of first posts (F-98).
+ */
+export function messageHeld(team: boolean, filter: ChannelFilter, text: string): boolean {
+  return !team && filter.on && filterHits([text], filter.words).length > 0;
+}
+
+/**
+ * The words of the filter an edit brings into a message that is shown:
+ * those the new text holds and the old one did not. An edit with any is
+ * refused; what is shown never goes back to waiting.
+ */
+export function filterWordsAdded(
+  team: boolean,
+  filter: ChannelFilter,
+  before: string,
+  after: string,
+): string[] {
+  if (team || !filter.on) return [];
+  const had = new Set(filterHits([before], filter.words));
+  return filterHits([after], filter.words).filter((word) => !had.has(word));
 }

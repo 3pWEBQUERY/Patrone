@@ -1938,3 +1938,194 @@ Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen:
   `pnpm format:check` ist sauber.
 - Nicht gelaufen: die Browser-Tests der übrigen Bereiche.
 - Nachtrag aus dem CI von PR 12: Im Lauf zum Pull Request lief der erste Test von `apps/api/test/channels.test.ts` («adds, changes, orders and deletes channels …») über seine 15 Sekunden; im Lauf zum Push desselben Commits brauchte er 9,6 Sekunden, lokal 1 Sekunde. Er trug den Kaltstart der Datei (erste Routen, Verbindungen) mit. Jetzt legt `beforeAll` eine Seite an und zahlt den Kaltstart dort; lokal braucht der Test noch 0,5 Sekunden. Der Test selbst ist unverändert.
+
+## Teil 7c-1: Meldungen und Entfernen in Kanälen (20.12.2026)
+
+Gebaut nach F-98 Punkt 4 («wie im Forum, gemeinsam»). Teil 7c ist in drei Stücke geteilt: 7c-1 Meldungen und Entfernen, 7c-2 Wortliste mit Freigabe, 7c-3 Stummschalten und Sperren aus dem Kanal. Bilder für die Moderation der Kanäle gibt es keine; Aufbau, Wortlaut und Ablauf folgen der Moderation im Forum (Teil 6b-2a).
+
+### Gebaut
+
+- **Datenbank** (Migrationen `20261220090000_kanaele_meldungen_werte` und `20261220090100_kanaele_meldungen`):
+  - Neues Ziel `channel_message` für die Moderation von Aera und neue Spalte `channel_messages.locked_at`. Sie ändert sich nur über `aera_lock_guard`, wie bei allen anderen gesperrten Inhalten.
+  - Tabelle `channel_reports` für Meldungen an das Team, mit Begründung, Stand (`forum_report_status`), Entscheid und Zeitpunkten. Je Person und Nachricht ist höchstens eine Meldung offen (eindeutiger Teilindex). Ein Trigger (`AE040`) lässt nur Meldungen auf stehende, nicht gesperrte Nachrichten derselben Seite und desselben Kanals zu, nicht auf eigene; Zeilen werden nicht gelöscht, auch nicht mit `TRUNCATE`.
+  - `ChatReport` steht im Mandanten-Filter (`creatorId`).
+- **Moderation von Aera:** Kanal-Nachrichten lassen sich melden, sperren und entsperren wie Beiträge, Nachrichten im Postfach und Forum-Themen. In der Prüfansicht steht die Nachricht mit Autorin oder Autor, Text, Kanal («Im Kanal #…»), Bildern und dem Hinweis, ob sie eine Antwort im Thread ist. Widerspruch gegen eine Sperre geht wie bei den anderen Zielen. Im Export einer Person stehen `lockedAt` und die Moderationsfälle zu ihren Nachrichten.
+- **Zugriff:** Bilder einer von Aera gesperrten Nachricht sieht niemand mehr, auch das Team nicht (wie im Postfach). Die Moderation von Aera sieht die Bilder einer gemeldeten Nachricht über `reviewMedia`, andere nicht.
+- **API** (`apps/api/src/routes/channels.ts`):
+  - `POST …/channels/:channelId/messages/:messageId/report` mit «Verstösst gegen die Regeln der Seite» (an das Team) oder «Rechtswidrig» (an die Moderation von Aera, Frist wie bei allen Meldungen). Nur wer den Kanal liest; das Team und die Person selbst bekommen 403 `channel_report_not_allowed`. Eine zweite offene Meldung gibt 409 `already_reported`. Höchstens `MODERATION_REPORTS_PER_USER_PER_HOUR`, gemeinsam mit Forum und Kommentaren.
+  - `POST …/messages/:messageId/remove`: Das Team entfernt jede Nachricht, gemeldet oder nicht, mit einer Begründung. Die Nachricht wird wie beim Löschen zur Zeile «Nachricht entfernt» (mit Antworten) oder verschwindet, ihre Bilder gehen in den Papierkorb, offene Meldungen darauf werden mit dem Entscheid geschlossen, und offene Seiten erfahren es sofort über den WebSocket.
+  - Die Begründung geht per E-Mail `channel_removed` an die Person, mit Seite, Kanal und dem Anfang der Nachricht (199 Zeichen und «…»). Keine E-Mail für Nachrichten, die das Team unter dem Namen der Seite geschrieben hat, und keine an gelöschte Konten. Eine fehlgeschlagene E-Mail macht das Entfernen nicht rückgängig.
+  - Studio: `GET …/studio/channels/moderation` (offene Meldungen, Zahl der Stummgeschalteten und Gesperrten, Wortfilter der Seite), `GET …/studio/channels/reports` (älteste zuerst, höchstens 50, mit Gesamtzahl), `POST …/reports/:reportId/remove` und `POST …/reports/:reportId/dismiss`. «Verwerfen» schliesst alle offenen Meldungen auf dieselbe Nachricht. Wer gemeldet hat, erfährt das Team nie.
+  - Eine von Aera gesperrte Nachricht gilt in den Kanälen wie eine entfernte: Fans und Team sehen nur «Nachricht entfernt», wenn sie Antworten hat, sonst nichts. Die Glocke führt nicht mehr zu ihr.
+- **Web:**
+  - Unter jeder fremden Nachricht «Melden» (Fans) und unter jeder Nachricht «Entfernen» (Team). «Melden» öffnet denselben Dialog wie im Forum mit «Nachricht von {Name}»; der Dialog ist jetzt eine gemeinsame Komponente (`ReportDialog`).
+  - «Entfernen» fragt nach der Begründung («Die Person bekommt sie per E-Mail.»; bei Nachrichten unter dem Namen der Seite ohne diesen Satz).
+  - Im Studio unter «Community › Kanäle» steht rechts unter der Liste der Kanäle die Karte «Moderation» mit «N Meldungen offen» und «Prüfen». «Prüfen» öffnet die Warteschlange «Meldungen aus den Kanälen prüfen» mit Kanal, Anfang der Nachricht, Zahl der Bilder, Meldetext und Datum, je mit «Entfernen» und «Verwerfen». Was inzwischen weg ist, trägt «Schon gelöscht. Du kannst die Meldung nur noch verwerfen.»
+
+### Fehler beim Bauen gefunden
+
+- Der erste Entwurf nahm Bilder gesperrter Nachrichten ganz aus der Zugriffsprüfung. Das gab 403 statt «nicht gefunden» und verriet, dass es das Bild gibt. Jetzt tragen sie wie im Postfach das Kennzeichen `locked`, und die eine Zugriffsprüfung antwortet für alle gleich.
+- Eine Meldung an Aera braucht eine veröffentlichte Seite (`reportable()`); der erste Datenbank-Test lief gegen einen Entwurf und bekam «nicht gefunden». Der Test legt jetzt eine veröffentlichte Seite an; das Verhalten ist gewollt.
+
+### Entscheide in diesem Teil
+
+Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen (auch in F-98 eingetragen):
+- Die Karte «Moderation» steht im Studio unter «Kanäle» rechts unter der Liste der Kanäle, nicht im Forum. Schalter und Wortliste (7c-2) und die Liste der Stummgeschalteten und Gesperrten (7c-3) kommen in dieselbe Karte.
+- Entfernen braucht immer eine Begründung, auch ohne Meldung, wie im Forum.
+- Eine von Aera gesperrte Nachricht wird in den Kanälen wie eine entfernte gezeigt. Ein Hinweis «gesperrt» wie bei Beiträgen hätte im Chat keinen Platz und keinen Nutzen.
+- Meldungen an das Team bleiben offen, wenn Aera die Nachricht sperrt; die Warteschlange zeigt sie als «Schon gelöscht», und das Team verwirft sie (wie im Forum).
+- Meldegründe wie im Forum: «Verstösst gegen die Regeln der Seite» und «Rechtswidrig».
+- Eine Markierung «Gemeldet» an der Nachricht im Kanal gibt es nicht. Nachrichten laufen im Chat schnell weg; das Team findet Meldungen in der Warteschlange.
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **7c-2:** Wortliste mit Freigabe in Kanälen. Die Ansicht der Karte liefert den Wortfilter schon mit, zeigt ihn aber noch nicht.
+- **7c-3:** «Stummschalten» und «Sperren» direkt an einer Nachricht und die Liste in der Karte. Bis dahin gelten Sperre und Stummschalten aus dem Forum wie seit 7a auch in den Kanälen.
+
+### Fotos
+
+`docs/berichte/bilder/31-studio/`, je bei 390 und 1440 px:
+- `kanaele-melden-…` (neu): Dialog «Nachricht melden» über einer Nachricht im Kanal.
+- `kanaele-meldungen-…` (neu): Warteschlange «Meldungen prüfen» im Studio mit einer offenen Meldung.
+- `kanaele-studio-…`, `kanaele-bilder-…`, `kanaele-erwaehnen-…`, `kanaele-fan-…`, `kanaele-gesperrt-…`: neu aufgenommen; neu sind die Karte «Moderation» und die Knöpfe «Melden» und «Entfernen».
+
+### Tests
+
+- `db`: `test/chat.test.ts` 32 von 32, davon neu «reports to the team» (2 Tests: eine offene Meldung je Person auf einer stehenden Nachricht desselben Kanals; einmal schliessen mit Entscheid, nie löschen, danach neu meldbar) und «illegal content in channels» (Meldung an Aera, deren Sperre die Seite nicht aufheben kann; gesperrt ausser Reichweite des Teams und neuer Meldungen; Entsperren).
+- `access`: `test/channels.test.ts` 14 von 14, davon neu 2: Bilder einer gesperrten Nachricht für niemanden, nach dem Entsperren wieder; Bilder einer gemeldeten Nachricht für die Moderation von Aera, andere nicht.
+- `email`: 137 von 137 (`channel_removed` auf Deutsch und Englisch, mit und ohne Text).
+- `api`: `test/channels.test.ts` 46 von 46, davon neu 9: wer melden und wer entfernen darf; Melden an das Team einmal, solange offen, nie die eigene Nachricht, nie als Team; nur was die Person lesen darf und was noch steht; «Verwerfen» (die Nachricht bleibt und lässt sich neu melden); Entfernen einer gemeldeten Nachricht mit Begründung per E-Mail, mit Bildern; Entfernen jeder Nachricht durch das Team, als Zeile, wenn sie Antworten hat, ohne E-Mail für Nachrichten unter dem Namen der Seite; Anfang der Nachricht passt in die E-Mail; «Rechtswidrig» an Aera, die für alle sperrt; Echtzeit beim Sperren und Entsperren durch Aera. Mandantenmatrix mit den 6 neuen Routen und einer Meldung in der Welt (483 von 483).
+- `web`: `channels/model.test.ts` und alle Web-Tests 586 von 586.
+- Browser bei 390 und 1440 px mit axe: `e2e/kanaele.spec.ts` 4 von 4. Neu: Ruth schreibt zwei Nachrichten und kann die eigenen nicht melden. Noah meldet die erste an das Team, eine zweite Meldung wird abgewiesen («Du hast das schon gemeldet.»), Fans sehen kein «Entfernen». Das Team sieht «1 Meldung offen», die Warteschlange zeigt die Meldung ohne Noahs Namen, entfernt sie mit Begründung (ohne Begründung abgewiesen), und die Nachricht verschwindet sofort bei allen dreien. Danach entfernt das Team die zweite Nachricht direkt im Kanal.
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün (vor den zwei neuen Zugriffs-Tests).
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 771 |
+  | api | 1386 |
+  | worker | 339 |
+  | domain | 726 |
+  | access | 133 (danach 135) |
+  | email | 137 |
+  | web | 586 |
+
+  `pnpm format:check` ist sauber.
+- Nicht gelaufen: die Browser-Tests der übrigen Bereiche.
+
+## Teil 7c-2: Wortliste mit Freigabe in Kanälen (20.12.2026)
+
+### Was gebaut ist
+
+Der automatische Filter des Forums gilt jetzt auch in den Kanälen, mit derselben Wortliste (F-98 Punkt 4: «Wie im Forum gemeinsam»). Schreibt ein Fan bei eingeschaltetem Filter eine Nachricht oder Antwort mit einem Wort der Liste, wartet sie, bis das Team sie freigibt oder ablehnt.
+
+- **Datenbank** (Migration `20261220100000_kanaele_zurueckhalten`):
+  - Neue Spalte `channel_messages.held_at`. Nachrichten unter dem Namen der Seite werden nie zurückgehalten (Prüfung `channel_messages_held_valid`).
+  - Wächter `aera_channel_hold_guard`: Eine zurückgehaltene Nachricht wird nur einmal freigegeben, nie wieder zurückgehalten, und ihr Text ändert sich nicht, ausser beim Ablehnen oder Löschen.
+  - Wächter `aera_channel_hold_shown`: Auf eine zurückgehaltene Nachricht gibt es keine Antwort, keine Reaktion und keine Meldung, auch nicht an der API vorbei.
+  - Der Zähler `aera_channel_message_count` zählt eine zurückgehaltene Nachricht erst bei der Freigabe: Antworten im Thread, «zuletzt geschrieben» des Kanals und damit der Punkt für Neues. Sie behält die Zeit, zu der sie geschrieben wurde.
+  - Glocke und Vorschläge für «@» übergehen zurückgehaltene Nachrichten.
+- **Zugriff:** Bilder einer zurückgehaltenen Nachricht sieht nur die Person, die sie geschrieben hat (und nur, solange sie den Kanal lesen darf), sonst nur das Team, über seine eigene Regel. Das läuft durch die eine Zugriffsprüfung (`heldFor` am Halter).
+- **Domain:** `messageHeld` und `filterWordsAdded` mit der Wortsuche des Forums (ganze Wörter, gross und klein egal).
+- **API** (`apps/api/src/routes/channels.ts`):
+  - Beim Schreiben: Filter an und ein Wort der Liste im Text, dann `held: true`. Die Person sieht die Nachricht mit «Wird geprüft», alle anderen ausser dem Team bekommen sie nicht ausgeliefert (Liste, Thread, Einzelabruf: 404). Die Glocke läutet erst bei der Freigabe.
+  - Antworten, Reagieren und Bearbeiten an einer zurückgehaltenen Nachricht geben 409 `message_held`. Löschen geht.
+  - Eine Änderung an einer gezeigten Nachricht, die ein neues Wort der Liste hineinbringt, gibt 422 `message_filtered`. Wörter, die schon drin standen, bleiben erlaubt. Eine gezeigte Nachricht geht nie zurück in die Prüfung.
+  - Studio: `GET …/studio/channels/held` (älteste zuerst, höchstens 50, mit Kanal, Text, Bildern, Namen und gefundenen Wörtern), `POST …/held/:messageId/release` und `POST …/held/:messageId/decline` mit Begründung. Ablehnen löscht Text und Bilder (Papierkorb) und schickt die Begründung per E-Mail `channel_removed`. Ist die Nachricht inzwischen gelöscht oder von Aera gesperrt, gibt es 409 `channel_held_gone`, ist schon entschieden, 404.
+  - Die Karte zählt `held`. Offene Seiten erfahren Zurückhalten, Freigabe und Ablehnung über den WebSocket. Fans lesen die Nachricht dann neu und bekommen sie erst nach der Freigabe.
+- **Web:**
+  - Unter «Community › Kanäle» hat die Karte «Moderation» jetzt «N Nachrichten warten auf Freigabe» mit «Prüfen», den Schalter «Automatischer Filter», die Zahl der Wörter mit «Filter und Liste gelten für Forum und Kanäle.» und «Wörter bearbeiten». Der Dialog ist der des Forums, mit einem Text für beide Bereiche.
+  - Die Warteschlange «Nachrichten freigeben» zeigt Kanal, Text, Bilder, Datum und die gefundenen Wörter, je mit «Freigeben» und «Ablehnen» (Begründung per E-Mail).
+  - Im Kanal steht an einer zurückgehaltenen Nachricht «Wird geprüft». Für die Person steht darunter «Sobald das Team sie freigibt, sehen sie alle. Bis dahin sind Antworten und Reaktionen nicht möglich.», für das Team «Wartet auf Freigabe. Du entscheidest im Studio unter «Moderation».». Nach dem Senden meldet der Statusbereich «Nachricht gesendet. Sie wird geprüft …».
+  - Neue Fehlertexte für `message_held` und `message_filtered`.
+
+### Fehler beim Bauen gefunden
+
+- Der erste Entwurf des Zählers prüfte in einem `CASE` die Spalte `message_id`, die es nur in den Tabellen für Reaktionen und Meldungen gibt. PL/pgSQL prüft auch den nicht gewählten Zweig, und das Einfügen einer Antwort schlug fehl. Jetzt mit `IF`-Zweigen je Tabelle.
+- Beim Neuaufsetzen der lokalen Datenbank ging der Auslöser `channel_messages_count` verloren. Die Fotos zeigten darum «Antworten» statt «2 Antworten». Die Migration selbst ist richtig: Die Testdatenbank, die aus den Migrationen gebaut wird, hat ihn. Lokal ist er wieder angelegt, und das Schema der lokalen Datenbank stimmt jetzt Zeile für Zeile mit dem aus den Migrationen überein.
+
+### Entscheide in diesem Teil
+
+Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen (auch in F-98 eingetragen):
+- In den Kanälen hält nur der Wortfilter zurück, nicht «erster Beitrag wird geprüft». Im Chat würde jede neue Person mit ihrer ersten Nachricht warten. Der Schalter bleibt fürs Forum.
+- Eine zurückgehaltene Nachricht nimmt keine Antworten, Reaktionen oder Meldungen und lässt sich nicht bearbeiten, nur löschen. Das Team entfernt sie nicht direkt im Kanal, sondern entscheidet in der Warteschlange.
+- Eine Änderung, die ein neues Wort der Liste bringt, wird abgewiesen statt zurückgehalten. Sonst verschwände eine Nachricht, auf die schon geantwortet wurde, wieder.
+- Eine freigegebene Nachricht behält ihre Zeit und steht dort im Kanal, wo sie geschrieben wurde.
+- Ablehnen schickt dieselbe E-Mail wie Entfernen (`channel_removed`, Art «abgelehnt»).
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **7c-3:** «Stummschalten» und «Sperren» direkt an einer Nachricht und die Liste in der Karte.
+- Für das Team zählt die Karte nicht in Echtzeit mit. Sie liest neu, wenn das Team etwas entscheidet oder die Seite neu lädt (wie im Forum).
+- Ein Fan, der einen anderen Kanal offen hat, sieht beim Zurückhalten den Punkt für Neues am Kanal, bis er ihn öffnet. Das ist dasselbe Verhalten wie beim Bearbeiten und Löschen. Der Inhalt erreicht ihn nie.
+
+### Fotos
+
+`docs/berichte/bilder/31-studio/`, je bei 390 und 1440 px:
+- `kanaele-freigeben-…` (neu): Warteschlange «Nachrichten freigeben» mit einer Nachricht und den gefundenen Wörtern; dahinter die Karte mit Schalter und Wortzahl.
+- `kanaele-wird-geprueft-…` (neu): Der Fan sieht seine Nachricht mit «Wird geprüft» und dem Hinweis darunter.
+- Die übrigen Fotos der Kanäle sind neu aufgenommen.
+
+### Tests
+
+- `db`: `test/chat.test.ts` 36 von 36, davon neu 4: Zählen erst bei der Freigabe, Freigabe nur einmal, kein Ändern während der Prüfung, keine Antwort, Reaktion oder Meldung, keine Glocke für Zurückgehaltenes.
+- `domain`: `src/chat/chat.test.ts` 14 von 14 (`messageHeld`, `filterWordsAdded`).
+- `access`: `test/channels.test.ts` 15 von 15, neu: Bilder einer zurückgehaltenen Nachricht nur für die Person selbst und das Team.
+- `api`: `test/channels.test.ts` 50 von 50, davon neu 4: Zurückhalten (wer was sieht, auch die Bilder; keine Antwort, Reaktion, Meldung, Änderung; die Warteschlange mit Wörtern und Bildern), Freigeben (Glocke für Erwähnung und Thread erst jetzt, Zahl der Antworten, zweite Freigabe 404), Ablehnen (Begründung Pflicht, E-Mail, Bilder in den Papierkorb, `channel_held_gone` nach dem Löschen) und Bearbeiten mit neuem Wort. Mandantenmatrix mit den 3 neuen Routen und einer zurückgehaltenen Nachricht in der Welt (487 von 487).
+- Browser bei 390 und 1440 px mit axe: `e2e/kanaele.spec.ts` 6 von 6 und `e2e/forum.spec.ts` 16 von 16 (der Dialog «Wörter für den Filter» ist gemeinsam). Neu: Das Team schaltet den Filter ein und setzt ein Wort; seine eigene Nachricht wartet nicht. Ruth schreibt zwei Nachrichten mit dem Wort, sieht «Wird geprüft» ohne Antworten und Reaktionen. Noah sieht beide nicht. Eine Änderung mit dem Wort wird abgewiesen. Das Team sieht «2 Nachrichten warten auf Freigabe», gibt eine frei (Noah sieht sie sofort) und lehnt die andere mit Begründung ab (sie verschwindet bei Ruth sofort).
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün.
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 775 |
+  | api | 1394 |
+  | worker | 339 |
+  | domain | 728 |
+  | access | 136 |
+  | email | 137 |
+  | web | 586 |
+
+  `pnpm format:check` ist sauber.
+- Nicht gelaufen: die Browser-Tests der übrigen Bereiche.
+
+## Teil 7c-3: Stummschalten und Sperren aus dem Kanal (20.12.2026)
+
+### Was gebaut ist
+
+Das Team schaltet eine Person jetzt direkt an ihrer Nachricht im Kanal stumm oder sperrt sie für die ganze Seite. Stummschalten und Sperre sind dieselben wie im Forum (F-98 Punkt 4: «Wie im Forum gemeinsam») und galten seit 7a schon in den Kanälen. Neu ist, dass das Team sie aus dem Kanal setzt und in der Karte sieht.
+
+- **API:**
+  - Die Nachricht trägt für das Team bei Nachrichten von Fans `author.person`, die Konto-ID, an der «Stummschalten» ansetzt. Fans, Angemeldete ohne Team und Besucher bekommen nie eine ID, auch nicht für die eigene Nachricht, und für Nachrichten unter dem Namen der Seite und für entfernte gibt es keine.
+  - Die Personen-Routen des Forums (`…/studio/forum/people/:userId` und `…/restraint`) finden jetzt auch Fans, die nur in den Kanälen geschrieben haben. Wer nirgends geschrieben hat, bleibt «nicht gefunden». Es gibt keine neuen Routen.
+- **Web:**
+  - An jeder Nachricht eines Fans steht für das Team «Stummschalten» (vorgelesen «{Name} stummschalten oder sperren»). Der Dialog ist der des Forums mit 1, 7 oder 30 Tagen oder «Sperren» und mit «Aufheben», wo die Person schon gesperrt oder stummgeschaltet ist.
+  - Die Karte «Moderation» unter «Community › Kanäle» zeigt «N Personen stummgeschaltet oder gesperrt» mit «Ansehen». Das öffnet die Liste des Forums mit «Aufheben».
+  - Nach «Entfernen» und «Stummschalten» im Kanal liest die Karte neu. Vorher blieb die Zahl offener Meldungen nach einem «Entfernen» im Kanal bis zum Neuladen stehen.
+  - Die Texte des Forums sagten «Im Forum stummgeschaltet» und «Nur im Forum». Seit 7a stimmt das nicht mehr, denn Stummschalten gilt auch in den Kanälen. Sie heissen jetzt «Im Forum und in den Kanälen …», auch im Forum.
+
+### Fehler beim Bauen gefunden
+
+- Ein stummgeschalteter oder gesperrter Fan sah im Kanal «In diesem Kanal schreiben nur bestimmte Mitglieder.» mit «Mitglied werden» statt des Hinweises «Du bist bis … stummgeschaltet. Lesen kannst du weiter.». Die Zugriffsprüfung verweigert in diesem Fall das Schreiben, und das Feld prüfte das vor dem Grund. Das war seit 7a so. Jetzt kommt der Hinweis zuerst.
+
+### Entscheide in diesem Teil
+
+Claude hat diese Punkte festgelegt (auch in F-98 eingetragen):
+- «Stummschalten» steht nur an Nachrichten von Fans, auch an zurückgehaltenen, nicht an entfernten.
+- Stummschalten und Sperre bleiben eine Einstellung für Forum und Kanäle gemeinsam. Es gibt kein Stummschalten nur im Kanal.
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- Teil 7c ist damit fertig. Die Fotos des Forums (`forum-…`) zeigen noch den alten Text «Nur im Forum». Sie werden beim nächsten Neuaufnehmen des Forums erneuert.
+- Wer stummgeschaltet wird, während der Kanal offen ist, erfährt es beim nächsten Senden (403 mit Hinweis) oder beim Neuladen, nicht sofort (wie im Forum).
+
+### Fotos
+
+`docs/berichte/bilder/31-studio/`, je bei 390 und 1440 px:
+- `kanaele-stummschalten-…` (neu): Dialog «Noah stummschalten», aus seiner Nachricht im Studio geöffnet, mit «7 Tage» gewählt.
+- Die übrigen Fotos der Kanäle sind neu aufgenommen.
+
+### Tests
+
+- `api`: `test/channels.test.ts` 51 von 51, neu: Nur das Team sieht, wer eine Nachricht eines Fans geschrieben hat. Wer nur in Kanälen schrieb, wird gefunden, wer nie schrieb, nicht. Fans setzen niemanden. Nach dem Stummschalten liest die Person weiter, schreibt und reagiert nicht mehr (`channel_muted`), die Karte zählt 1 und die Liste nennt sie. Nach dem Sperren gilt `channel_blocked`. Nach «Aufheben» schreibt sie wieder. Eine entfernte Nachricht nennt niemanden mehr. `test/forum.test.ts` und Mandantenmatrix unverändert grün (zusammen 584).
+- Browser bei 390 und 1440 px mit axe: `e2e/kanaele.spec.ts` 8 von 8 und `e2e/forum.spec.ts` 16 von 16 (mit den neuen Texten). Neu: Fans sehen kein «Stummschalten». Das Team schaltet Ruth an ihrer Nachricht 7 Tage stumm, die Karte zeigt «1 Person stummgeschaltet oder gesperrt». Ruth liest weiter und sieht den Hinweis statt des Schreibfelds. Das Team sperrt sie danach und sieht im Dialog den bisherigen Stand. Ruth sieht «Die Seite hat dich gesperrt.». In der Liste hebt das Team die Sperre auf, und Ruth kann wieder schreiben.
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün (db 775, api 1395, domain 728, access 136, web 586 und die übrigen wie in 7c-2). `pnpm format:check` ist sauber.
+- Nicht gelaufen: die Browser-Tests der übrigen Bereiche.

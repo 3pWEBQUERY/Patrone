@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DbRuleViolation, translateDbError } from '../src/errors.js';
+import { DbRuleViolation, isUniqueViolation, translateDbError } from '../src/errors.js';
 import { markChannelBellRead, ringForChannelMentions, ringForThreadAnswer } from '../src/bell.js';
 import { createCreator, createUser, useDatabase } from './helpers.js';
 
@@ -986,5 +986,319 @@ describe('a deleted account (C-2)', () => {
     expect(await s.tenant.chatReaction.findMany({ select: { userId: true } })).toEqual([
       { userId: s.owner.id },
     ]);
+  });
+});
+
+describe('reports to the team (F-98 point 4, as in the forum)', () => {
+  function reportOf(
+    s: Scene,
+    messageId: string,
+    reporterId: string,
+    data: Partial<{ description: string; status: 'open' | 'removed' }> = {},
+  ) {
+    return s.tenant.chatReport.create({
+      data: {
+        creatorId: s.creatorId,
+        channelId: s.channel.id,
+        messageId,
+        reporterId,
+        description: data.description ?? 'Beleidigt andere.',
+        ...(data.status === undefined ? {} : { status: data.status }),
+      },
+    });
+  }
+
+  it('takes one open report per person on a message that is shown', async () => {
+    const s = await scene();
+    const reporter = await createUser(ctx.client);
+    const shown = await message(s);
+    const first = await reportOf(s, shown.id, reporter.id);
+    expect(first).toMatchObject({ status: 'open', decision: null, closedAt: null, closedBy: null });
+    const twice = await reportOf(s, shown.id, reporter.id).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(isUniqueViolation(twice, 'channel_reports_open')).toBe(true);
+    await reportOf(s, shown.id, (await createUser(ctx.client)).id);
+    // Starts open, with words, on what is still shown.
+    expect(await ruleOf(reportOf(s, shown.id, reporter.id, { status: 'removed' }))).toBe(
+      'chatChange',
+    );
+    expect(
+      await checkOf(reportOf(s, (await message(s)).id, reporter.id, { description: '  ' })),
+    ).toContain('channel_reports_description');
+    const gone = await message(s, { body: 'Wird gelöscht' });
+    await s.tenant.chatMessage.update({
+      where: { creatorId_id: { creatorId: s.creatorId, id: gone.id } },
+      data: { removedAt: new Date(), body: null },
+    });
+    expect(await ruleOf(reportOf(s, gone.id, reporter.id))).toBe('chatChange');
+    // A message of another channel is no message of this one.
+    const other = await s.tenant.chatChannel.create({
+      data: {
+        creatorId: s.creatorId,
+        name: 'Anderer Kanal',
+        position: 1,
+        readAudience: 'public',
+        writeAudience: 'followers',
+      },
+    });
+    const elsewhere = await s.tenant.chatMessage.create({
+      data: {
+        creatorId: s.creatorId,
+        channelId: other.id,
+        authorId: s.fan.id,
+        asCreator: false,
+        body: 'Woanders',
+      },
+    });
+    await expect(reportOf(s, elsewhere.id, reporter.id)).rejects.toThrow();
+  });
+
+  it('closes once, with the decision for a removal, and keeps what it names', async () => {
+    const s = await scene();
+    const reporter = await createUser(ctx.client);
+    const shown = await message(s);
+    const open = await reportOf(s, shown.id, reporter.id);
+    const where = { creatorId_id: { creatorId: s.creatorId, id: open.id } };
+    expect(
+      await checkOf(
+        s.tenant.chatReport.update({
+          where,
+          data: { status: 'removed', closedAt: new Date(), closedBy: s.owner.id },
+        }),
+      ),
+    ).toContain('channel_reports_decision');
+    expect(
+      await checkOf(s.tenant.chatReport.update({ where, data: { status: 'dismissed' } })),
+    ).toContain('channel_reports_closed');
+    expect(
+      await ruleOf(
+        s.tenant.chatReport.update({ where, data: { messageId: (await message(s)).id } }),
+      ),
+    ).toBe('chatChange');
+    expect(
+      await ruleOf(s.tenant.chatReport.update({ where, data: { description: 'Anders' } })),
+    ).toBe('chatChange');
+    const closed = await s.tenant.chatReport.update({
+      where,
+      data: { status: 'dismissed', closedAt: new Date(), closedBy: s.owner.id },
+    });
+    expect(closed.status).toBe('dismissed');
+    expect(
+      await ruleOf(
+        s.tenant.chatReport.update({
+          where,
+          data: { status: 'open', closedAt: null, closedBy: null },
+        }),
+      ),
+    ).toBe('chatChange');
+    // Never deleted; once closed, the same person may report it again.
+    expect(await ruleOf(s.tenant.chatReport.delete({ where }))).toBe('chatChange');
+    await reportOf(s, shown.id, reporter.id, { description: 'Schon wieder.' });
+  });
+});
+
+describe('illegal content in channels (F-98 point 4, F-49)', () => {
+  it('goes to the moderation of Aera, whose lock the page cannot lift', async () => {
+    const s = await scene();
+    await s.tenant.page.create({
+      data: { creatorId: s.creatorId, name: 'Mira Vale', publishedAt: new Date(Date.now() - DAY) },
+    });
+    const reporter = await createUser(ctx.client);
+    const moderator = await createUser(ctx.client);
+    const shown = await message(s, { body: 'Etwas Strafbares.' });
+    const ref = { type: 'channel_message' as const, creatorId: s.creatorId, id: shown.id };
+    const report = () =>
+      ctx.db.moderation.report({
+        target: ref,
+        kind: 'report',
+        reason: 'illegal',
+        reporterUserId: reporter.id,
+        description: 'Strafbar.',
+        now: new Date(),
+        dueAt: new Date(Date.now() + DAY),
+      });
+    expect(await report()).toMatchObject({ status: 'created' });
+    expect(await ctx.db.moderation.noticeOf(ref)).toMatchObject({
+      email: s.fan.email,
+      name: 'Etwas Strafbares.',
+    });
+    expect(await ctx.db.moderation.underReview(ref)).toBe(true);
+    expect(
+      await ctx.db.moderation.lock({
+        target: ref,
+        reason: 'Strafbar.',
+        actorUserId: moderator.id,
+        now: new Date(),
+      }),
+    ).toMatchObject({ status: 'done', closedReports: 1 });
+    expect(await ctx.db.moderation.stateOf(ref)).toMatchObject({ exists: true });
+    // Locked, it is out of the team's reach, and of a new report.
+    expect(await report()).toEqual({ status: 'not_found' });
+    await expect(
+      s.tenant.chatMessage.update({
+        where: { creatorId_id: { creatorId: s.creatorId, id: shown.id } },
+        data: { lockedAt: null },
+      }),
+    ).rejects.toThrow();
+    expect(
+      await ruleOf(
+        s.tenant.chatReport.create({
+          data: {
+            creatorId: s.creatorId,
+            channelId: s.channel.id,
+            messageId: shown.id,
+            reporterId: reporter.id,
+            description: 'Auch noch.',
+          },
+        }),
+      ),
+    ).toBe('chatChange');
+    expect(
+      await ctx.db.moderation.unlock({
+        target: ref,
+        reason: 'Doch erlaubt.',
+        actorUserId: moderator.id,
+        now: new Date(),
+      }),
+    ).toMatchObject({ status: 'done' });
+    expect(await report()).toMatchObject({ status: 'created' });
+  });
+});
+
+describe('held back by the word filter (F-98 point 4, with the forum)', () => {
+  function held(
+    s: Scene,
+    data: Partial<{ parentId: string; body: string; asCreator: boolean; at: Date }> = {},
+  ) {
+    const at = data.at ?? new Date();
+    return s.tenant.chatMessage.create({
+      data: {
+        creatorId: s.creatorId,
+        channelId: s.channel.id,
+        authorId: data.asCreator === true ? s.owner.id : s.fan.id,
+        asCreator: data.asCreator ?? false,
+        body: data.body ?? 'Kauft billige Werbung',
+        heldAt: at,
+        createdAt: at,
+        ...(data.parentId === undefined ? {} : { parentId: data.parentId }),
+      },
+    });
+  }
+
+  const where = (s: Scene, id: string) => ({ creatorId_id: { creatorId: s.creatorId, id } });
+
+  it('counts what waits neither for its thread nor as the channel’s newest, until released', async () => {
+    const s = await scene();
+    const head = await message(s, { createdAt: new Date(Date.now() - DAY) });
+    const before = await s.tenant.chatChannel.findUniqueOrThrow({ where: { id: s.channel.id } });
+    const answer = await held(s, { parentId: head.id });
+    const channelOnHold = await held(s);
+    expect(
+      await s.tenant.chatMessage.findUniqueOrThrow({ where: where(s, head.id) }),
+    ).toMatchObject({ replyCount: 0, lastReplyAt: null });
+    expect(
+      (await s.tenant.chatChannel.findUniqueOrThrow({ where: { id: s.channel.id } })).lastMessageAt,
+    ).toEqual(before.lastMessageAt);
+    // Released: it counts from now on, at the time it was written.
+    await s.tenant.chatMessage.update({ where: where(s, answer.id), data: { heldAt: null } });
+    expect(
+      await s.tenant.chatMessage.findUniqueOrThrow({ where: where(s, head.id) }),
+    ).toMatchObject({ replyCount: 1, lastReplyAt: answer.createdAt });
+    expect(
+      (await s.tenant.chatChannel.findUniqueOrThrow({ where: { id: s.channel.id } })).lastMessageAt,
+    ).toEqual(answer.createdAt);
+    // Declined: deleted while held, it never counted and counts nothing now.
+    const declined = await held(s, { parentId: head.id });
+    await s.tenant.chatMessage.update({
+      where: where(s, declined.id),
+      data: { removedAt: new Date(), body: null },
+    });
+    expect(
+      await s.tenant.chatMessage.findUniqueOrThrow({ where: where(s, head.id) }),
+    ).toMatchObject({ replyCount: 1 });
+    expect(
+      await s.tenant.chatMessage.findUniqueOrThrow({ where: where(s, channelOnHold.id) }),
+    ).toMatchObject({ replyCount: 0 });
+  });
+
+  it('releases once, while shown to its author, and never holds the team’s words', async () => {
+    const s = await scene();
+    expect(await checkOf(held(s, { asCreator: true }))).toContain('channel_messages_held_valid');
+    const waiting = await held(s);
+    // Its words stay as the team reads them.
+    expect(
+      await ruleOf(
+        s.tenant.chatMessage.update({
+          where: where(s, waiting.id),
+          data: { body: 'Ganz harmlos', editedAt: new Date(Date.now() + 1000) },
+        }),
+      ),
+    ).toBe('chatChange');
+    await s.tenant.chatMessage.update({ where: where(s, waiting.id), data: { heldAt: null } });
+    // Once shown, it is never held again.
+    expect(
+      await ruleOf(
+        s.tenant.chatMessage.update({ where: where(s, waiting.id), data: { heldAt: new Date() } }),
+      ),
+    ).toBe('chatChange');
+    const shown = await message(s);
+    expect(
+      await ruleOf(
+        s.tenant.chatMessage.update({ where: where(s, shown.id), data: { heldAt: new Date() } }),
+      ),
+    ).toBe('chatChange');
+    // Deleted while it waits: nothing is left to release.
+    const deleted = await held(s);
+    await s.tenant.chatMessage.update({
+      where: where(s, deleted.id),
+      data: { removedAt: new Date(), body: null },
+    });
+    expect(
+      await ruleOf(
+        s.tenant.chatMessage.update({ where: where(s, deleted.id), data: { heldAt: null } }),
+      ),
+    ).toBe('chatChange');
+  });
+
+  it('takes no answer, reaction or report on what waits', async () => {
+    const s = await scene();
+    const waiting = await held(s);
+    expect(await ruleOf(message(s, { parentId: waiting.id }))).toBe('chatChange');
+    expect(await ruleOf(react(s, waiting.id, 'heart', s.owner.id))).toBe('chatChange');
+    expect(
+      await ruleOf(
+        s.tenant.chatReport.create({
+          data: {
+            creatorId: s.creatorId,
+            channelId: s.channel.id,
+            messageId: waiting.id,
+            reporterId: (await createUser(ctx.client)).id,
+            description: 'Werbung',
+          },
+        }),
+      ),
+    ).toBe('chatChange');
+    await s.tenant.chatMessage.update({ where: where(s, waiting.id), data: { heldAt: null } });
+    await message(s, { parentId: waiting.id });
+    await react(s, waiting.id, 'heart', s.owner.id);
+  });
+
+  it('rings no thread for whoever only waits in it', async () => {
+    const s = await scene();
+    const head = await message(s, { authorId: s.owner.id });
+    await held(s, { parentId: head.id });
+    const writer = await createUser(ctx.client);
+    await message(s, { parentId: head.id, authorId: writer.id });
+    const rung = await ringForThreadAnswer(s.tenant, {
+      creatorId: s.creatorId,
+      channelId: s.channel.id,
+      threadId: head.id,
+      authorId: writer.id,
+      at: new Date(),
+    });
+    expect(rung).toBe(1);
+    expect(await s.tenant.bellItem.count({ where: { userId: s.fan.id } })).toBe(0);
   });
 });

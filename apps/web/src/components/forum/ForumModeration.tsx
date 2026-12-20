@@ -67,6 +67,7 @@ const REPORT_ERRORS = [
   'not_found',
   'rate_limited',
   'forum_report_not_allowed',
+  'channel_report_not_allowed',
 ] as const;
 type ReportError = (typeof REPORT_ERRORS)[number];
 
@@ -90,6 +91,41 @@ export function ForumReportDialog({
   onClose: () => void;
 }) {
   const t = useTranslations('forum.report');
+  return (
+    <ReportDialog
+      csrfToken={csrfToken}
+      signInUrl={signInUrl}
+      path={forumPaths.report(creatorId, subject.topicId, subject.replyId)}
+      title={subject.replyId !== null ? t('titleReply') : t('titleTopic')}
+      name={subject.name}
+      onClose={onClose}
+    />
+  );
+}
+
+/**
+ * «Melden» on anything of the forum or a channel (F-95, F-98 point 4): the
+ * ground, what is wrong, and where it went.
+ */
+export function ReportDialog({
+  csrfToken,
+  signInUrl,
+  path,
+  title,
+  name,
+  onClose,
+}: {
+  csrfToken: string | null;
+  /** Where a visitor signs in; null where everyone is signed in. */
+  signInUrl: string | null;
+  /** Where the report is sent. */
+  path: string;
+  title: string;
+  /** How the fan knows what they report. */
+  name: string;
+  onClose: () => void;
+}) {
+  const t = useTranslations('forum.report');
   const common = useTranslations('common');
   const general = useGeneralError();
   const [ground, setGround] = useState<ReportGround | null>(null);
@@ -99,7 +135,6 @@ export function ForumReportDialog({
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<ReportGround | null>(null);
   const formId = useId();
-  const reply = subject.replyId !== null;
 
   const text = (code: string) =>
     isReportError(code) ? t(`errors.${code}`, { max: REPORT_TEXT_MAX_LENGTH }) : general(code);
@@ -112,7 +147,7 @@ export function ForumReportDialog({
     setError(problem === null ? null : text(problem));
     if (ground === null || problem !== null) return;
     setBusy(true);
-    const result = await callApi(forumPaths.report(creatorId, subject.topicId, subject.replyId), {
+    const result = await callApi(path, {
       method: 'POST',
       body: { ground, description },
       csrfToken,
@@ -209,13 +244,13 @@ export function ForumReportDialog({
     <Dialog
       open
       onClose={onClose}
-      title={reply ? t('titleReply') : t('titleTopic')}
+      title={title}
       lede={t('lede')}
       closeLabel={common('close')}
       actions={actions}
     >
       <p className={styles.reportSubject} data-forum-report-subject="">
-        {subject.name}
+        {name}
       </p>
       {body}
     </Dialog>
@@ -370,12 +405,15 @@ export function WordsDialog({
   creatorId,
   csrfToken,
   words,
+  lede,
   onClose,
   onDone,
 }: {
   creatorId: string;
   csrfToken: string;
   words: readonly string[];
+  /** Says where the list holds back: the forum's text by default. */
+  lede?: string;
   onClose: () => void;
   onDone: (text: string) => void;
 }) {
@@ -421,7 +459,7 @@ export function WordsDialog({
       open
       onClose={onClose}
       title={t('wordsTitle')}
-      lede={t('wordsLede')}
+      lede={lede ?? t('wordsLede')}
       closeLabel={common('close')}
       actions={
         <>

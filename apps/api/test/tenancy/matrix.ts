@@ -681,6 +681,70 @@ function channelProbes(): Readonly<Record<string, MatrixEntry>> {
           })),
         ),
     },
+    'POST /v1/creators/:creatorId/channels/:channelId/messages/:messageId/report': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // A report on A's message would tell it exists, to A's team or to Aera.
+      probes: (world) =>
+        both(world).flatMap((creatorId) =>
+          (['rules', 'illegal'] as const).map((ground) => ({
+            method: 'POST' as const,
+            url: `${messages(world, creatorId)}/${world.a.channelMessageId}/report`,
+            payload: { ground, description: 'Stört' },
+          })),
+        ),
+    },
+    'POST /v1/creators/:creatorId/channels/:channelId/messages/:messageId/remove': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // Removing A's fan's message from outside would silence them.
+      probes: (world) =>
+        both(world).flatMap((creatorId) =>
+          [world.a.channelMessageId, world.a.channelReplyId].map((id) => ({
+            method: 'POST' as const,
+            url: `${messages(world, creatorId)}/${id}/remove`,
+            payload: { reason: 'Verstösst gegen die Regeln' },
+          })),
+        ),
+    },
+    'POST /v1/creators/:creatorId/studio/channels/reports/:reportId/remove': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/channels/reports/${world.a.channelReportId}/remove`,
+          payload: { reason: 'Verstösst gegen die Regeln' },
+        })),
+    },
+    'POST /v1/creators/:creatorId/studio/channels/held/:messageId/release': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/channels/held/${world.a.channelHeldId}/release`,
+        })),
+    },
+    'POST /v1/creators/:creatorId/studio/channels/held/:messageId/decline': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/channels/held/${world.a.channelHeldId}/decline`,
+          payload: { reason: 'Verstösst gegen die Regeln' },
+        })),
+    },
+    'POST /v1/creators/:creatorId/studio/channels/reports/:reportId/dismiss': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/channels/reports/${world.a.channelReportId}/dismiss`,
+        })),
+    },
     'DELETE /v1/creators/:creatorId/channels/:channelId/messages/:messageId': {
       tenancy: 'creator',
       auth: 'signed_in',
@@ -748,6 +812,33 @@ function channelProbes(): Readonly<Record<string, MatrixEntry>> {
         both(world).map((creatorId) => ({
           method,
           url: `${base(world, creatorId)}/studio/channels`,
+        })),
+    };
+    entries[`${method} /v1/creators/:creatorId/studio/channels/reports`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/studio/channels/reports`,
+        })),
+    };
+    entries[`${method} /v1/creators/:creatorId/studio/channels/held`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/studio/channels/held`,
+        })),
+    };
+    entries[`${method} /v1/creators/:creatorId/studio/channels/moderation`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/studio/channels/moderation`,
         })),
     };
     entries[`${method} /v1/creators/:creatorId/channels`] = {

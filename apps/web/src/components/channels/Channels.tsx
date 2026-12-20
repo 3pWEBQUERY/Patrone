@@ -54,6 +54,9 @@ import {
   type ThreadView,
 } from './model';
 import { useChannelsLive } from './useChannelsLive';
+import { RestrainDialog } from '../forum/ForumModeration';
+import { ChannelRemoveDialog } from './ChannelModeration';
+import { ReportDialog } from '../forum/ForumModeration';
 import styles from './Channels.module.css';
 
 /** Where the channels are shown: on the page for a fan, or in the studio. */
@@ -65,6 +68,11 @@ export interface ChannelPlace {
   readonly signInUrl: string | null;
   /** «Mitglied werden» beside a lock, where the page has tiers. */
   readonly join?: ReactNode;
+  /**
+   * The team removed a message or kept its author from writing: in the
+   * studio, the card «Moderation» reads again and says what was done.
+   */
+  readonly onModerated?: (text: string) => void;
 }
 
 /** The studio's tools on the list of channels. */
@@ -72,6 +80,8 @@ export interface ChannelTools {
   readonly onAdd: () => void;
   readonly onEdit: (channelId: string) => void;
   readonly onMove: (channelId: string, delta: -1 | 1) => void;
+  /** What stands below the list of channels: the card «Moderation». */
+  readonly side?: ReactNode;
 }
 
 function useChannelError() {
@@ -327,80 +337,83 @@ export function ChannelBoard({
       data-channels-board=""
       data-thread={threadOf === null ? undefined : ''}
     >
-      <section className={styles.list} aria-labelledby={`${creatorId}-channels`}>
-        <h3 id={`${creatorId}-channels`}>{t('list')}</h3>
-        {view.channels.length === 0 ? (
-          <p className={styles.note}>{tools === undefined ? t('none') : t('noneStudio')}</p>
-        ) : (
-          <ul className={styles.channels}>
-            {view.channels.map((entry, index) => (
-              <li key={entry.id} className={styles.channelRow}>
-                <button
-                  type="button"
-                  className={styles.channel}
-                  aria-pressed={entry.id === channelId}
-                  data-channel={entry.name}
-                  onClick={() => choose(entry.id)}
-                >
-                  <span className={styles.hash} aria-hidden="true">
-                    #
-                  </span>
-                  <span className={styles.channelName}>{entry.name}</span>
-                  {entry.read !== null && (
-                    <>
-                      <Icon name="lock" />
-                      <span className="sr-only">, {t('locked')}</span>
-                    </>
+      <div className={styles.side}>
+        <section className={styles.list} aria-labelledby={`${creatorId}-channels`}>
+          <h3 id={`${creatorId}-channels`}>{t('list')}</h3>
+          {view.channels.length === 0 ? (
+            <p className={styles.note}>{tools === undefined ? t('none') : t('noneStudio')}</p>
+          ) : (
+            <ul className={styles.channels}>
+              {view.channels.map((entry, index) => (
+                <li key={entry.id} className={styles.channelRow}>
+                  <button
+                    type="button"
+                    className={styles.channel}
+                    aria-pressed={entry.id === channelId}
+                    data-channel={entry.name}
+                    onClick={() => choose(entry.id)}
+                  >
+                    <span className={styles.hash} aria-hidden="true">
+                      #
+                    </span>
+                    <span className={styles.channelName}>{entry.name}</span>
+                    {entry.read !== null && (
+                      <>
+                        <Icon name="lock" />
+                        <span className="sr-only">, {t('locked')}</span>
+                      </>
+                    )}
+                    {entry.news && entry.id !== channelId && (
+                      <>
+                        <span className={styles.dot} aria-hidden="true" data-channel-news="" />
+                        <span className="sr-only">, {t('news')}</span>
+                      </>
+                    )}
+                  </button>
+                  {tools !== undefined && (
+                    <span className={styles.tools}>
+                      <button
+                        type="button"
+                        className={styles.tool}
+                        disabled={index === 0}
+                        aria-label={t('moveUp', { name: entry.name })}
+                        onClick={() => tools.onMove(entry.id, -1)}
+                      >
+                        <Icon name="up" />
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.tool}
+                        disabled={index === view.channels.length - 1}
+                        aria-label={t('moveDown', { name: entry.name })}
+                        onClick={() => tools.onMove(entry.id, 1)}
+                      >
+                        <Icon name="down" />
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.tool}
+                        aria-label={t('editChannel', { name: entry.name })}
+                        data-channel-edit={entry.name}
+                        onClick={() => tools.onEdit(entry.id)}
+                      >
+                        <Icon name="pen" />
+                      </button>
+                    </span>
                   )}
-                  {entry.news && entry.id !== channelId && (
-                    <>
-                      <span className={styles.dot} aria-hidden="true" data-channel-news="" />
-                      <span className="sr-only">, {t('news')}</span>
-                    </>
-                  )}
-                </button>
-                {tools !== undefined && (
-                  <span className={styles.tools}>
-                    <button
-                      type="button"
-                      className={styles.tool}
-                      disabled={index === 0}
-                      aria-label={t('moveUp', { name: entry.name })}
-                      onClick={() => tools.onMove(entry.id, -1)}
-                    >
-                      <Icon name="up" />
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.tool}
-                      disabled={index === view.channels.length - 1}
-                      aria-label={t('moveDown', { name: entry.name })}
-                      onClick={() => tools.onMove(entry.id, 1)}
-                    >
-                      <Icon name="down" />
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.tool}
-                      aria-label={t('editChannel', { name: entry.name })}
-                      data-channel-edit={entry.name}
-                      onClick={() => tools.onEdit(entry.id)}
-                    >
-                      <Icon name="pen" />
-                    </button>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {tools !== undefined && view.channels.length < CHANNELS_MAX && (
-          <TextButton className={styles.add} onClick={tools.onAdd} data-channel-add="">
-            <Icon name="plus" />
-            {t('addChannel')}
-          </TextButton>
-        )}
-      </section>
+                </li>
+              ))}
+            </ul>
+          )}
+          {tools !== undefined && view.channels.length < CHANNELS_MAX && (
+            <TextButton className={styles.add} onClick={tools.onAdd} data-channel-add="">
+              <Icon name="plus" />
+              {t('addChannel')}
+            </TextButton>
+          )}
+        </section>
+        {tools?.side}
+      </div>
 
       {channel !== null && (
         <section className={styles.main} aria-labelledby={`${creatorId}-channel-name`}>
@@ -443,13 +456,14 @@ export function ChannelBoard({
                 parentId={null}
                 label={t('composer.label', { name: channel.name })}
                 onMe={(me) => setView((now) => (now === null ? now : { ...now, me }))}
-                onSent={(message) =>
+                onSent={(message) => {
                   setMessages((now) =>
                     now === null
                       ? { messages: [message], more: false }
                       : { ...now, messages: withMessage(now.messages, message) },
-                  )
-                }
+                  );
+                  if (message.held) setNote(t('composer.sentHeld'));
+                }}
               />
             </>
           )}
@@ -543,6 +557,7 @@ export function ChannelBoard({
                   label={t('composer.threadLabel')}
                   onMe={(me) => setView((now) => (now === null ? now : { ...now, me }))}
                   onSent={(message) => {
+                    if (message.held) setNote(t('composer.sentHeld'));
                     setThread((now) =>
                       now === null ? now : { ...now, replies: withMessage(now.replies, message) },
                     );
@@ -757,6 +772,9 @@ function MessageItem({
   const error = useChannelError();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [restraining, setRestraining] = useState(false);
   const [picking, setPicking] = useState(false);
   const reactRef = useRef<HTMLButtonElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -783,10 +801,16 @@ function MessageItem({
       className={styles.message}
       data-message={message.removed ? 'removed' : (message.body ?? '')}
       data-own={message.mine ? '' : undefined}
+      data-held={message.held ? '' : undefined}
     >
       <div className={styles.messageHead}>
         <b className={styles.author}>{message.removed ? t('gone') : name}</b>
         {message.author.creator && !message.removed && <Badge tone="live">{t('creator')}</Badge>}
+        {message.held && (
+          <span className={styles.held} data-message-mark="held">
+            {t('held')}
+          </span>
+        )}
         <span className={styles.meta}>
           <When at={message.createdAt} />
           {message.editedAt !== null && !message.removed && (
@@ -834,6 +858,11 @@ function MessageItem({
             />
           ))}
         </div>
+      )}
+      {message.held && (
+        <p className={styles.heldNote} data-message-held-note="">
+          {message.mine ? t('heldMine') : t('heldTeam')}
+        </p>
       )}
       {problem !== null && (
         <p className={styles.error} role="alert">
@@ -914,10 +943,78 @@ function MessageItem({
               {t('delete')}
             </button>
           )}
+          {message.canReport && (
+            <button
+              type="button"
+              className={styles.action}
+              aria-label={t('reportLabel', { name })}
+              data-message-report=""
+              onClick={() => setReporting(true)}
+            >
+              {t('report')}
+            </button>
+          )}
+          {message.canRemove && csrfToken !== null && (
+            <button
+              type="button"
+              className={styles.action}
+              aria-label={t('removeLabel', { name })}
+              data-message-remove=""
+              onClick={() => setRemoving(true)}
+            >
+              {t('remove')}
+            </button>
+          )}
+          {message.author.person !== null && csrfToken !== null && (
+            <button
+              type="button"
+              className={styles.action}
+              aria-label={t('restrainLabel', { name })}
+              data-message-restrain=""
+              onClick={() => setRestraining(true)}
+            >
+              {t('restrain')}
+            </button>
+          )}
         </div>
       )}
       {deleting && (
         <DeleteDialog onCancel={() => setDeleting(false)} onConfirm={() => void remove()} />
+      )}
+      {reporting && (
+        <ReportDialog
+          csrfToken={csrfToken}
+          signInUrl={place.signInUrl}
+          path={channelPaths.report(place.creatorId, channelId, message.id)}
+          title={t('reportTitle')}
+          name={t('reportSubject', { name })}
+          onClose={() => setReporting(false)}
+        />
+      )}
+      {removing && csrfToken !== null && (
+        <ChannelRemoveDialog
+          csrfToken={csrfToken}
+          path={channelPaths.remove(place.creatorId, channelId, message.id)}
+          author={message.author.creator ? 'creator' : 'fan'}
+          onClose={() => setRemoving(false)}
+          onDone={(text) => {
+            setRemoving(false);
+            (place.onModerated ?? onNote)(text);
+            onDeleted(message);
+          }}
+        />
+      )}
+      {restraining && message.author.person !== null && csrfToken !== null && (
+        <RestrainDialog
+          creatorId={place.creatorId}
+          csrfToken={csrfToken}
+          subject={{ userId: message.author.person, name }}
+          onClose={() => setRestraining(false)}
+          onDone={(text) => {
+            setRestraining(false);
+            (place.onModerated ?? onNote)(text);
+          }}
+        />
       )}
     </li>
   );
@@ -1242,8 +1339,10 @@ function Writing({
     (mediaId) => channelPaths.mediaOne(place.creatorId, channel.id, mediaId),
   );
 
-  if (channel.write !== null) return <Refusal refusal={channel.write} place={place} kind="write" />;
+  // Muted or blocked first: the access check refuses writing for that, and
+  // «Mitglied werden» would not help.
   if (me.restraint !== null && !me.team) return <RestraintNote restraint={me.restraint} />;
+  if (channel.write !== null) return <Refusal refusal={channel.write} place={place} kind="write" />;
   if (csrfToken === null) return <Refusal refusal="sign_in_required" place={place} kind="write" />;
 
   async function add(files: FileList | null) {

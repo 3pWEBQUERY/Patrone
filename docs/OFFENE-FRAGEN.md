@@ -1865,3 +1865,18 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Teil 7 kommt in drei Stücken: 7a Kanäle, Nachrichten in Echtzeit und Threads; 7b Reaktionen, Erwähnungen, Bilder und Glocke; 7c Moderation.
 - **Antworten (Alexander, 19.12.2026, im Chat):** alle vier wie vorgeschlagen: «Chat mit Threads», «Reiter auf der Seite», «Sechs feste Emojis», «Wie im Forum, gemeinsam».
 - **Umsetzung:** BAUPLAN Abschnitt 31, Teil 7 (7a, 7b, 7c).
+- **Festlegungen (Claude) zu 7c-1, 20.12.2026** (Alexander kann sie jederzeit ändern):
+  - Die Karte «Moderation» der Kanäle steht im Studio unter «Community › Kanäle» rechts unter der Liste der Kanäle. Wortliste (7c-2) und Stummgeschaltete und Gesperrte (7c-3) kommen in dieselbe Karte.
+  - Meldegründe wie im Forum: «Verstösst gegen die Regeln der Seite» an das Team, «Rechtswidrig» an die Moderation von Aera. Das Team und die Person selbst melden nicht.
+  - Entfernen braucht immer eine Begründung; die Person bekommt sie per E-Mail (nicht bei Nachrichten unter dem Namen der Seite).
+  - Eine von Aera gesperrte Nachricht zeigt sich in den Kanälen wie eine entfernte; ihre Bilder sieht niemand, auch das Team nicht.
+  - Keine Markierung «Gemeldet» an der Nachricht im Kanal; Meldungen stehen in der Warteschlange.
+- **Festlegungen (Claude) zu 7c-2, 20.12.2026** (Alexander kann sie jederzeit ändern):
+  - In den Kanälen hält nur der Wortfilter zurück; «Neue Mitglieder: erster Beitrag wird geprüft» gilt nur im Forum.
+  - Eine zurückgehaltene Nachricht sehen nur die Person und das Team. Sie nimmt keine Antworten, Reaktionen oder Meldungen, lässt sich nicht bearbeiten, aber löschen. Die Glocke läutet erst bei der Freigabe.
+  - Das Team entscheidet in der Warteschlange «Nachrichten freigeben» mit «Freigeben» oder «Ablehnen» (Begründung per E-Mail), nicht mit «Entfernen» im Kanal.
+  - Eine Änderung an einer gezeigten Nachricht, die ein neues Wort der Liste bringt, wird abgewiesen. Eine gezeigte Nachricht geht nie zurück in die Prüfung.
+  - Eine freigegebene Nachricht behält die Zeit, zu der sie geschrieben wurde.
+- **Festlegungen (Claude) zu 7c-3, 20.12.2026** (Alexander kann sie jederzeit ändern):
+  - «Stummschalten» steht für das Team an jeder Nachricht eines Fans, auch an zurückgehaltenen, nicht an entfernten und nicht an Nachrichten unter dem Namen der Seite.
+  - Stummschalten (1, 7 oder 30 Tage) und Sperren bleiben eine Einstellung für Forum und Kanäle gemeinsam. Die Texte sagen jetzt «im Forum und in den Kanälen».

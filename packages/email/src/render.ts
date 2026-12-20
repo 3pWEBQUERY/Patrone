@@ -468,6 +468,44 @@ function forumRemoved(
   return { subject: format(job.locale, texts.subject, values), text, html };
 }
 
+function channelRemoved(
+  job: Extract<EmailJob, { kind: 'channel_removed' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.channelRemoved;
+  const values = {
+    page: job.pageName,
+    channel: job.channelName,
+    excerpt: job.excerpt ?? '',
+    named: job.excerpt === null ? 'no' : 'yes',
+    outcome: job.outcome,
+  };
+  const body = format(job.locale, texts.body, values);
+  const reason = paragraphs(job.reason);
+  const footer = format(job.locale, texts.footer, values);
+  const html = layout(
+    job.locale,
+    body,
+    [
+      `<p style="margin:0 0 24px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 8px;font-weight:600">${escapeHtml(texts.reason)}</p>`,
+      ...reason.map(
+        (part) => `<p style="margin:0 0 16px">${escapeHtml(part).replaceAll('\n', '<br>')}</p>`,
+      ),
+    ].join('\n'),
+    footer,
+  );
+  const text = [
+    body,
+    '',
+    `${texts.reason}:`,
+    ...reason.flatMap((part) => [part, '']),
+    '—',
+    footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
 function payoutNotice(
   job: Extract<EmailJob, { kind: 'payout_notice' }>,
   t: Catalog,
@@ -1259,6 +1297,8 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return reportClosed(job, t);
     case 'forum_removed':
       return forumRemoved(job, t);
+    case 'channel_removed':
+      return channelRemoved(job, t);
     case 'payout_notice':
       return payoutNotice(job, t);
     case 'data_export_ready':

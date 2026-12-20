@@ -50,6 +50,7 @@ import {
 import { storedVariants } from '@aera/media';
 import { mediaKey, type Storage } from '@aera/storage';
 import { viewerFor } from '@aera/access';
+import type { ChannelEvents } from '../channel-events.js';
 import type { EmailOutbox } from '../email-outbox.js';
 import { queuePurges, type MediaJobs } from '../media-jobs.js';
 import type { PaymentJobs } from '../payment-jobs.js';
@@ -87,6 +88,8 @@ export interface AdminRouteDeps {
   jobs: Pick<PaymentJobs, 'queueRefund'>;
   /** Empties the CDN's copies of a locked page's pictures (section 29). */
   mediaJobs: MediaJobs;
+  /** Tells open channel pages that a message was locked or unlocked (F-98 point 4). */
+  channelEvents?: ChannelEvents;
   now: () => Date;
 }
 
@@ -313,6 +316,20 @@ const reviewView = z.discriminatedUnion('type', [
     topicId: z.string(),
     topicTitle: z.string().nullable(),
     /** The answer it answers, if any. */
+    parentId: z.string().nullable(),
+    files: z.array(fileView),
+    lockedAt: z.date().nullable(),
+  }),
+  z.object({
+    type: z.literal('channel_message'),
+    /** Written by a fan, or by the page's team under its name (F-98). */
+    author: z.enum(['fan', 'creator']),
+    /** Null once deleted, also with the account of its author. */
+    body: z.string().nullable(),
+    createdAt: z.date(),
+    /** The channel it stands in. */
+    channelName: z.string(),
+    /** The message whose thread it answers; null in the channel itself. */
     parentId: z.string().nullable(),
     files: z.array(fileView),
     lockedAt: z.date().nullable(),
@@ -658,7 +675,7 @@ function checkedRefundReason(text: string): string {
 
 export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
   app,
-  { config, db, emails, storage, jobs, mediaJobs, now },
+  { config, db, emails, storage, jobs, mediaJobs, channelEvents, now },
 ) => {
   const deadlines = {
     reportHours: config.moderation.reportDueHours,
@@ -891,6 +908,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
         throw conflict('report_mismatch', 'The report is closed or names something else');
       case 'done':
         if (kind === 'lock') await purgeLockedPictures(request, target);
+        await tellChannel(request, target);
         if (result.closedReports > 0) await tellReporters(request, result.actionId);
         return {
           actionId: result.actionId,
@@ -898,6 +916,29 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
           endedSessions: result.endedSessions,
           notified: await tell(kind, target, reason, appeal),
         };
+    }
+  }
+
+  /**
+   * Open channel pages read a locked or unlocked message again, so it leaves
+   * or comes back at once. A lost word only costs the page a refresh.
+   */
+  async function tellChannel(request: FastifyRequest, target: LockRef): Promise<void> {
+    if (target.type !== 'channel_message' || channelEvents === undefined) return;
+    try {
+      const message = await db.forCreator(target.creatorId).chatMessage.findUnique({
+        where: { id: target.id },
+        select: { channelId: true, parentId: true },
+      });
+      if (message === null) return;
+      await channelEvents.say({
+        creatorId: target.creatorId,
+        channelId: message.channelId,
+        messageId: target.id,
+        parentId: message.parentId,
+      });
+    } catch (error) {
+      request.log.warn({ err: error, messageId: target.id }, 'channel event not sent');
     }
   }
 
@@ -1397,6 +1438,32 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
             author: asCreator ? ('creator' as const) : ('fan' as const),
             topicTitle: topic.title,
             files: [],
+          };
+        }
+        case 'channel_message': {
+          const message = await tenant.chatMessage.findUnique({
+            where: { id: target.id },
+            select: {
+              asCreator: true,
+              body: true,
+              createdAt: true,
+              parentId: true,
+              lockedAt: true,
+              channel: { select: { name: true } },
+              pictures: {
+                orderBy: { position: 'asc' },
+                select: { media: { select: FILE_FIELDS } },
+              },
+            },
+          });
+          if (message === null) throw notFound();
+          const { asCreator, channel, pictures, ...rest } = message;
+          return {
+            type: 'channel_message' as const,
+            ...rest,
+            author: asCreator ? ('creator' as const) : ('fan' as const),
+            channelName: channel.name,
+            files: filesOf(pictures.map((link) => link.media)),
           };
         }
       }

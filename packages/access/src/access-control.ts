@@ -162,6 +162,12 @@ export interface MediaHolder {
   readonly part?: 'whole' | 'card';
   /** The resource is locked (A-4): the file is seen by nobody, not even the team. */
   readonly locked?: boolean;
+  /**
+   * What holds the file waits for the team's release (F-98 point 4): until
+   * then only this person sees it through the holder, as long as they read
+   * it; the team sees it as it sees all of its page's files.
+   */
+  readonly heldFor?: string;
 }
 
 /**
@@ -1005,6 +1011,12 @@ export function createAccessControl({
       });
       if (own.allowed && !trashed) return own;
       for (const holder of holders) {
+        if (
+          holder.heldFor !== undefined &&
+          (viewer.kind !== 'user' || viewer.userId !== holder.heldFor)
+        ) {
+          continue;
+        }
         const seen = await decideOne(
           viewer,
           { creatorId: file.creatorId, type: holder.type, id: holder.id },
@@ -1450,7 +1462,7 @@ export function createAccessControl({
       if (await db.moderation.drawnForCheck(file.creatorId, file.mediaId)) {
         return recordReview(viewer, target, requestId);
       }
-      const [held, pictureOf, attachments] = await Promise.all([
+      const [held, pictureOf, attachments, channelPictures] = await Promise.all([
         Promise.all(mediaHolders.map((holders) => holders(tenant, file.mediaId, file.variant))),
         tenant.page.findFirst({
           where: { OR: [{ avatarId: file.mediaId }, { coverId: file.mediaId }] },
@@ -1458,6 +1470,11 @@ export function createAccessControl({
         }),
         // An attachment is reported with its message (F-73 point 11).
         tenant.messageAttachment.findMany({
+          where: { mediaId: file.mediaId },
+          select: { messageId: true },
+        }),
+        // A picture is reported with its channel message (F-98 point 4).
+        tenant.chatMessageMedia.findMany({
           where: { mediaId: file.mediaId },
           select: { messageId: true },
         }),
@@ -1477,6 +1494,11 @@ export function createAccessControl({
           type: 'message' as const,
           creatorId: file.creatorId,
           id: attachment.messageId,
+        })),
+        ...channelPictures.map((picture) => ({
+          type: 'channel_message' as const,
+          creatorId: file.creatorId,
+          id: picture.messageId,
         })),
       ];
       for (const content of contents) {

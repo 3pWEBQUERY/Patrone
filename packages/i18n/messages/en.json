@@ -2280,7 +2280,8 @@
           "account": "Your Aera account is locked",
           "comment": "Your comment “{name}” is locked",
           "forum_topic": "Your topic “{name}” in the forum is locked",
-          "forum_reply": "Your answer “{name}” in the forum is locked"
+          "forum_reply": "Your answer “{name}” in the forum is locked",
+          "channel_message": "Your message “{name}” in a channel is locked"
         },
         "unlock": {
           "page": "Your page “{name}” is unlocked",
@@ -2290,7 +2291,8 @@
           "account": "Your Aera account is unlocked",
           "comment": "Your comment “{name}” is released again",
           "forum_topic": "Your topic “{name}” in the forum is unlocked",
-          "forum_reply": "Your answer “{name}” in the forum is unlocked"
+          "forum_reply": "Your answer “{name}” in the forum is unlocked",
+          "channel_message": "Your message “{name}” in a channel is unlocked"
         }
       },
       "body": {
@@ -2302,7 +2304,8 @@
           "account": "Aera’s moderation has locked your account. You can no longer sign in. If you have a page, fans no longer see it.",
           "comment": "The moderation of Aera locked your comment “{name}”. Nobody sees it any more, nor the answers to it.",
           "forum_topic": "The moderation of Aera locked your topic “{name}” in the forum. Nobody sees it any more, nor the answers to it.",
-          "forum_reply": "The moderation of Aera locked your answer “{name}” in the forum. Nobody sees it any more."
+          "forum_reply": "The moderation of Aera locked your answer “{name}” in the forum. Nobody sees it any more.",
+          "channel_message": "The moderation of Aera locked your message “{name}” in a channel. Nobody sees it any more, nor its pictures. Replies to it stay."
         },
         "unlock": {
           "page": "Aera’s moderation has lifted the lock of your page “{name}”. Fans see it again.",
@@ -2312,7 +2315,8 @@
           "account": "Aera’s moderation has lifted the lock of your account. You can sign in again.",
           "comment": "The moderation of Aera lifted the lock of your comment “{name}”. It is shown again as before the lock.",
           "forum_topic": "The moderation of Aera lifted the lock of your topic “{name}”. It shows again as it did before.",
-          "forum_reply": "The moderation of Aera lifted the lock of your answer “{name}”. It shows again as it did before."
+          "forum_reply": "The moderation of Aera lifted the lock of your answer “{name}”. It shows again as it did before.",
+          "channel_message": "The moderation of Aera lifted the lock of your message “{name}”. It shows again as it did before."
         }
       },
       "reason": "The moderation’s reason",
@@ -2323,18 +2327,24 @@
       }
     },
     "appealRejected": {
-      "subject": "Your appeal: {type, select, page {your page stays} post {your post stays} product {your product stays} message {your message stays} comment {your comment stays} forum_topic {your topic stays} forum_reply {your answer stays} other {your account stays}} locked",
-      "body": "The moderation of Aera reviewed your appeal. {type, select, page {Your page “{name}”} post {Your post “{name}”} product {Your product “{name}”} message {Your message “{name}”} comment {Your comment “{name}”} forum_topic {Your topic “{name}”} forum_reply {Your answer “{name}”} other {Your account}} stays locked.",
+      "subject": "Your appeal: {type, select, page {your page stays} post {your post stays} product {your product stays} message {your message stays} comment {your comment stays} forum_topic {your topic stays} forum_reply {your answer stays} channel_message {your channel message stays} other {your account stays}} locked",
+      "body": "The moderation of Aera reviewed your appeal. {type, select, page {Your page “{name}”} post {Your post “{name}”} product {Your product “{name}”} message {Your message “{name}”} comment {Your comment “{name}”} forum_topic {Your topic “{name}”} forum_reply {Your answer “{name}”} channel_message {Your channel message “{name}”} other {Your account}} stays locked.",
       "reason": "The moderation’s reason"
     },
     "reportClosed": {
       "subject": "Your report has been dealt with",
       "body": {
-        "locked": "Thank you for your report. The moderation of Aera locked {type, select, page {the page} post {the post} product {the product} message {the message} forum_topic {the topic} forum_reply {the answer} other {the comment}}{named, select, yes { “{name}”} other {}}.",
-        "dismissed": "Thank you for your report. The moderation of Aera reviewed {type, select, page {the page} post {the post} product {the product} message {the message} forum_topic {the topic} forum_reply {the answer} other {the comment}}{named, select, yes { “{name}”} other {}} and locked nothing."
+        "locked": "Thank you for your report. The moderation of Aera locked {type, select, page {the page} post {the post} product {the product} message {the message} forum_topic {the topic} forum_reply {the answer} channel_message {the channel message} other {the comment}}{named, select, yes { “{name}”} other {}}.",
+        "dismissed": "Thank you for your report. The moderation of Aera reviewed {type, select, page {the page} post {the post} product {the product} message {the message} forum_topic {the topic} forum_reply {the answer} channel_message {the channel message} other {the comment}}{named, select, yes { “{name}”} other {}} and locked nothing."
       },
       "private": "Only the person the decision concerns learns its reason.",
       "footer": "This e-mail comes from Aera because you reported something to the moderation."
+    },
+    "channelRemoved": {
+      "subject": "Your message in #{channel} on {page} was {outcome, select, declined {not released} other {removed}}",
+      "body": "The team of {page} {outcome, select, declined {did not release} other {removed}} your message{named, select, yes { “{excerpt}”} other {}} {outcome, select, declined {in} other {from}} the channel #{channel} because it breaks the rules of the page.",
+      "reason": "The team’s reason",
+      "footer": "This email comes from Aera because the team of {page} decided about something you wrote in a channel."
     },
     "forumRemoved": {
       "subject": "Your {type, select, topic {topic} other {answer}} in the forum of {page} was {outcome, select, declined {not released} other {removed}}",
@@ -3298,7 +3308,8 @@
       "user": "Account",
       "comment": "Comment",
       "forum_topic": "Forum topic",
-      "forum_reply": "Forum answer"
+      "forum_reply": "Forum answer",
+      "channel_message": "Channel message"
     },
     "kind": {
       "report": "Report",
@@ -3508,6 +3519,7 @@
       "forum": "In the area",
       "text": "Text",
       "inTopic": "In the topic",
+      "inChannel": "In channel",
       "topicDeleted": "The topic is deleted.",
       "forumReply": "Answer",
       "forumDeleted": "Deleted. The text is no longer stored."
@@ -4929,7 +4941,8 @@
         "already_reported": "You reported this already. It is being checked.",
         "not_found": "This no longer exists.",
         "rate_limited": "You sent many reports in a short time. Try again later.",
-        "forum_report_not_allowed": "You can’t report your own posts or the team’s."
+        "forum_report_not_allowed": "You can’t report your own posts or the team’s.",
+        "channel_report_not_allowed": "You can’t report your own messages or the team’s."
       }
     },
     "moderation": {
@@ -5003,9 +5016,9 @@
       "show": "View",
       "showRestrained": "View muted and blocked people",
       "stateBlocked": "Blocked on the whole page.",
-      "stateMuted": "Muted in the forum until {date}.",
+      "stateMuted": "Muted in the forum and the channels until {date}.",
       "restrainTitle": "Mute {name}",
-      "restrainLede": "The person still reads the forum but no longer writes, rates or votes. They can still report and delete their own posts.",
+      "restrainLede": "The person still reads the forum and the channels but no longer writes, reacts, rates or votes. They can still report and delete what they wrote.",
       "restrainHow": "For how long?",
       "choices": {
         "1": "1 day",
@@ -5013,7 +5026,7 @@
         "30": "30 days",
         "blocked": "Block"
       },
-      "muteNote": "Only in the forum. Afterwards the person can write again on their own.",
+      "muteNote": "Only in the forum and the channels. Afterwards the person can write again on their own.",
       "blockNote": "The block holds on the whole page, in the inbox too, until you lift it.",
       "restrainMissing": "Choose for how long.",
       "mute": "Mute",
@@ -5024,7 +5037,7 @@
       "restrainDone": "{name}: {state}",
       "lifted": "{name} can write again.",
       "restrainedTitle": "Muted and blocked",
-      "restrainedLede": "These people still read the forum but write nothing. Newest first.",
+      "restrainedLede": "These people still read the forum and the channels but write nothing. Newest first.",
       "restrainedEmpty": "Nobody is muted or blocked.",
       "restrainedMore": "{count, plural, one {# more person follows} other {# more people follow}} once you let someone here write again."
     },
@@ -5101,7 +5114,7 @@
   "appeal": {
     "metaTitle": "Appeal against a lock",
     "title": "Appeal against a lock",
-    "lede": "The moderation of Aera locked {type, select, page {your page} post {your post} product {your product} message {your message} comment {your comment} forum_topic {your topic} forum_reply {your answer} other {your account}}. If you disagree, tell us here why.",
+    "lede": "The moderation of Aera locked {type, select, page {your page} post {your post} product {your product} message {your message} comment {your comment} forum_topic {your topic} forum_reply {your answer} channel_message {your channel message} other {your account}}. If you disagree, tell us here why.",
     "what": "Locked",
     "account": "Your account",
     "since": "Locked on",
@@ -5196,7 +5209,8 @@
       "picturesHint": "Up to {max} pictures as JPG, PNG or WebP, each at most {size}.",
       "removePicture": "Remove {name}",
       "checking": "Checking {name} …",
-      "waitPictures": "Wait until the pictures are checked."
+      "waitPictures": "Wait until the pictures are checked.",
+      "sentHeld": "Message sent. It is in review and appears for everyone once the team releases it."
     },
     "message": {
       "creator": "Creator",
@@ -5220,7 +5234,18 @@
       "deleteConfirm": "Delete message",
       "deleted": "Message deleted.",
       "arrived": "New message by {name}",
-      "picture": "Picture {position} of {count}"
+      "picture": "Picture {position} of {count}",
+      "report": "Report",
+      "reportLabel": "Report the message by {name}",
+      "reportTitle": "Report message",
+      "remove": "Remove",
+      "removeLabel": "Remove the message by {name}",
+      "reportSubject": "Message by {name}",
+      "held": "In review",
+      "heldMine": "Everyone sees it once the team releases it. Until then, answers and reactions are not possible.",
+      "heldTeam": "Waits for release. You decide in the studio under «Moderation».",
+      "restrain": "Mute",
+      "restrainLabel": "Mute or block {name}"
     },
     "reactions": {
       "given": "Reactions",
@@ -5285,9 +5310,73 @@
       "message_images_unknown": "A picture is missing or not checked yet. Add it again.",
       "upload_wrong_type": "Only JPG, PNG or WebP.",
       "upload_too_large": "The picture is too large. At most {size}.",
-      "upload_rejected": "This picture could not be checked. Try another one."
+      "upload_rejected": "This picture could not be checked. Try another one.",
+      "message_held": "This message is still in review. That is possible only once it is released.",
+      "message_filtered": "Your change contains a word this page reviews. Take it out or write a new message."
     },
     "editNote": "You add channels in the studio under “Community”. On the page they are under the tab “Channels”.",
-    "editAction": "Open the channels in the studio"
+    "editAction": "Open the channels in the studio",
+    "moderation": {
+      "title": "Moderation",
+      "open": "{count, plural, =0 {No open reports} one {# open report} other {# open reports}}",
+      "review": "Review",
+      "reviewReports": "Review reports from the channels",
+      "queueTitle": "Review reports",
+      "queueLede": "Reports against your page’s rules from the channels, oldest first. You don’t see who reported.",
+      "loading": "Loading the reports …",
+      "empty": "No open reports.",
+      "morePending": "{count, plural, one {# more report follows} other {# more reports follow}} once you have decided these.",
+      "message": "Message by {author} in #{channel}",
+      "answer": "Reply by {author} in a thread in #{channel}",
+      "authorGone": "a deleted account",
+      "pictures": "{count, plural, one {# picture} other {# pictures}}",
+      "reported": "Reported on {date}:",
+      "alreadyGone": "Already deleted. You can only dismiss the report.",
+      "remove": "Remove",
+      "dismiss": "Dismiss",
+      "dismissed": "Report dismissed.",
+      "removeTitle": "Remove message",
+      "removeLede": "The message disappears for everyone, with its pictures. Replies in its thread stay.{author, select, fan { The person gets your reason by e-mail.} other {}}",
+      "reason": "Reason",
+      "reasonHint": "For example, which rule it breaks.",
+      "removeConfirm": "Remove message",
+      "done": "{count, plural, =0 {Message removed.} one {Message removed, # report closed.} other {Message removed, # reports closed.}}",
+      "errors": {
+        "reason_missing": "Write a reason.",
+        "reason_too_long": "The reason is too long (at most {max} characters).",
+        "channel_report_gone": "The message is already deleted. Dismiss the report.",
+        "not_found": "This message no longer exists.",
+        "channel_held_gone": "The person has already deleted the message.",
+        "held_decided": "This message has already been decided."
+      },
+      "held": "{count, plural, one {# message waits for release} other {# messages wait for release}}",
+      "reviewHeld": "Review messages that wait for release",
+      "filter": "Automatic filter",
+      "noWords": "No words yet. Without words the filter holds nothing back.",
+      "wordCount": "{count, plural, one {# word on the list.} other {# words on the list.}}",
+      "shared": "Filter and list apply to forum and channels.",
+      "editWords": "Edit words",
+      "filterOn": "Automatic filter switched on, in the forum and the channels.",
+      "filterOff": "Automatic filter switched off, in the forum and the channels.",
+      "wordsLede": "Messages and posts with one of these words wait until you release them, as long as the automatic filter is on. The list applies to forum and channels.",
+      "heldTitle": "Release messages",
+      "heldLede": "Until you release them, only the person who wrote these messages sees them. Oldest first.",
+      "heldLoading": "Loading the messages …",
+      "heldEmpty": "No messages wait for release.",
+      "heldMore": "{count, plural, one {# more message follows} other {# more messages follow}} once you have decided these.",
+      "heldAt": "Written on {date}:",
+      "reasonFilter": "The filter found words from your list.",
+      "wordsFound": "Words found",
+      "release": "Release",
+      "decline": "Decline",
+      "released": "Message released. Everyone sees it now.",
+      "declined": "Message declined. The person gets your reason by e-mail.",
+      "declineTitle": "Decline message",
+      "declineLede": "The message is deleted with its pictures and never shown. The person gets your reason by e-mail.",
+      "declineConfirm": "Decline message",
+      "restrained": "{count, plural, one {# person muted or blocked} other {# people muted or blocked}}",
+      "show": "View",
+      "showRestrained": "View muted and blocked people"
+    }
   }
 }

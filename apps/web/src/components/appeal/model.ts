@@ -5,7 +5,15 @@ import type { AppealOutcome } from '@aera/domain';
  * GET /v1/appeals/:token gives it.
  */
 export type AppealTargetType =
-  'page' | 'post' | 'product' | 'message' | 'comment' | 'forum_topic' | 'forum_reply' | 'user';
+  | 'page'
+  | 'post'
+  | 'product'
+  | 'message'
+  | 'comment'
+  | 'forum_topic'
+  | 'forum_reply'
+  | 'channel_message'
+  | 'user';
 export type AppealState = 'open' | 'filed' | 'decided' | 'expired' | 'lifted';
 
 export interface AppealPageView {

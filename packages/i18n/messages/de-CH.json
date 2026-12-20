@@ -2280,7 +2280,8 @@
           "account": "Dein Konto bei Aera ist gesperrt",
           "comment": "Dein Kommentar «{name}» ist gesperrt",
           "forum_topic": "Dein Thema «{name}» im Forum ist gesperrt",
-          "forum_reply": "Deine Antwort «{name}» im Forum ist gesperrt"
+          "forum_reply": "Deine Antwort «{name}» im Forum ist gesperrt",
+          "channel_message": "Deine Nachricht «{name}» in einem Kanal ist gesperrt"
         },
         "unlock": {
           "page": "Deine Seite «{name}» ist wieder freigegeben",
@@ -2290,7 +2291,8 @@
           "account": "Dein Konto bei Aera ist wieder freigegeben",
           "comment": "Dein Kommentar «{name}» ist wieder freigegeben",
           "forum_topic": "Dein Thema «{name}» im Forum ist wieder freigegeben",
-          "forum_reply": "Deine Antwort «{name}» im Forum ist wieder freigegeben"
+          "forum_reply": "Deine Antwort «{name}» im Forum ist wieder freigegeben",
+          "channel_message": "Deine Nachricht «{name}» in einem Kanal ist wieder freigegeben"
         }
       },
       "body": {
@@ -2302,7 +2304,8 @@
           "account": "Die Moderation von Aera hat dein Konto gesperrt. Du kannst dich nicht mehr anmelden. Hast du eine Seite, sehen Fans sie nicht mehr.",
           "comment": "Die Moderation von Aera hat deinen Kommentar «{name}» gesperrt. Niemand sieht ihn mehr, auch nicht die Antworten darauf.",
           "forum_topic": "Die Moderation von Aera hat dein Thema «{name}» im Forum gesperrt. Niemand sieht es mehr, auch nicht die Antworten darauf.",
-          "forum_reply": "Die Moderation von Aera hat deine Antwort «{name}» im Forum gesperrt. Niemand sieht sie mehr."
+          "forum_reply": "Die Moderation von Aera hat deine Antwort «{name}» im Forum gesperrt. Niemand sieht sie mehr.",
+          "channel_message": "Die Moderation von Aera hat deine Nachricht «{name}» in einem Kanal gesperrt. Niemand sieht sie mehr, auch nicht ihre Bilder. Antworten darauf bleiben."
         },
         "unlock": {
           "page": "Die Moderation von Aera hat die Sperre deiner Seite «{name}» aufgehoben. Fans sehen sie wieder.",
@@ -2312,7 +2315,8 @@
           "account": "Die Moderation von Aera hat die Sperre deines Kontos aufgehoben. Du kannst dich wieder anmelden.",
           "comment": "Die Moderation von Aera hat die Sperre deines Kommentars «{name}» aufgehoben. Er ist wieder zu sehen wie vor der Sperre.",
           "forum_topic": "Die Moderation von Aera hat die Sperre deines Themas «{name}» aufgehoben. Es ist wieder zu sehen wie vor der Sperre.",
-          "forum_reply": "Die Moderation von Aera hat die Sperre deiner Antwort «{name}» aufgehoben. Sie ist wieder zu sehen wie vor der Sperre."
+          "forum_reply": "Die Moderation von Aera hat die Sperre deiner Antwort «{name}» aufgehoben. Sie ist wieder zu sehen wie vor der Sperre.",
+          "channel_message": "Die Moderation von Aera hat die Sperre deiner Nachricht «{name}» aufgehoben. Sie ist wieder zu sehen wie vor der Sperre."
         }
       },
       "reason": "Begründung der Moderation",
@@ -2323,18 +2327,24 @@
       }
     },
     "appealRejected": {
-      "subject": "Dein Widerspruch: {type, select, page {deine Seite} post {dein Beitrag} product {dein Produkt} message {deine Nachricht} comment {dein Kommentar} forum_topic {dein Thema} forum_reply {deine Antwort} other {dein Konto}} bleibt gesperrt",
-      "body": "Die Moderation von Aera hat deinen Widerspruch geprüft. {type, select, page {Deine Seite «{name}»} post {Dein Beitrag «{name}»} product {Dein Produkt «{name}»} message {Deine Nachricht «{name}»} comment {Dein Kommentar «{name}»} forum_topic {Dein Thema «{name}»} forum_reply {Deine Antwort «{name}»} other {Dein Konto}} bleibt gesperrt.",
+      "subject": "Dein Widerspruch: {type, select, page {deine Seite} post {dein Beitrag} product {dein Produkt} message {deine Nachricht} comment {dein Kommentar} forum_topic {dein Thema} forum_reply {deine Antwort} channel_message {deine Nachricht im Kanal} other {dein Konto}} bleibt gesperrt",
+      "body": "Die Moderation von Aera hat deinen Widerspruch geprüft. {type, select, page {Deine Seite «{name}»} post {Dein Beitrag «{name}»} product {Dein Produkt «{name}»} message {Deine Nachricht «{name}»} comment {Dein Kommentar «{name}»} forum_topic {Dein Thema «{name}»} forum_reply {Deine Antwort «{name}»} channel_message {Deine Nachricht «{name}» im Kanal} other {Dein Konto}} bleibt gesperrt.",
       "reason": "Begründung der Moderation"
     },
     "reportClosed": {
       "subject": "Deine Meldung ist bearbeitet",
       "body": {
-        "locked": "Danke für deine Meldung. Die Moderation von Aera hat {type, select, page {die Seite} post {den Beitrag} product {das Produkt} message {die Nachricht} forum_topic {das Thema} forum_reply {die Antwort} other {den Kommentar}}{named, select, yes { «{name}»} other {}} gesperrt.",
-        "dismissed": "Danke für deine Meldung. Die Moderation von Aera hat {type, select, page {die Seite} post {den Beitrag} product {das Produkt} message {die Nachricht} forum_topic {das Thema} forum_reply {die Antwort} other {den Kommentar}}{named, select, yes { «{name}»} other {}} geprüft und nichts gesperrt."
+        "locked": "Danke für deine Meldung. Die Moderation von Aera hat {type, select, page {die Seite} post {den Beitrag} product {das Produkt} message {die Nachricht} forum_topic {das Thema} forum_reply {die Antwort} channel_message {die Nachricht im Kanal} other {den Kommentar}}{named, select, yes { «{name}»} other {}} gesperrt.",
+        "dismissed": "Danke für deine Meldung. Die Moderation von Aera hat {type, select, page {die Seite} post {den Beitrag} product {das Produkt} message {die Nachricht} forum_topic {das Thema} forum_reply {die Antwort} channel_message {die Nachricht im Kanal} other {den Kommentar}}{named, select, yes { «{name}»} other {}} geprüft und nichts gesperrt."
       },
       "private": "Die Begründung erfährt nur, wen die Entscheidung betrifft.",
       "footer": "Diese E-Mail kommt von Aera, weil du der Moderation etwas gemeldet hast."
+    },
+    "channelRemoved": {
+      "subject": "Deine Nachricht in #{channel} bei {page} wurde {outcome, select, declined {nicht freigegeben} other {entfernt}}",
+      "body": "Das Team von {page} hat deine Nachricht{named, select, yes { «{excerpt}»} other {}} {outcome, select, declined {im Kanal #{channel} nicht freigegeben} other {aus dem Kanal #{channel} entfernt}}, weil sie gegen die Regeln der Seite verstösst.",
+      "reason": "Begründung des Teams",
+      "footer": "Diese E-Mail kommt von Aera, weil das Team von {page} über etwas entschieden hat, das du in einem Kanal geschrieben hast."
     },
     "forumRemoved": {
       "subject": "{type, select, topic {Dein Thema} other {Deine Antwort}} im Forum von {page} wurde {outcome, select, declined {nicht freigegeben} other {entfernt}}",
@@ -3298,7 +3308,8 @@
       "user": "Konto",
       "comment": "Kommentar",
       "forum_topic": "Forum-Thema",
-      "forum_reply": "Forum-Antwort"
+      "forum_reply": "Forum-Antwort",
+      "channel_message": "Kanal-Nachricht"
     },
     "kind": {
       "report": "Meldung",
@@ -3508,6 +3519,7 @@
       "forum": "Im Bereich",
       "text": "Text",
       "inTopic": "Im Thema",
+      "inChannel": "Im Kanal",
       "topicDeleted": "Das Thema ist gelöscht.",
       "forumReply": "Antwort",
       "forumDeleted": "Gelöscht. Der Text ist nicht mehr gespeichert."
@@ -4929,7 +4941,8 @@
         "already_reported": "Du hast das schon gemeldet. Es wird geprüft.",
         "not_found": "Diesen Inhalt gibt es nicht mehr.",
         "rate_limited": "Du hast in kurzer Zeit viele Meldungen geschickt. Versuch es später wieder.",
-        "forum_report_not_allowed": "Eigene Beiträge und die des Teams kannst du nicht melden."
+        "forum_report_not_allowed": "Eigene Beiträge und die des Teams kannst du nicht melden.",
+        "channel_report_not_allowed": "Eigene Nachrichten und die des Teams kannst du nicht melden."
       }
     },
     "moderation": {
@@ -5003,9 +5016,9 @@
       "show": "Ansehen",
       "showRestrained": "Stummgeschaltete und gesperrte Personen ansehen",
       "stateBlocked": "Für die ganze Seite gesperrt.",
-      "stateMuted": "Im Forum stummgeschaltet bis {date}.",
+      "stateMuted": "Im Forum und in den Kanälen stummgeschaltet bis {date}.",
       "restrainTitle": "{name} stummschalten",
-      "restrainLede": "Im Forum liest die Person weiter, schreibt, wertet und stimmt aber nicht mehr ab. Melden und eigene Beiträge löschen kann sie weiter.",
+      "restrainLede": "Im Forum und in den Kanälen liest die Person weiter, schreibt, reagiert, wertet und stimmt aber nicht mehr ab. Melden und Eigenes löschen kann sie weiter.",
       "restrainHow": "Wie lange?",
       "choices": {
         "1": "1 Tag",
@@ -5013,7 +5026,7 @@
         "30": "30 Tage",
         "blocked": "Sperren"
       },
-      "muteNote": "Nur im Forum. Danach kann die Person von selbst wieder schreiben.",
+      "muteNote": "Nur im Forum und in den Kanälen. Danach kann die Person von selbst wieder schreiben.",
       "blockNote": "Die Sperre gilt für die ganze Seite, auch im Postfach, bis du sie aufhebst.",
       "restrainMissing": "Wähl aus, wie lange.",
       "mute": "Stummschalten",
@@ -5024,7 +5037,7 @@
       "restrainDone": "{name}: {state}",
       "lifted": "{name} kann wieder schreiben.",
       "restrainedTitle": "Stummgeschaltet und gesperrt",
-      "restrainedLede": "Diese Personen lesen im Forum weiter, schreiben aber nichts. Die neusten zuerst.",
+      "restrainedLede": "Diese Personen lesen im Forum und in den Kanälen weiter, schreiben aber nichts. Die neusten zuerst.",
       "restrainedEmpty": "Niemand ist stummgeschaltet oder gesperrt.",
       "restrainedMore": "{count, plural, one {# weitere Person folgt} other {# weitere Personen folgen}}, sobald du hier jemanden freigibst."
     },
@@ -5101,7 +5114,7 @@
   "appeal": {
     "metaTitle": "Widerspruch gegen eine Sperre",
     "title": "Widerspruch gegen eine Sperre",
-    "lede": "Die Moderation von Aera hat {type, select, page {deine Seite} post {deinen Beitrag} product {dein Produkt} message {deine Nachricht} comment {deinen Kommentar} forum_topic {dein Thema} forum_reply {deine Antwort} other {dein Konto}} gesperrt. Bist du nicht einverstanden? Dann schreibe uns hier, warum.",
+    "lede": "Die Moderation von Aera hat {type, select, page {deine Seite} post {deinen Beitrag} product {dein Produkt} message {deine Nachricht} comment {deinen Kommentar} forum_topic {dein Thema} forum_reply {deine Antwort} channel_message {deine Nachricht im Kanal} other {dein Konto}} gesperrt. Bist du nicht einverstanden? Dann schreibe uns hier, warum.",
     "what": "Gesperrt",
     "account": "Dein Konto",
     "since": "Gesperrt am",
@@ -5196,7 +5209,8 @@
       "picturesHint": "Bis zu {max} Bilder als JPG, PNG oder WebP, je höchstens {size}.",
       "removePicture": "{name} entfernen",
       "checking": "{name} wird geprüft …",
-      "waitPictures": "Warte, bis die Bilder geprüft sind."
+      "waitPictures": "Warte, bis die Bilder geprüft sind.",
+      "sentHeld": "Nachricht gesendet. Sie wird geprüft und erscheint für alle, sobald das Team sie freigibt."
     },
     "message": {
       "creator": "Creator",
@@ -5220,7 +5234,18 @@
       "deleteConfirm": "Nachricht löschen",
       "deleted": "Nachricht gelöscht.",
       "arrived": "Neue Nachricht von {name}",
-      "picture": "Bild {position} von {count}"
+      "picture": "Bild {position} von {count}",
+      "report": "Melden",
+      "reportLabel": "Nachricht von {name} melden",
+      "reportTitle": "Nachricht melden",
+      "remove": "Entfernen",
+      "removeLabel": "Nachricht von {name} entfernen",
+      "reportSubject": "Nachricht von {name}",
+      "held": "Wird geprüft",
+      "heldMine": "Sobald das Team sie freigibt, sehen sie alle. Bis dahin sind Antworten und Reaktionen nicht möglich.",
+      "heldTeam": "Wartet auf Freigabe. Du entscheidest im Studio unter «Moderation».",
+      "restrain": "Stummschalten",
+      "restrainLabel": "{name} stummschalten oder sperren"
     },
     "reactions": {
       "given": "Reaktionen",
@@ -5285,9 +5310,73 @@
       "message_images_unknown": "Ein Bild fehlt oder ist noch nicht geprüft. Füge es noch einmal hinzu.",
       "upload_wrong_type": "Nur JPG, PNG oder WebP.",
       "upload_too_large": "Das Bild ist zu gross. Höchstens {size}.",
-      "upload_rejected": "Dieses Bild liess sich nicht prüfen. Versuch ein anderes."
+      "upload_rejected": "Dieses Bild liess sich nicht prüfen. Versuch ein anderes.",
+      "message_held": "Diese Nachricht wird noch geprüft. Das geht erst nach der Freigabe.",
+      "message_filtered": "Deine Änderung enthält ein Wort, das auf dieser Seite geprüft wird. Nimm es heraus oder schreib eine neue Nachricht."
     },
     "editNote": "Kanäle legst du im Studio unter «Community» an. Auf der Seite stehen sie unter dem Reiter «Kanäle».",
-    "editAction": "Kanäle im Studio öffnen"
+    "editAction": "Kanäle im Studio öffnen",
+    "moderation": {
+      "title": "Moderation",
+      "open": "{count, plural, =0 {Keine Meldungen offen} one {# Meldung offen} other {# Meldungen offen}}",
+      "review": "Prüfen",
+      "reviewReports": "Meldungen aus den Kanälen prüfen",
+      "queueTitle": "Meldungen prüfen",
+      "queueLede": "Meldungen gegen die Regeln deiner Seite aus den Kanälen, älteste zuerst. Wer gemeldet hat, siehst du nicht.",
+      "loading": "Die Meldungen werden geladen …",
+      "empty": "Keine Meldungen offen.",
+      "morePending": "{count, plural, one {# weitere Meldung folgt} other {# weitere Meldungen folgen}}, sobald du diese entschieden hast.",
+      "message": "Nachricht von {author} in #{channel}",
+      "answer": "Antwort von {author} im Thread in #{channel}",
+      "authorGone": "gelöschtem Konto",
+      "pictures": "{count, plural, one {# Bild} other {# Bilder}}",
+      "reported": "Gemeldet am {date}:",
+      "alreadyGone": "Schon gelöscht. Du kannst die Meldung nur noch verwerfen.",
+      "remove": "Entfernen",
+      "dismiss": "Verwerfen",
+      "dismissed": "Meldung verworfen.",
+      "removeTitle": "Nachricht entfernen",
+      "removeLede": "Die Nachricht verschwindet für alle, mit ihren Bildern. Antworten in ihrem Thread bleiben stehen.{author, select, fan { Die Person bekommt deine Begründung per E-Mail.} other {}}",
+      "reason": "Begründung",
+      "reasonHint": "Zum Beispiel, gegen welche Regel sie verstösst.",
+      "removeConfirm": "Nachricht entfernen",
+      "done": "{count, plural, =0 {Nachricht entfernt.} one {Nachricht entfernt, # Meldung geschlossen.} other {Nachricht entfernt, # Meldungen geschlossen.}}",
+      "errors": {
+        "reason_missing": "Schreib eine Begründung.",
+        "reason_too_long": "Die Begründung ist zu lang (höchstens {max} Zeichen).",
+        "channel_report_gone": "Die Nachricht ist schon gelöscht. Verwirf die Meldung.",
+        "not_found": "Diese Nachricht gibt es nicht mehr.",
+        "channel_held_gone": "Die Person hat die Nachricht schon gelöscht.",
+        "held_decided": "Über diese Nachricht ist schon entschieden."
+      },
+      "held": "{count, plural, one {# Nachricht wartet auf Freigabe} other {# Nachrichten warten auf Freigabe}}",
+      "reviewHeld": "Nachrichten prüfen, die auf Freigabe warten",
+      "filter": "Automatischer Filter",
+      "noWords": "Noch keine Wörter. Ohne Wörter hält der Filter nichts zurück.",
+      "wordCount": "{count, plural, one {# Wort auf der Liste.} other {# Wörter auf der Liste.}}",
+      "shared": "Filter und Liste gelten für Forum und Kanäle.",
+      "editWords": "Wörter bearbeiten",
+      "filterOn": "Automatischer Filter eingeschaltet, im Forum und in den Kanälen.",
+      "filterOff": "Automatischer Filter ausgeschaltet, im Forum und in den Kanälen.",
+      "wordsLede": "Nachrichten und Beiträge mit einem dieser Wörter warten, bis du sie freigibst, solange der automatische Filter eingeschaltet ist. Die Liste gilt für Forum und Kanäle.",
+      "heldTitle": "Nachrichten freigeben",
+      "heldLede": "Bis du sie freigibst, sieht diese Nachrichten nur, wer sie geschrieben hat. Älteste zuerst.",
+      "heldLoading": "Die Nachrichten werden geladen …",
+      "heldEmpty": "Keine Nachrichten warten auf Freigabe.",
+      "heldMore": "{count, plural, one {# weitere Nachricht folgt} other {# weitere Nachrichten folgen}}, sobald du diese entschieden hast.",
+      "heldAt": "Geschrieben am {date}:",
+      "reasonFilter": "Der Filter hat Wörter aus deiner Liste gefunden.",
+      "wordsFound": "Gefundene Wörter",
+      "release": "Freigeben",
+      "decline": "Ablehnen",
+      "released": "Nachricht freigegeben. Jetzt sehen sie alle.",
+      "declined": "Nachricht abgelehnt. Die Person bekommt deine Begründung per E-Mail.",
+      "declineTitle": "Nachricht ablehnen",
+      "declineLede": "Die Nachricht wird mit ihren Bildern gelöscht und nie gezeigt. Die Person bekommt deine Begründung per E-Mail.",
+      "declineConfirm": "Nachricht ablehnen",
+      "restrained": "{count, plural, one {# Person stummgeschaltet oder gesperrt} other {# Personen stummgeschaltet oder gesperrt}}",
+      "show": "Ansehen",
+      "showRestrained": "Stummgeschaltete und gesperrte Personen ansehen"
+    }
   }
 }
