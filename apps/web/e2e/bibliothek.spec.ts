@@ -112,7 +112,19 @@ test.describe('Bibliothek', () => {
     const card = at.getByRole('region', { name: creator.name });
     await expect(card.getByText(scene.tierName, { exact: true })).toBeVisible();
     await expect(card.getByText(/^Seit \d+\. \w+/)).toBeVisible();
-    // Nothing sticks out to the side, on a phone neither.
+    // Nothing sticks out to the side, on a phone neither. Measured once the
+    // page's styles apply: the texts above can show before a slow
+    // development server has sent the stylesheet, and unstyled the
+    // navigation runs off the side.
+    await expect
+      .poll(() =>
+        at.evaluate(() =>
+          [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].every(
+            (link) => link.sheet !== null,
+          ),
+        ),
+      )
+      .toBe(true);
     const wide = await at.evaluate(() => document.documentElement.scrollWidth);
     expect(wide).toBeLessThanOrEqual(at.viewportSize()?.width ?? 0);
     // Every area of the navigation is wholly in sight; none hides off the side.
