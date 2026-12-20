@@ -81,7 +81,7 @@ describe('tenant matrix (criterion 15)', () => {
     // F-05 added A's question with its answer (and its id); F-48 A's short link; F-92 A's promo code;
     // F-94 A's forum; F-95 its label, rule and a member's report to the team.
     // F-96 two rows of the bell at A. F-98 a member's report on A's channel message.
-    expect(world.markers).toHaveLength(127);
+    expect(world.markers).toHaveLength(129);
     expect(await client.shortLink.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.faqEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);

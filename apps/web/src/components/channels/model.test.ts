@@ -27,6 +27,7 @@ function message(id: string, createdAt: string, extra: Partial<ChatMessageView> 
     createdAt,
     editedAt: null,
     removed: false,
+    held: false,
     replyCount: 0,
     lastReplyAt: null,
     mine: false,

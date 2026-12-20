@@ -12,8 +12,9 @@ import { photoFolder, repo } from './prototypes';
  * and a channel locked for them, at 390 and 1440 px; part 7b adds the
  * reactions, a mention in bold, the suggestions after «@» and a message with
  * pictures, one more waiting in the composer; part 7c the card
- * «Moderation» beside the channels with its queue, and «Melden» on a
- * message. There is no image of
+ * «Moderation» beside the channels with its queue, «Melden» on a message,
+ * and the word filter: the queue «Nachrichten freigeben» and a message that
+ * waits, as its author sees it. There is no image of
  * the channels; the forum's look is the model. Run with
  * `pnpm --filter @aera/web report:photos kanaele`.
  */
@@ -228,6 +229,52 @@ test('the channels in the studio and on the page (F-98)', async ({ page, browser
     fullPage: false,
     caret: 'initial',
   });
+
+  // The word filter (part 7c-2): a listed word holds Noah's next message back.
+  await page
+    .getByRole('dialog', { name: 'Meldungen prüfen' })
+    .getByRole('button', { name: 'Schliessen' })
+    .last()
+    .click();
+  const filtered = await page.request.put(`/v1/creators/${id}/studio/forum/moderation`, {
+    headers: team,
+    data: { filter: true, words: ['billig', 'privat'] },
+  });
+  expect(filtered.status(), 'filter on').toBe(200);
+  await write(other.page, otherHeaders, 'Letzte Chance: Tickets billig, meldet euch privat!');
+  await page.reload();
+  const card = page.locator('[data-studio-channel-moderation]');
+  await expect(card).toContainText('1 Nachricht wartet auf Freigabe');
+  await card.getByRole('button', { name: 'Nachrichten prüfen, die auf Freigabe warten' }).click();
+  const heldQueue = page.getByRole('dialog', { name: 'Nachrichten freigeben' });
+  await expect(heldQueue.locator('[data-held-item]')).toHaveCount(1);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}kanaele-freigeben-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: false,
+    caret: 'initial',
+  });
+  await heldQueue.getByRole('button', { name: 'Schliessen' }).last().click();
+  // Noah sees his own message, marked, and nobody else does.
+  await other.page.emulateMedia({ reducedMotion: 'reduce' });
+  await other.page.goto(`${pageOrigin(creator.address)}/kanaele`);
+  await other.page.locator('[data-channel="Allgemein"]').click();
+  await expect(
+    other.page
+      .locator('[data-channel-log] li', { hasText: 'Letzte Chance' })
+      .locator('[data-message-mark="held"]'),
+  ).toBeVisible();
+  await other.page.waitForTimeout(400);
+  await other.page.screenshot({
+    path: `${out}kanaele-wird-geprueft-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+  await other.page.context().close();
 
   // The page: the member in «Allgemein», then the locked channel.
   await fan.page.emulateMedia({ reducedMotion: 'reduce' });

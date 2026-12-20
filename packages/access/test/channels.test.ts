@@ -262,7 +262,7 @@ describe('who reads a channel and writes in it (C-1, F-98 point 1)', () => {
 });
 
 describe('pictures in channels (F-98: up to 4 per message)', () => {
-  async function picture(page: Page, channelId: string) {
+  async function picture(page: Page, channelId: string, held = false) {
     const message = await page.tenant.chatMessage.create({
       data: {
         creatorId: page.creatorId,
@@ -270,6 +270,7 @@ describe('pictures in channels (F-98: up to 4 per message)', () => {
         authorId: page.atelierMember,
         asCreator: false,
         body: 'Schau mal',
+        ...(held ? { heldAt: new Date() } : {}),
       },
     });
     const media = await page.tenant.media.create({
@@ -337,6 +338,25 @@ describe('pictures in channels (F-98: up to 4 per message)', () => {
       allowed: false,
       reason: 'not_found',
     });
+  });
+
+  it('shows the pictures of a message that waits for the team to its author alone (F-98)', async () => {
+    const page = await channelPage();
+    const open = await page.channel({ read: 'public' });
+    const { messageId, file } = await picture(page, open, true);
+    expect((await access.canAccessMedia(user(page.atelierMember), file)).allowed).toBe(true);
+    expect((await access.canAccessMedia(user(page.owner), file)).allowed).toBe(true);
+    expect((await access.canAccessMedia(user(page.passMember), file)).allowed).toBe(false);
+    expect((await access.canAccessMedia(ANONYMOUS, file)).allowed).toBe(false);
+    // The author sees them only as long as they read the channel.
+    const closed = await page.channel({ read: 'tiers' }, [page.tiers.pass]);
+    const elsewhere = await picture(page, closed, true);
+    expect((await access.canAccessMedia(user(page.atelierMember), elsewhere.file)).allowed).toBe(
+      false,
+    );
+    // Released, they are the channel's.
+    await page.tenant.chatMessage.update({ where: { id: messageId }, data: { heldAt: null } });
+    expect((await access.canAccessMedia(ANONYMOUS, file)).allowed).toBe(true);
   });
 
   async function platformUser(role: 'admin' | 'moderator') {

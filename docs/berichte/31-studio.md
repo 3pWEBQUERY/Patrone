@@ -2011,3 +2011,78 @@ Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen (a
 
   `pnpm format:check` ist sauber.
 - Nicht gelaufen: die Browser-Tests der übrigen Bereiche.
+
+## Teil 7c-2: Wortliste mit Freigabe in Kanälen (20.12.2026)
+
+### Was gebaut ist
+
+Der automatische Filter des Forums gilt jetzt auch in den Kanälen, mit derselben Wortliste (F-98 Punkt 4: «Wie im Forum gemeinsam»). Schreibt ein Fan bei eingeschaltetem Filter eine Nachricht oder Antwort mit einem Wort der Liste, wartet sie, bis das Team sie freigibt oder ablehnt.
+
+- **Datenbank** (Migration `20261220100000_kanaele_zurueckhalten`):
+  - Neue Spalte `channel_messages.held_at`. Nachrichten unter dem Namen der Seite werden nie zurückgehalten (Prüfung `channel_messages_held_valid`).
+  - Wächter `aera_channel_hold_guard`: Eine zurückgehaltene Nachricht wird nur einmal freigegeben, nie wieder zurückgehalten, und ihr Text ändert sich nicht, ausser beim Ablehnen oder Löschen.
+  - Wächter `aera_channel_hold_shown`: Auf eine zurückgehaltene Nachricht gibt es keine Antwort, keine Reaktion und keine Meldung, auch nicht an der API vorbei.
+  - Der Zähler `aera_channel_message_count` zählt eine zurückgehaltene Nachricht erst bei der Freigabe: Antworten im Thread, «zuletzt geschrieben» des Kanals und damit der Punkt für Neues. Sie behält die Zeit, zu der sie geschrieben wurde.
+  - Glocke und Vorschläge für «@» übergehen zurückgehaltene Nachrichten.
+- **Zugriff:** Bilder einer zurückgehaltenen Nachricht sieht nur die Person, die sie geschrieben hat (und nur, solange sie den Kanal lesen darf), sonst nur das Team, über seine eigene Regel. Das läuft durch die eine Zugriffsprüfung (`heldFor` am Halter).
+- **Domain:** `messageHeld` und `filterWordsAdded` mit der Wortsuche des Forums (ganze Wörter, gross und klein egal).
+- **API** (`apps/api/src/routes/channels.ts`):
+  - Beim Schreiben: Filter an und ein Wort der Liste im Text, dann `held: true`. Die Person sieht die Nachricht mit «Wird geprüft», alle anderen ausser dem Team bekommen sie nicht ausgeliefert (Liste, Thread, Einzelabruf: 404). Die Glocke läutet erst bei der Freigabe.
+  - Antworten, Reagieren und Bearbeiten an einer zurückgehaltenen Nachricht geben 409 `message_held`. Löschen geht.
+  - Eine Änderung an einer gezeigten Nachricht, die ein neues Wort der Liste hineinbringt, gibt 422 `message_filtered`. Wörter, die schon drin standen, bleiben erlaubt. Eine gezeigte Nachricht geht nie zurück in die Prüfung.
+  - Studio: `GET …/studio/channels/held` (älteste zuerst, höchstens 50, mit Kanal, Text, Bildern, Namen und gefundenen Wörtern), `POST …/held/:messageId/release` und `POST …/held/:messageId/decline` mit Begründung. Ablehnen löscht Text und Bilder (Papierkorb) und schickt die Begründung per E-Mail `channel_removed`. Ist die Nachricht inzwischen gelöscht oder von Aera gesperrt, gibt es 409 `channel_held_gone`, ist schon entschieden, 404.
+  - Die Karte zählt `held`. Offene Seiten erfahren Zurückhalten, Freigabe und Ablehnung über den WebSocket. Fans lesen die Nachricht dann neu und bekommen sie erst nach der Freigabe.
+- **Web:**
+  - Unter «Community › Kanäle» hat die Karte «Moderation» jetzt «N Nachrichten warten auf Freigabe» mit «Prüfen», den Schalter «Automatischer Filter», die Zahl der Wörter mit «Filter und Liste gelten für Forum und Kanäle.» und «Wörter bearbeiten». Der Dialog ist der des Forums, mit einem Text für beide Bereiche.
+  - Die Warteschlange «Nachrichten freigeben» zeigt Kanal, Text, Bilder, Datum und die gefundenen Wörter, je mit «Freigeben» und «Ablehnen» (Begründung per E-Mail).
+  - Im Kanal steht an einer zurückgehaltenen Nachricht «Wird geprüft». Für die Person steht darunter «Sobald das Team sie freigibt, sehen sie alle. Bis dahin sind Antworten und Reaktionen nicht möglich.», für das Team «Wartet auf Freigabe. Du entscheidest im Studio unter «Moderation».». Nach dem Senden meldet der Statusbereich «Nachricht gesendet. Sie wird geprüft …».
+  - Neue Fehlertexte für `message_held` und `message_filtered`.
+
+### Fehler beim Bauen gefunden
+
+- Der erste Entwurf des Zählers prüfte in einem `CASE` die Spalte `message_id`, die es nur in den Tabellen für Reaktionen und Meldungen gibt. PL/pgSQL prüft auch den nicht gewählten Zweig, und das Einfügen einer Antwort schlug fehl. Jetzt mit `IF`-Zweigen je Tabelle.
+- Beim Neuaufsetzen der lokalen Datenbank ging der Auslöser `channel_messages_count` verloren. Die Fotos zeigten darum «Antworten» statt «2 Antworten». Die Migration selbst ist richtig: Die Testdatenbank, die aus den Migrationen gebaut wird, hat ihn. Lokal ist er wieder angelegt, und das Schema der lokalen Datenbank stimmt jetzt Zeile für Zeile mit dem aus den Migrationen überein.
+
+### Entscheide in diesem Teil
+
+Claude hat diese Punkte festgelegt, weil weder PRD noch F-98 etwas dazu sagen (auch in F-98 eingetragen):
+- In den Kanälen hält nur der Wortfilter zurück, nicht «erster Beitrag wird geprüft». Im Chat würde jede neue Person mit ihrer ersten Nachricht warten. Der Schalter bleibt fürs Forum.
+- Eine zurückgehaltene Nachricht nimmt keine Antworten, Reaktionen oder Meldungen und lässt sich nicht bearbeiten, nur löschen. Das Team entfernt sie nicht direkt im Kanal, sondern entscheidet in der Warteschlange.
+- Eine Änderung, die ein neues Wort der Liste bringt, wird abgewiesen statt zurückgehalten. Sonst verschwände eine Nachricht, auf die schon geantwortet wurde, wieder.
+- Eine freigegebene Nachricht behält ihre Zeit und steht dort im Kanal, wo sie geschrieben wurde.
+- Ablehnen schickt dieselbe E-Mail wie Entfernen (`channel_removed`, Art «abgelehnt»).
+
+### Was noch fehlt (ausdrücklich, nicht still)
+
+- **7c-3:** «Stummschalten» und «Sperren» direkt an einer Nachricht und die Liste in der Karte.
+- Für das Team zählt die Karte nicht in Echtzeit mit. Sie liest neu, wenn das Team etwas entscheidet oder die Seite neu lädt (wie im Forum).
+- Ein Fan, der einen anderen Kanal offen hat, sieht beim Zurückhalten den Punkt für Neues am Kanal, bis er ihn öffnet. Das ist dasselbe Verhalten wie beim Bearbeiten und Löschen. Der Inhalt erreicht ihn nie.
+
+### Fotos
+
+`docs/berichte/bilder/31-studio/`, je bei 390 und 1440 px:
+- `kanaele-freigeben-…` (neu): Warteschlange «Nachrichten freigeben» mit einer Nachricht und den gefundenen Wörtern; dahinter die Karte mit Schalter und Wortzahl.
+- `kanaele-wird-geprueft-…` (neu): Der Fan sieht seine Nachricht mit «Wird geprüft» und dem Hinweis darunter.
+- Die übrigen Fotos der Kanäle sind neu aufgenommen.
+
+### Tests
+
+- `db`: `test/chat.test.ts` 36 von 36, davon neu 4: Zählen erst bei der Freigabe, Freigabe nur einmal, kein Ändern während der Prüfung, keine Antwort, Reaktion oder Meldung, keine Glocke für Zurückgehaltenes.
+- `domain`: `src/chat/chat.test.ts` 14 von 14 (`messageHeld`, `filterWordsAdded`).
+- `access`: `test/channels.test.ts` 15 von 15, neu: Bilder einer zurückgehaltenen Nachricht nur für die Person selbst und das Team.
+- `api`: `test/channels.test.ts` 50 von 50, davon neu 4: Zurückhalten (wer was sieht, auch die Bilder; keine Antwort, Reaktion, Meldung, Änderung; die Warteschlange mit Wörtern und Bildern), Freigeben (Glocke für Erwähnung und Thread erst jetzt, Zahl der Antworten, zweite Freigabe 404), Ablehnen (Begründung Pflicht, E-Mail, Bilder in den Papierkorb, `channel_held_gone` nach dem Löschen) und Bearbeiten mit neuem Wort. Mandantenmatrix mit den 3 neuen Routen und einer zurückgehaltenen Nachricht in der Welt (487 von 487).
+- Browser bei 390 und 1440 px mit axe: `e2e/kanaele.spec.ts` 6 von 6 und `e2e/forum.spec.ts` 16 von 16 (der Dialog «Wörter für den Filter» ist gemeinsam). Neu: Das Team schaltet den Filter ein und setzt ein Wort; seine eigene Nachricht wartet nicht. Ruth schreibt zwei Nachrichten mit dem Wort, sieht «Wird geprüft» ohne Antworten und Reaktionen. Noah sieht beide nicht. Eine Änderung mit dem Wort wird abgewiesen. Das Team sieht «2 Nachrichten warten auf Freigabe», gibt eine frei (Noah sieht sie sofort) und lehnt die andere mit Begründung ab (sie verschwindet bei Ruth sofort).
+- Voller Lauf `lint typecheck test`: 42 von 42 Aufgaben grün.
+
+  | Paket | Tests |
+  | --- | --- |
+  | db | 775 |
+  | api | 1394 |
+  | worker | 339 |
+  | domain | 728 |
+  | access | 136 |
+  | email | 137 |
+  | web | 586 |
+
+  `pnpm format:check` ist sauber.
+- Nicht gelaufen: die Browser-Tests der übrigen Bereiche.

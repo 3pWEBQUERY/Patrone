@@ -16,10 +16,11 @@ import { Button, Dialog, TextAreaField, TextField } from '@aera/ui';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { callApi } from '../../auth/api';
+import { WordsDialog } from '../forum/ForumModeration';
 import { AudienceField, audiencesFor } from '../forum/StudioForum';
 import { useGeneralError } from '../onboarding/steps/common';
 import { ChannelBoard } from './Channels';
-import { ChannelModerationCard, ChannelReportQueue } from './ChannelModeration';
+import { ChannelHeldQueue, ChannelModerationCard, ChannelReportQueue } from './ChannelModeration';
 import {
   channelAccessBody,
   channelPaths,
@@ -52,7 +53,8 @@ export function StudioChannelsPanel({
   const [channels, setChannels] = useState<readonly StudioChannel[] | null>(null);
   const [version, setVersion] = useState(0);
   const [editing, setEditing] = useState<StudioChannel | 'new' | null>(null);
-  const [reviewing, setReviewing] = useState(false);
+  const [reviewing, setReviewing] = useState<'reports' | 'held' | null>(null);
+  const [words, setWords] = useState<readonly string[] | null>(null);
   const [note, setNote] = useState('');
 
   useEffect(() => {
@@ -101,8 +103,12 @@ export function StudioChannelsPanel({
           side: (
             <ChannelModerationCard
               creatorId={creatorId}
+              csrfToken={csrfToken}
               version={version}
-              onReview={() => setReviewing(true)}
+              onReview={() => setReviewing('reports')}
+              onReviewHeld={() => setReviewing('held')}
+              onEditWords={setWords}
+              onChanged={changed}
             />
           ),
         }}
@@ -110,12 +116,33 @@ export function StudioChannelsPanel({
       <p className="sr-only" role="status" aria-live="polite">
         {note}
       </p>
-      {reviewing && (
+      {reviewing === 'reports' && (
         <ChannelReportQueue
           creatorId={creatorId}
           csrfToken={csrfToken}
-          onClose={() => setReviewing(false)}
+          onClose={() => setReviewing(null)}
           onDone={changed}
+        />
+      )}
+      {reviewing === 'held' && (
+        <ChannelHeldQueue
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          onClose={() => setReviewing(null)}
+          onDone={changed}
+        />
+      )}
+      {words !== null && (
+        <WordsDialog
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          words={words}
+          lede={t('moderation.wordsLede')}
+          onClose={() => setWords(null)}
+          onDone={(text) => {
+            setWords(null);
+            changed(text);
+          }}
         />
       )}
       {editing !== null && (

@@ -717,6 +717,25 @@ function channelProbes(): Readonly<Record<string, MatrixEntry>> {
           payload: { reason: 'Verstösst gegen die Regeln' },
         })),
     },
+    'POST /v1/creators/:creatorId/studio/channels/held/:messageId/release': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/channels/held/${world.a.channelHeldId}/release`,
+        })),
+    },
+    'POST /v1/creators/:creatorId/studio/channels/held/:messageId/decline': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/channels/held/${world.a.channelHeldId}/decline`,
+          payload: { reason: 'Verstösst gegen die Regeln' },
+        })),
+    },
     'POST /v1/creators/:creatorId/studio/channels/reports/:reportId/dismiss': {
       tenancy: 'creator',
       auth: 'signed_in',
@@ -802,6 +821,15 @@ function channelProbes(): Readonly<Record<string, MatrixEntry>> {
         both(world).map((creatorId) => ({
           method,
           url: `${base(world, creatorId)}/studio/channels/reports`,
+        })),
+    };
+    entries[`${method} /v1/creators/:creatorId/studio/channels/held`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/studio/channels/held`,
         })),
     };
     entries[`${method} /v1/creators/:creatorId/studio/channels/moderation`] = {

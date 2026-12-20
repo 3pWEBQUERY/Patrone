@@ -450,13 +450,14 @@ export function ChannelBoard({
                 parentId={null}
                 label={t('composer.label', { name: channel.name })}
                 onMe={(me) => setView((now) => (now === null ? now : { ...now, me }))}
-                onSent={(message) =>
+                onSent={(message) => {
                   setMessages((now) =>
                     now === null
                       ? { messages: [message], more: false }
                       : { ...now, messages: withMessage(now.messages, message) },
-                  )
-                }
+                  );
+                  if (message.held) setNote(t('composer.sentHeld'));
+                }}
               />
             </>
           )}
@@ -550,6 +551,7 @@ export function ChannelBoard({
                   label={t('composer.threadLabel')}
                   onMe={(me) => setView((now) => (now === null ? now : { ...now, me }))}
                   onSent={(message) => {
+                    if (message.held) setNote(t('composer.sentHeld'));
                     setThread((now) =>
                       now === null ? now : { ...now, replies: withMessage(now.replies, message) },
                     );
@@ -792,10 +794,16 @@ function MessageItem({
       className={styles.message}
       data-message={message.removed ? 'removed' : (message.body ?? '')}
       data-own={message.mine ? '' : undefined}
+      data-held={message.held ? '' : undefined}
     >
       <div className={styles.messageHead}>
         <b className={styles.author}>{message.removed ? t('gone') : name}</b>
         {message.author.creator && !message.removed && <Badge tone="live">{t('creator')}</Badge>}
+        {message.held && (
+          <span className={styles.held} data-message-mark="held">
+            {t('held')}
+          </span>
+        )}
         <span className={styles.meta}>
           <When at={message.createdAt} />
           {message.editedAt !== null && !message.removed && (
@@ -843,6 +851,11 @@ function MessageItem({
             />
           ))}
         </div>
+      )}
+      {message.held && (
+        <p className={styles.heldNote} data-message-held-note="">
+          {message.mine ? t('heldMine') : t('heldTeam')}
+        </p>
       )}
       {problem !== null && (
         <p className={styles.error} role="alert">

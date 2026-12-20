@@ -5209,7 +5209,8 @@
       "picturesHint": "Up to {max} pictures as JPG, PNG or WebP, each at most {size}.",
       "removePicture": "Remove {name}",
       "checking": "Checking {name} …",
-      "waitPictures": "Wait until the pictures are checked."
+      "waitPictures": "Wait until the pictures are checked.",
+      "sentHeld": "Message sent. It is in review and appears for everyone once the team releases it."
     },
     "message": {
       "creator": "Creator",
@@ -5239,7 +5240,10 @@
       "reportTitle": "Report message",
       "remove": "Remove",
       "removeLabel": "Remove the message by {name}",
-      "reportSubject": "Message by {name}"
+      "reportSubject": "Message by {name}",
+      "held": "In review",
+      "heldMine": "Everyone sees it once the team releases it. Until then, answers and reactions are not possible.",
+      "heldTeam": "Waits for release. You decide in the studio under «Moderation»."
     },
     "reactions": {
       "given": "Reactions",
@@ -5304,7 +5308,9 @@
       "message_images_unknown": "A picture is missing or not checked yet. Add it again.",
       "upload_wrong_type": "Only JPG, PNG or WebP.",
       "upload_too_large": "The picture is too large. At most {size}.",
-      "upload_rejected": "This picture could not be checked. Try another one."
+      "upload_rejected": "This picture could not be checked. Try another one.",
+      "message_held": "This message is still in review. That is possible only once it is released.",
+      "message_filtered": "Your change contains a word this page reviews. Take it out or write a new message."
     },
     "editNote": "You add channels in the studio under “Community”. On the page they are under the tab “Channels”.",
     "editAction": "Open the channels in the studio",
@@ -5337,8 +5343,35 @@
         "reason_missing": "Write a reason.",
         "reason_too_long": "The reason is too long (at most {max} characters).",
         "channel_report_gone": "The message is already deleted. Dismiss the report.",
-        "not_found": "This message no longer exists."
-      }
+        "not_found": "This message no longer exists.",
+        "channel_held_gone": "The person has already deleted the message.",
+        "held_decided": "This message has already been decided."
+      },
+      "held": "{count, plural, one {# message waits for release} other {# messages wait for release}}",
+      "reviewHeld": "Review messages that wait for release",
+      "filter": "Automatic filter",
+      "noWords": "No words yet. Without words the filter holds nothing back.",
+      "wordCount": "{count, plural, one {# word on the list.} other {# words on the list.}}",
+      "shared": "Filter and list apply to forum and channels.",
+      "editWords": "Edit words",
+      "filterOn": "Automatic filter switched on, in the forum and the channels.",
+      "filterOff": "Automatic filter switched off, in the forum and the channels.",
+      "wordsLede": "Messages and posts with one of these words wait until you release them, as long as the automatic filter is on. The list applies to forum and channels.",
+      "heldTitle": "Release messages",
+      "heldLede": "Until you release them, only the person who wrote these messages sees them. Oldest first.",
+      "heldLoading": "Loading the messages …",
+      "heldEmpty": "No messages wait for release.",
+      "heldMore": "{count, plural, one {# more message follows} other {# more messages follow}} once you have decided these.",
+      "heldAt": "Written on {date}:",
+      "reasonFilter": "The filter found words from your list.",
+      "wordsFound": "Words found",
+      "release": "Release",
+      "decline": "Decline",
+      "released": "Message released. Everyone sees it now.",
+      "declined": "Message declined. The person gets your reason by e-mail.",
+      "declineTitle": "Decline message",
+      "declineLede": "The message is deleted with its pictures and never shown. The person gets your reason by e-mail.",
+      "declineConfirm": "Decline message"
     }
   }
 }

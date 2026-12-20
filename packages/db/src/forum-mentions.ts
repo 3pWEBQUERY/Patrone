@@ -81,7 +81,7 @@ export function createMentionables(client: PrismaClient): Mentionables {
           SELECT cm."author_id"
             FROM "channel_messages" cm
            WHERE cm."creator_id" = ${creatorId}::uuid AND NOT cm."as_creator"
-             AND cm."removed_at" IS NULL`;
+             AND cm."removed_at" IS NULL AND cm."held_at" IS NULL`;
       const rows = await client.$queryRaw<{ id: string; name: string }[]>(Prisma.sql`
         WITH "c" AS (
           SELECT e."user_id"

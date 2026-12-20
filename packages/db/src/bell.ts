@@ -332,6 +332,8 @@ export async function ringForThreadAnswer(
       channelId: input.channelId,
       OR: [{ id: input.threadId }, { parentId: input.threadId }],
       removedAt: null,
+      // What still waits for the team is not yet written for others.
+      heldAt: null,
       authorId: { not: input.authorId },
     },
     distinct: ['authorId'],

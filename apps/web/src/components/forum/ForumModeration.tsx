@@ -405,12 +405,15 @@ export function WordsDialog({
   creatorId,
   csrfToken,
   words,
+  lede,
   onClose,
   onDone,
 }: {
   creatorId: string;
   csrfToken: string;
   words: readonly string[];
+  /** Says where the list holds back: the forum's text by default. */
+  lede?: string;
   onClose: () => void;
   onDone: (text: string) => void;
 }) {
@@ -456,7 +459,7 @@ export function WordsDialog({
       open
       onClose={onClose}
       title={t('wordsTitle')}
-      lede={t('wordsLede')}
+      lede={lede ?? t('wordsLede')}
       closeLabel={common('close')}
       actions={
         <>

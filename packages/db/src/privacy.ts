@@ -185,6 +185,8 @@ export interface PersonalData {
       readonly removedAt: Date | null;
       /** Set while the moderation of Aera locks it (F-98 point 4). */
       readonly lockedAt: Date | null;
+      /** Set while it waits for the team's release (F-98 point 4). */
+      readonly heldAt: Date | null;
     }[];
     readonly reads: readonly {
       readonly creatorId: string;
@@ -814,6 +816,7 @@ export function createPrivacy(
             editedAt: true,
             removedAt: true,
             lockedAt: true,
+            heldAt: true,
             // Which of their uploads (under «uploads») the message shows.
             pictures: { select: { mediaId: true, position: true }, orderBy: { position: 'asc' } },
           },

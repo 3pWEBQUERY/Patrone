@@ -7,7 +7,9 @@ import {
   channelDescriptionProblem,
   channelGateRules,
   channelNameProblem,
+  filterWordsAdded,
   hasNews,
+  messageHeld,
   isChannelLocked,
   isChannelReaction,
   MESSAGE_MAX_LENGTH,
@@ -169,5 +171,29 @@ describe('reactions (C-2, F-98 point 3)', () => {
       { reaction: 'fire', count: 2, mine: true },
     ]);
     expect(reactionCounts(new Map(), new Set())).toEqual([]);
+  });
+});
+
+describe('the word filter in channels (F-98 point 4)', () => {
+  const filter = { on: true, words: ['Werbung', 'gratis Geld'] };
+
+  it('holds a fan’s message with a listed word while the filter is on', () => {
+    expect(messageHeld(false, filter, 'Hier gibt es WERBUNG!')).toBe(true);
+    expect(messageHeld(false, filter, 'Gibt es gratis Geld?')).toBe(true);
+    expect(messageHeld(false, filter, 'Werbungen und Geld gratis')).toBe(false);
+    expect(messageHeld(false, { ...filter, on: false }, 'Werbung')).toBe(false);
+    expect(messageHeld(false, { on: true, words: [] }, 'Werbung')).toBe(false);
+    // What the team writes never waits.
+    expect(messageHeld(true, filter, 'Werbung')).toBe(false);
+  });
+
+  it('names the listed words an edit brings in, never those already there', () => {
+    expect(filterWordsAdded(false, filter, 'Hallo', 'Hallo Werbung')).toEqual(['Werbung']);
+    expect(filterWordsAdded(false, filter, 'Werbung', 'Mehr Werbung')).toEqual([]);
+    expect(filterWordsAdded(false, filter, 'Werbung', 'Werbung und gratis Geld')).toEqual([
+      'gratis Geld',
+    ]);
+    expect(filterWordsAdded(false, { ...filter, on: false }, 'Hallo', 'Werbung')).toEqual([]);
+    expect(filterWordsAdded(true, filter, 'Hallo', 'Werbung')).toEqual([]);
   });
 });

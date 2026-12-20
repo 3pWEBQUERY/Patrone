@@ -5209,7 +5209,8 @@
       "picturesHint": "Bis zu {max} Bilder als JPG, PNG oder WebP, je höchstens {size}.",
       "removePicture": "{name} entfernen",
       "checking": "{name} wird geprüft …",
-      "waitPictures": "Warte, bis die Bilder geprüft sind."
+      "waitPictures": "Warte, bis die Bilder geprüft sind.",
+      "sentHeld": "Nachricht gesendet. Sie wird geprüft und erscheint für alle, sobald das Team sie freigibt."
     },
     "message": {
       "creator": "Creator",
@@ -5239,7 +5240,10 @@
       "reportTitle": "Nachricht melden",
       "remove": "Entfernen",
       "removeLabel": "Nachricht von {name} entfernen",
-      "reportSubject": "Nachricht von {name}"
+      "reportSubject": "Nachricht von {name}",
+      "held": "Wird geprüft",
+      "heldMine": "Sobald das Team sie freigibt, sehen sie alle. Bis dahin sind Antworten und Reaktionen nicht möglich.",
+      "heldTeam": "Wartet auf Freigabe. Du entscheidest im Studio unter «Moderation»."
     },
     "reactions": {
       "given": "Reaktionen",
@@ -5304,7 +5308,9 @@
       "message_images_unknown": "Ein Bild fehlt oder ist noch nicht geprüft. Füge es noch einmal hinzu.",
       "upload_wrong_type": "Nur JPG, PNG oder WebP.",
       "upload_too_large": "Das Bild ist zu gross. Höchstens {size}.",
-      "upload_rejected": "Dieses Bild liess sich nicht prüfen. Versuch ein anderes."
+      "upload_rejected": "Dieses Bild liess sich nicht prüfen. Versuch ein anderes.",
+      "message_held": "Diese Nachricht wird noch geprüft. Das geht erst nach der Freigabe.",
+      "message_filtered": "Deine Änderung enthält ein Wort, das auf dieser Seite geprüft wird. Nimm es heraus oder schreib eine neue Nachricht."
     },
     "editNote": "Kanäle legst du im Studio unter «Community» an. Auf der Seite stehen sie unter dem Reiter «Kanäle».",
     "editAction": "Kanäle im Studio öffnen",
@@ -5337,8 +5343,35 @@
         "reason_missing": "Schreib eine Begründung.",
         "reason_too_long": "Die Begründung ist zu lang (höchstens {max} Zeichen).",
         "channel_report_gone": "Die Nachricht ist schon gelöscht. Verwirf die Meldung.",
-        "not_found": "Diese Nachricht gibt es nicht mehr."
-      }
+        "not_found": "Diese Nachricht gibt es nicht mehr.",
+        "channel_held_gone": "Die Person hat die Nachricht schon gelöscht.",
+        "held_decided": "Über diese Nachricht ist schon entschieden."
+      },
+      "held": "{count, plural, one {# Nachricht wartet auf Freigabe} other {# Nachrichten warten auf Freigabe}}",
+      "reviewHeld": "Nachrichten prüfen, die auf Freigabe warten",
+      "filter": "Automatischer Filter",
+      "noWords": "Noch keine Wörter. Ohne Wörter hält der Filter nichts zurück.",
+      "wordCount": "{count, plural, one {# Wort auf der Liste.} other {# Wörter auf der Liste.}}",
+      "shared": "Filter und Liste gelten für Forum und Kanäle.",
+      "editWords": "Wörter bearbeiten",
+      "filterOn": "Automatischer Filter eingeschaltet, im Forum und in den Kanälen.",
+      "filterOff": "Automatischer Filter ausgeschaltet, im Forum und in den Kanälen.",
+      "wordsLede": "Nachrichten und Beiträge mit einem dieser Wörter warten, bis du sie freigibst, solange der automatische Filter eingeschaltet ist. Die Liste gilt für Forum und Kanäle.",
+      "heldTitle": "Nachrichten freigeben",
+      "heldLede": "Bis du sie freigibst, sieht diese Nachrichten nur, wer sie geschrieben hat. Älteste zuerst.",
+      "heldLoading": "Die Nachrichten werden geladen …",
+      "heldEmpty": "Keine Nachrichten warten auf Freigabe.",
+      "heldMore": "{count, plural, one {# weitere Nachricht folgt} other {# weitere Nachrichten folgen}}, sobald du diese entschieden hast.",
+      "heldAt": "Geschrieben am {date}:",
+      "reasonFilter": "Der Filter hat Wörter aus deiner Liste gefunden.",
+      "wordsFound": "Gefundene Wörter",
+      "release": "Freigeben",
+      "decline": "Ablehnen",
+      "released": "Nachricht freigegeben. Jetzt sehen sie alle.",
+      "declined": "Nachricht abgelehnt. Die Person bekommt deine Begründung per E-Mail.",
+      "declineTitle": "Nachricht ablehnen",
+      "declineLede": "Die Nachricht wird mit ihren Bildern gelöscht und nie gezeigt. Die Person bekommt deine Begründung per E-Mail.",
+      "declineConfirm": "Nachricht ablehnen"
     }
   }
 }

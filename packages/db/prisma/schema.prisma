@@ -4745,6 +4745,10 @@ model ChatMessage {
   /// everyone but the moderation; its place stays for the answers of its
   /// thread. Changed only with moderation_actions.
   lockedAt    DateTime? @map("locked_at") @db.Timestamptz(3)
+  /// Held back by the page's word filter (F-98 point 4, shared with the
+  /// forum): shown to its author and the team only, until the team releases
+  /// it (null again, once) or declines it (deleted, still held).
+  heldAt      DateTime? @map("held_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   creator   Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)

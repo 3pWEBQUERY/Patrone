@@ -59,6 +59,11 @@ export interface ChatMessageView {
   readonly createdAt: string;
   readonly editedAt: string | null;
   readonly removed: boolean;
+  /**
+   * Held back by the word filter (F-98 point 4): only its author and the
+   * team see it, until the team releases it.
+   */
+  readonly held: boolean;
   readonly replyCount: number;
   readonly lastReplyAt: string | null;
   readonly mine: boolean;
@@ -102,6 +107,8 @@ export interface ThreadView {
 /** The card «Moderation» beside the channels in the studio (F-98 point 4). */
 export interface ChannelModerationView {
   readonly openReports: number;
+  /** Messages the word filter holds back for the team. */
+  readonly held: number;
   /** Blocked on the page or muted now, in forum and channels alike. */
   readonly restrained: number;
   /** The word filter of forum and channels. */
@@ -130,6 +137,26 @@ export interface ChannelQueuedReport {
 
 export interface ChannelReportsView {
   readonly reports: readonly ChannelQueuedReport[];
+  readonly total: number;
+}
+
+/** A message the word filter holds back, in the team's queue. */
+export interface ChannelHeldItem {
+  readonly id: string;
+  readonly channelId: string;
+  readonly channelName: string;
+  readonly parentId: string | null;
+  readonly text: string;
+  readonly pictures: readonly MessagePicture[];
+  /** Null once the account is gone. */
+  readonly authorName: string | null;
+  /** The listed words it holds. */
+  readonly words: readonly string[];
+  readonly createdAt: string;
+}
+
+export interface ChannelHeldView {
+  readonly items: readonly ChannelHeldItem[];
   readonly total: number;
 }
 
@@ -190,6 +217,12 @@ export const channelPaths = {
     `${page(creatorId)}/studio/channels/reports/${encodeURIComponent(reportId)}/remove`,
   dismissReport: (creatorId: string, reportId: string) =>
     `${page(creatorId)}/studio/channels/reports/${encodeURIComponent(reportId)}/dismiss`,
+  /** What the word filter holds back, with «Freigeben» and «Ablehnen». */
+  held: (creatorId: string) => `${page(creatorId)}/studio/channels/held`,
+  releaseHeld: (creatorId: string, messageId: string) =>
+    `${page(creatorId)}/studio/channels/held/${encodeURIComponent(messageId)}/release`,
+  declineHeld: (creatorId: string, messageId: string) =>
+    `${page(creatorId)}/studio/channels/held/${encodeURIComponent(messageId)}/decline`,
   studio: (creatorId: string) => `${page(creatorId)}/studio/channels`,
   studioOrder: (creatorId: string) => `${page(creatorId)}/studio/channels/order`,
   studioChannel: (creatorId: string, channelId: string) =>
@@ -375,6 +408,8 @@ export const CHANNEL_ERRORS = [
   'message_parent_answer',
   'message_parent_deleted',
   'message_deleted',
+  'message_held',
+  'message_filtered',
   'message_images_too_many',
   'message_images_unknown',
   'upload_wrong_type',

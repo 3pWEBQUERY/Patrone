@@ -13,7 +13,8 @@ import { newPerson } from './support/staff';
 // channel, editing and deleting one's own messages, and the dot of news.
 // Part 7b: the six reactions, mentions with «@» and the bell, and up to
 // four pictures in a message, checked as in the forum. Part 7c: reports to
-// the team, which removes a message with a reason, as in the forum.
+// the team, which removes a message with a reason, as in the forum, and the
+// forum's word filter, which holds a fan's message back for the team.
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 const headersOf = (creator: Creator) => ({ 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN });
@@ -530,5 +531,152 @@ test.describe('Kanäle (F-98)', () => {
     await expect(message(writer.page, 'Und noch mehr Unsinn')).toHaveCount(0);
     await writer.page.context().close();
     await reporter.page.context().close();
+  });
+
+  test('the word filter holds a fan’s message back for the team (F-98 point 4)', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const viewport = page.viewportSize();
+    const scene = await membershipScene(page, 'kanalfilter');
+    const { creator } = scene;
+    const base = `/v1/creators/${creator.creatorId}`;
+    expect(
+      (
+        await page.request.put(`${base}/areas/channels`, {
+          headers: headersOf(creator),
+          data: { on: true },
+        })
+      ).status(),
+      'channels on',
+    ).toBe(200);
+    const created = await page.request.post(`${base}/studio/channels`, {
+      headers: headersOf(creator),
+      data: {
+        name: 'Allgemein',
+        description: '',
+        access: {
+          read: { audience: 'public', tierIds: [] },
+          write: { audience: 'followers', tierIds: [] },
+        },
+      },
+    });
+    expect(created.status(), 'channel').toBe(201);
+
+    // ── The team switches the filter on and lists a word ─────────────────
+    await page.goto('/studio/community');
+    const moderation = page.locator('[data-studio-channel-moderation]');
+    const filter = moderation.getByRole('switch', { name: 'Automatischer Filter' });
+    await expect(filter).not.toBeChecked();
+    await expect(moderation).toContainText(
+      'Noch keine Wörter. Ohne Wörter hält der Filter nichts zurück. Filter und Liste gelten für Forum und Kanäle.',
+    );
+    await moderation.getByRole('button', { name: 'Wörter bearbeiten' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Wörter für den Filter' });
+    await expect(dialog).toContainText('Die Liste gilt für Forum und Kanäle.');
+    await dialog.getByLabel('Wörter').fill('Werbung');
+    await dialog.getByRole('button', { name: 'Wörter speichern' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(moderation).toContainText('1 Wort auf der Liste.');
+    await filter.check();
+    await expect(filter).toBeChecked();
+    await expectNoBlockingFindings(page);
+    // The team's own words never wait.
+    await composer(page, 'Nachricht an Allgemein').fill('Keine Werbung hier, bitte.');
+    await composer(page, 'Nachricht an Allgemein').press('Enter');
+    await expect(message(page, 'Keine Werbung hier, bitte.')).toBeVisible();
+    await expect(message(page, 'Keine Werbung hier, bitte.')).not.toHaveAttribute('data-held');
+
+    // ── Ruth writes two messages with the word ───────────────────────────
+    const writer = await personOn((await newPerson(browser, 'kanal-ruth', viewport)).page);
+    await makeFan(writer.userId, creator.creatorId, scene.fan.id);
+    await writer.page.goto(`${pageOrigin(creator.address)}/kanaele`);
+    await composer(writer.page, 'Nachricht an Allgemein').fill('Kauft Werbung bei mir');
+    await writer.page.getByRole('button', { name: 'Senden' }).click();
+    const naming = writer.page.getByRole('dialog', { name: 'Wähl deinen Anzeigenamen' });
+    await naming.getByLabel('Anzeigename').fill('Ruth');
+    await naming.getByRole('button', { name: 'Namen speichern und senden' }).click();
+    const first = message(writer.page, 'Kauft Werbung bei mir');
+    await expect(first.locator('[data-message-mark="held"]')).toHaveText('Wird geprüft');
+    await expect(first).toContainText('Sobald das Team sie freigibt, sehen sie alle.');
+    await expect(
+      writer.page.getByRole('status').filter({ hasText: 'Sie wird geprüft' }),
+    ).toHaveText(
+      'Nachricht gesendet. Sie wird geprüft und erscheint für alle, sobald das Team sie freigibt.',
+    );
+    // Nobody answers or reacts while it waits; its author may delete it.
+    await expect(first.locator('[data-message-reply]')).toHaveCount(0);
+    await expect(first.locator('[data-message-react]')).toHaveCount(0);
+    await expect(first.locator('[data-message-edit]')).toHaveCount(0);
+    await expect(first.locator('[data-message-delete]')).toHaveCount(1);
+    await expectNoBlockingFindings(writer.page);
+    await composer(writer.page, 'Nachricht an Allgemein').fill('Noch mehr Werbung');
+    await composer(writer.page, 'Nachricht an Allgemein').press('Enter');
+    await expect(message(writer.page, 'Noch mehr Werbung')).toHaveAttribute('data-held');
+    await composer(writer.page, 'Nachricht an Allgemein').fill('Hallo zusammen');
+    await composer(writer.page, 'Nachricht an Allgemein').press('Enter');
+    // Found by what it says: while editing, its words are in the field.
+    const hello = writer.page.locator('[data-channel-log] li[data-message="Hallo zusammen"]');
+    await expect(hello).toBeVisible();
+    await expect(hello).not.toHaveAttribute('data-held');
+
+    // Noah sees none of what waits.
+    const reader = await personOn((await newPerson(browser, 'kanal-noah', viewport)).page);
+    await makeFan(reader.userId, creator.creatorId, scene.fan.id);
+    await reader.page.goto(`${pageOrigin(creator.address)}/kanaele`);
+    await expect(message(reader.page, 'Hallo zusammen')).toBeVisible();
+    await expect(message(reader.page, 'Werbung bei mir')).toHaveCount(0);
+    await expect(message(reader.page, 'Noch mehr Werbung')).toHaveCount(0);
+
+    // An edit brings in no listed word.
+    await hello.getByRole('button', { name: 'Deine Nachricht bearbeiten' }).click();
+    await hello.getByRole('textbox', { name: 'Nachricht bearbeiten' }).fill('Hallo Werbung');
+    await hello.getByRole('button', { name: 'Speichern' }).click();
+    await expect(hello.getByRole('alert')).toHaveText(
+      'Deine Änderung enthält ein Wort, das auf dieser Seite geprüft wird. Nimm es heraus oder schreib eine neue Nachricht.',
+    );
+
+    // ── The team releases one and declines the other ─────────────────────
+    await page.reload();
+    await expect(moderation).toContainText('2 Nachrichten warten auf Freigabe');
+    const waiting = message(page, 'Kauft Werbung bei mir');
+    await expect(waiting.locator('[data-message-mark="held"]')).toHaveText('Wird geprüft');
+    await expect(waiting).toContainText('Wartet auf Freigabe.');
+    await expect(waiting.locator('[data-message-remove]')).toHaveCount(0);
+    await moderation
+      .getByRole('button', { name: 'Nachrichten prüfen, die auf Freigabe warten' })
+      .click();
+    const queue = page.getByRole('dialog', { name: 'Nachrichten freigeben' });
+    const items = queue.locator('[data-held-item]');
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0)).toContainText('Nachricht von Ruth in #Allgemein');
+    await expect(items.nth(0)).toContainText('Kauft Werbung bei mir');
+    await expect(items.nth(0).locator('[data-held-word]')).toHaveText(['Werbung']);
+    await expectNoBlockingFindings(page);
+    await items.nth(0).getByRole('button', { name: 'Freigeben' }).click();
+    await expect(items).toHaveCount(1);
+    // Everyone sees it at once.
+    await expect(message(reader.page, 'Kauft Werbung bei mir')).toBeVisible();
+    await expect(first.locator('[data-message-mark="held"]')).toHaveCount(0);
+    await expect(first.locator('[data-message-reply]')).toHaveCount(1);
+    await items.nth(0).getByRole('button', { name: 'Ablehnen' }).click();
+    dialog = page.getByRole('dialog', { name: 'Nachricht ablehnen' });
+    await expect(dialog).toContainText('Die Person bekommt deine Begründung per E-Mail.');
+    await dialog.getByRole('button', { name: 'Nachricht ablehnen' }).click();
+    await expect(dialog.getByText('Schreib eine Begründung.')).toBeVisible();
+    await dialog.getByLabel('Begründung').fill('Werbung ist hier nicht erlaubt.');
+    await expectNoBlockingFindings(page);
+    await dialog.getByRole('button', { name: 'Nachricht ablehnen' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(queue.locator('[data-held-empty]')).toHaveText(
+      'Keine Nachrichten warten auf Freigabe.',
+    );
+    await queue.getByRole('button', { name: 'Schliessen' }).last().click();
+    await expect(moderation.locator('[data-held-review]')).toHaveCount(0);
+    await expect(message(writer.page, 'Noch mehr Werbung')).toHaveCount(0);
+    await expect(message(page, 'Noch mehr Werbung')).toHaveCount(0);
+    await writer.page.context().close();
+    await reader.page.context().close();
   });
 });

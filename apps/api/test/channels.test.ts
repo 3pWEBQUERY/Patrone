@@ -1873,6 +1873,7 @@ describe('moderation in channels (F-98 point 4, as in the forum)', () => {
     expect(JSON.stringify(queue)).not.toContain(noah.userId);
     expect(await ok(page.who, 'GET', summaryUrl(page))).toEqual({
       openReports: 2,
+      held: 0,
       restrained: 0,
       filter: false,
       words: [],
@@ -2222,5 +2223,266 @@ describe('moderation in channels (F-98 point 4, as in the forum)', () => {
     expect(data.channels.messages.find((row) => row.id === lone.id)?.lockedAt).not.toBeNull();
     const theirs = await db.privacy.personalDataOf(noah.userId);
     expect(theirs?.moderation).toEqual([]);
+  });
+
+  // ── The word filter (part 7c-2, F-98 point 4) ─────────────────────
+
+  const filterUrl = (page: Page) => `${page.base}/studio/forum/moderation`;
+  const heldUrl = (page: Page) => `${page.base}/studio/channels/held`;
+  interface Held {
+    items: {
+      id: string;
+      channelId: string;
+      channelName: string;
+      parentId: string | null;
+      text: string;
+      pictures: { id: string }[];
+      authorName: string | null;
+      words: string[];
+      createdAt: string;
+    }[];
+    total: number;
+  }
+  type Shown = Message & { held: boolean; canReport: boolean; canRemove: boolean };
+  const listOf = async (who: Identity, page: Page, channelId: string) =>
+    (await ok<{ messages: Shown[] }>(who, 'GET', messages(page, channelId))).messages;
+  const filterOn = (page: Page, words = ['Werbung']) =>
+    ok(page.who, 'PUT', filterUrl(page), { filter: true, words });
+
+  it('holds a fan’s message with a listed word, for its author and the team alone', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public' }, 'Allgemein');
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah');
+    await write(lina.who, page, open.id, 'Bevor der Filter an ist: Werbung');
+    await filterOn(page, ['Werbung', 'gratis Geld']);
+    tick();
+    const shown = await picture(lina.who, page, open.id);
+    const held = await ok<Shown>(lina.who, 'POST', messages(page, open.id), {
+      body: 'Kauft WERBUNG und gratis Geld',
+      mediaIds: [shown],
+    });
+    expect(held).toMatchObject({
+      held: true,
+      canEdit: false,
+      canDelete: true,
+      canReply: false,
+      canReact: false,
+      canReport: false,
+      pictures: [{ id: shown }],
+    });
+    tick();
+    const fine = await write(lina.who, page, open.id, 'Werbungen sind ok');
+    const team = await write(page.who, page, open.id, 'Werbung vom Team');
+    expect(team).toMatchObject({ held: false });
+    // Others see nothing of it, its picture neither.
+    const bodies = async (who: Identity) =>
+      (await listOf(who, page, open.id)).map((message) => [message.body, message.held]);
+    expect(await bodies(noah.who)).toEqual([
+      ['Bevor der Filter an ist: Werbung', false],
+      ['Werbungen sind ok', false],
+      ['Werbung vom Team', false],
+    ]);
+    expect(await bodies(ANONYMOUS)).toEqual(await bodies(noah.who));
+    expect(await bodies(lina.who)).toEqual([
+      ['Bevor der Filter an ist: Werbung', false],
+      ['Kauft WERBUNG und gratis Geld', true],
+      ['Werbungen sind ok', false],
+      ['Werbung vom Team', false],
+    ]);
+    const forTeam = (await listOf(page.who, page, open.id)).find((m) => m.id === held.id);
+    expect(forTeam).toMatchObject({ held: true, canRemove: false, canReply: false });
+    const one = `${messages(page, open.id)}/${held.id}`;
+    await refused(noah.who, 'GET', one, undefined, 404, 'not_found');
+    await refused(ANONYMOUS, 'GET', one, undefined, 404, 'not_found');
+    expect((await send(noah.who, 'GET', file(page, shown))).statusCode).not.toBe(302);
+    expect((await send(ANONYMOUS, 'GET', file(page, shown))).statusCode).not.toBe(302);
+    expect((await send(lina.who, 'GET', file(page, shown))).statusCode).toBe(302);
+    expect((await send(page.who, 'GET', file(page, shown))).statusCode).toBe(302);
+    // Nobody answers, reacts to, reports or edits what waits.
+    await refused(
+      noah.who,
+      'POST',
+      messages(page, open.id),
+      { body: 'Hm', parentId: held.id },
+      404,
+      'not_found',
+    );
+    await refused(
+      lina.who,
+      'POST',
+      messages(page, open.id),
+      { body: 'Und?', parentId: held.id },
+      409,
+      'message_held',
+    );
+    await refused(page.who, 'PUT', `${one}/reactions/heart`, undefined, 409, 'message_held');
+    await refused(noah.who, 'POST', `${one}/report`, rules, 404, 'not_found');
+    await refused(lina.who, 'PUT', one, { body: 'Ganz harmlos' }, 409, 'message_held');
+    await refused(page.who, 'POST', `${one}/remove`, { reason: 'Nein' }, 404, 'not_found');
+    // The team finds it in its queue, with the words it holds.
+    expect(await ok(page.who, 'GET', summaryUrl(page))).toMatchObject({
+      held: 1,
+      filter: true,
+      words: ['Werbung', 'gratis Geld'],
+    });
+    expect(await ok<Held>(page.who, 'GET', heldUrl(page))).toEqual({
+      items: [
+        {
+          id: held.id,
+          channelId: open.id,
+          channelName: 'Allgemein',
+          parentId: null,
+          text: 'Kauft WERBUNG und gratis Geld',
+          pictures: [{ id: shown, width: 800, height: 600 }],
+          authorName: 'Lina',
+          words: ['Werbung', 'gratis Geld'],
+          createdAt: expect.any(String),
+        },
+      ],
+      total: 1,
+    });
+    await refused(lina.who, 'GET', heldUrl(page), undefined, 404, 'not_found');
+    expect(fine.id).not.toBe(held.id);
+  });
+
+  it('releases what waits: everyone sees it, and the bell rings now', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public' }, 'Allgemein');
+    const lina = await follower(page, 'Lina');
+    const noah = await follower(page, 'Noah Keller');
+    const head = await write(noah.who, page, open.id, 'Wer hat Tipps?');
+    await filterOn(page);
+    tick();
+    const found = (
+      await ok<{ people: { handle: string; name: string }[] }>(
+        lina.who,
+        'GET',
+        `${page.base}/channels/${open.id}/mentions?q=Noah`,
+      )
+    ).people.find((person) => person.name === 'Noah Keller');
+    if (found === undefined) throw new Error('Noah is not suggested');
+    const held = await ok<Shown>(lina.who, 'POST', messages(page, open.id), {
+      body: '@Noah Keller schau dir diese Werbung an',
+      parentId: head.id,
+      mentions: [found.handle],
+    });
+    expect(held).toMatchObject({ held: true, mentions: ['Noah Keller'] });
+    const bell = async (who: Identity) =>
+      (await ok<{ items: { kind: string }[] }>(who, 'GET', '/v1/me/bell')).items.filter((item) =>
+        ['channel_mention', 'channel_reply'].includes(item.kind),
+      );
+    expect(await bell(noah.who)).toEqual([]);
+    // Not yet counted in the thread for others.
+    const headFor = async (who: Identity) =>
+      (await listOf(who, page, open.id)).find((message) => message.id === head.id);
+    expect(await headFor(noah.who)).toMatchObject({ replyCount: 0 });
+    await ok(page.who, 'POST', `${heldUrl(page)}/${held.id}/release`);
+    expect((await bell(noah.who)).map((item) => item.kind).sort()).toEqual([
+      'channel_mention',
+      'channel_reply',
+    ]);
+    expect(await headFor(noah.who)).toMatchObject({ replyCount: 1 });
+    const thread = await ok<{ replies: Shown[] }>(
+      noah.who,
+      'GET',
+      `${messages(page, open.id)}/${head.id}/thread`,
+    );
+    expect(thread.replies).toEqual([
+      expect.objectContaining({ id: held.id, held: false, canReport: true }),
+    ]);
+    expect(await ok(page.who, 'GET', summaryUrl(page))).toMatchObject({ held: 0 });
+    // Released once: nothing waits any more.
+    await refused(
+      page.who,
+      'POST',
+      `${heldUrl(page)}/${held.id}/release`,
+      undefined,
+      404,
+      'not_found',
+    );
+    await refused(
+      lina.who,
+      'POST',
+      `${heldUrl(page)}/${held.id}/release`,
+      undefined,
+      404,
+      'not_found',
+    );
+  });
+
+  it('declines what waits with a reason the author gets by e-mail', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public' }, 'Allgemein');
+    const lina = await follower(page, 'Lina');
+    await filterOn(page);
+    const shown = await picture(lina.who, page, open.id);
+    const held = await ok<Shown>(lina.who, 'POST', messages(page, open.id), {
+      body: 'Werbung für alle',
+      mediaIds: [shown],
+    });
+    const decline = `${heldUrl(page)}/${held.id}/decline`;
+    await refused(page.who, 'POST', decline, { reason: '  ' }, 422, 'reason_missing');
+    test.mediaJobs.queued.length = 0;
+    await ok(page.who, 'POST', decline, { reason: 'Keine Werbung hier.' });
+    expect(test.mediaJobs.queued).toEqual([
+      { kind: 'relocate', creatorId: page.creatorId, mediaId: shown },
+    ]);
+    expect(removedMails(await emailOf(lina.userId))).toEqual([
+      expect.objectContaining({
+        channelName: 'Allgemein',
+        excerpt: 'Werbung für alle',
+        outcome: 'declined',
+        reason: 'Keine Werbung hier.',
+      }),
+    ]);
+    expect(await listOf(lina.who, page, open.id)).toEqual([]);
+    expect((await send(lina.who, 'GET', file(page, shown))).statusCode).toBe(404);
+    expect((await ok<Held>(page.who, 'GET', heldUrl(page))).total).toBe(0);
+    await refused(page.who, 'POST', decline, { reason: 'Nochmals' }, 409, 'channel_held_gone');
+    // Deleted by its author meanwhile: nothing is left to decide.
+    const second = await write(lina.who, page, open.id, 'Mehr Werbung');
+    await ok(lina.who, 'DELETE', `${messages(page, open.id)}/${second.id}`);
+    await refused(
+      page.who,
+      'POST',
+      `${heldUrl(page)}/${second.id}/release`,
+      undefined,
+      409,
+      'channel_held_gone',
+    );
+    expect(removedMails(await emailOf(lina.userId))).toHaveLength(1);
+  });
+
+  it('keeps a listed word out of an edit of what is shown', async () => {
+    const page = await creator();
+    const open = await channel(page, { read: 'public' }, 'Allgemein');
+    const lina = await follower(page, 'Lina');
+    const before = await write(lina.who, page, open.id, 'Etwas Werbung');
+    await filterOn(page, ['Werbung', 'Spam']);
+    const said = await write(lina.who, page, open.id, 'Hallo');
+    const url = (id: string) => `${messages(page, open.id)}/${id}`;
+    await refused(
+      lina.who,
+      'PUT',
+      url(said.id),
+      { body: 'Hallo Werbung' },
+      422,
+      'message_filtered',
+    );
+    // A word already there may stay; a new one may not come.
+    await ok(lina.who, 'PUT', url(before.id), { body: 'Noch etwas Werbung' });
+    await refused(
+      lina.who,
+      'PUT',
+      url(before.id),
+      { body: 'Werbung und Spam' },
+      422,
+      'message_filtered',
+    );
+    const team = await write(page.who, page, open.id, 'Hallo vom Team');
+    await ok(page.who, 'PUT', url(team.id), { body: 'Werbung vom Team' });
+    await ok(page.who, 'PUT', filterUrl(page), { filter: false });
+    await ok(lina.who, 'PUT', url(said.id), { body: 'Hallo Werbung' });
   });
 });

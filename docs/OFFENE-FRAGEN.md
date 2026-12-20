@@ -1871,3 +1871,9 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Entfernen braucht immer eine Begründung; die Person bekommt sie per E-Mail (nicht bei Nachrichten unter dem Namen der Seite).
   - Eine von Aera gesperrte Nachricht zeigt sich in den Kanälen wie eine entfernte; ihre Bilder sieht niemand, auch das Team nicht.
   - Keine Markierung «Gemeldet» an der Nachricht im Kanal; Meldungen stehen in der Warteschlange.
+- **Festlegungen (Claude) zu 7c-2, 20.12.2026** (Alexander kann sie jederzeit ändern):
+  - In den Kanälen hält nur der Wortfilter zurück; «Neue Mitglieder: erster Beitrag wird geprüft» gilt nur im Forum.
+  - Eine zurückgehaltene Nachricht sehen nur die Person und das Team. Sie nimmt keine Antworten, Reaktionen oder Meldungen, lässt sich nicht bearbeiten, aber löschen. Die Glocke läutet erst bei der Freigabe.
+  - Das Team entscheidet in der Warteschlange «Nachrichten freigeben» mit «Freigeben» oder «Ablehnen» (Begründung per E-Mail), nicht mit «Entfernen» im Kanal.
+  - Eine Änderung an einer gezeigten Nachricht, die ein neues Wort der Liste bringt, wird abgewiesen. Eine gezeigte Nachricht geht nie zurück in die Prüfung.
+  - Eine freigegebene Nachricht behält die Zeit, zu der sie geschrieben wurde.
